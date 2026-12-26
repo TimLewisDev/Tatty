@@ -195,7 +195,11 @@ and ask whether to build it again.
 
 ## 8. After the merge
 
-Confirm the merge on GitHub, run `units.sh`, and send the project one message:
+Confirm the merge on GitHub, run `units.sh`, and send the project one message
+straight away. Other units are waiting for it, so send it before any check that
+can only be done after the merge, such as a build of the base branch. If a card
+says to do such a check first, send the message first all the same. Say in it
+what is still being checked, and report the result when it is there.
 
 > `<project>/<feature>` `<unit>` is merged: `<link>`.
 > Ready to start: `<units, or none>`.
