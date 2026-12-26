@@ -509,6 +509,85 @@ expect "another feature doesn't carry it along" 1 bash "$SP" "$G/d/Acme/Chat" x
 expect "running it again sends it" 0 bash "$SP" "$G/d/Acme/Notes" "held"
 on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "and it reaches main" "$T/out" "Held back."
 
+echo "# units.sh"
+U="$T/units"; mkdir -p "$U/bin" "$U/plans"
+# A stand-in for gh: serves the breakdown from plans/<url path>, and page N of
+# the pull requests from page-N.json. A page that isn't there is empty, and a
+# file fail-N makes page N fail. Every request is logged.
+cat >"$U/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+filter=
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--jq) filter=$2; shift ;;
+		-H) shift ;;
+		repos/*) url=$1 ;;
+	esac
+	shift
+done
+echo "$url" >>"$GH_DIR/log"
+case "$url" in
+	repos/acme/*/contents/*'?ref=main')
+		f=${url#*/contents/}; f="$GH_DIR/plans/${f%\?ref=main}"
+		[ -f "$f" ] && exec cat "$f" ;;
+	'repos/acme/demo/pulls?state=all&per_page=100&page='*)
+		n=${url##*=}
+		if [ ! -e "$GH_DIR/fail-$n" ]; then
+			if [ -f "$GH_DIR/page-$n.json" ]; then exec jq -r "$filter" "$GH_DIR/page-$n.json"; fi
+			echo '[]' | jq -r "$filter"; exit
+		fi ;;
+esac
+echo "gh: Not Found (HTTP 404)" >&2; exit 1
+EOF
+chmod +x "$U/bin/gh"
+# units <feature>: units.sh with the stand-in
+units() { PATH="$U/bin:$PATH" GH_DIR="$U" TATTY_PLANS_REPO=acme/plans bash "$S/units.sh" "$@"; }
+# pr <number> <open|draft|merged|closed> <description> [fork]: one pull request
+pr() {
+	jq -n --argjson n "$1" --arg s "$2" --arg b "$3" --arg f "${4:-}" '{number: $n, body: $b,
+		state: (if $s == "open" or $s == "draft" then "open" else "closed" end), draft: ($s == "draft"),
+		merged_at: (if $s == "merged" then "2026-01-02T03:04:05Z" else null end), html_url: "https://example.test/\($n)",
+		base: {repo: {id: 1}}, head: {repo: (if $f == "" then {id: 1} else {id: 2} end)}}'
+}
+# The breakdown: every unit needs revision 1, and WU4 needs 2
+bd="$U/plans/Acme/Big%20Map"; mkdir -p "$bd"; bd="$bd/Big%20Map%20-%20Task%20Breakdown.md"
+{
+	printf '# Big Map: Task Breakdown\n\n- **Repo:** `acme/demo` · base `main`\n- **Go-ahead:** 2026-01-01, Sam: "go"\n\n## Work Units\n\n'
+	printf '| ID | After this unit you can… | Tasks | Validated by | Depends on |\n|---|---|---|---|---|\n'
+	printf '| WU1 | a \\| b | T01 | Agent | — |\n| WU2 | b | T02 | Agent | WU1 |\n| WU3 | c | T03 | Agent | WU1 |\n| WU4 | d | T04 | Agent | WU1 |\n| WU5 | e | T05 | Agent | WU1 |\n| WU6 | f | T06 | Agent | WU1, WU2 |\n'
+	for n in 1 2 3 4 5 6; do printf '\n## WU%s — Unit\n\n| | |\n|---|---|\n| **Needs revision** | %s |\n' $n $((n == 4 ? 2 : 1)); done
+} >"$bd"
+L="Tatty-Unit: Acme/Big Map"
+merged=$(printf 'Text.\r\n\r\n%s WU1 r1\r\n\r\n## Checked by Claude\r\n\r\n- [ ] Not one of yours\r\n\r\n## For you to check\r\n\r\n- [x] The map opens\r\n- [ ] The map zooms\r\n\r\n## Notes\r\n\r\n- [ ] Not a check' "$L")
+{ pr 7 closed "$L WU5 r1"; pr 6 draft "$L WU4 r1"; pr 5 draft "$L WU3 r1"; pr 4 open "$L WU2 r1"
+	pr 3 open "Tatty-Unit: Acme/Map WU5 r1"; pr 2 open "It says $L WU5 r1 in a sentence"; } | jq -s . >"$U/page-1.json"
+pr 1 merged "$merged" | jq -s . >"$U/page-2.json"
+expect "every state" 0 units "Acme/Big Map"
+printf 'WU1\tdone\thttps://example.test/1\tThe map zooms\nWU2\tin-review\thttps://example.test/4\nWU3\tbuilding\thttps://example.test/5\nWU4\tout-of-date\thttps://example.test/6\nWU5\tready\t-\nWU6\twaiting\t-\n' >"$T/want"
+cmp -s "$T/want" "$T/out" && ok "each is right, with the unticked check" || bad "each is right, with the unticked check" "$(cat "$T/out")"
+has "it read to the empty page" "$U/log" "page=3"
+sed -i 's/^\(- \*\*Go-ahead:\*\*\).*/\1 not yet/' "$bd"
+units "Acme/Big Map" >"$T/out"; has "nothing is ready before the go-ahead" "$T/out" "WU5	waiting	-"
+sed -i 's/^\(- \*\*Go-ahead:\*\*\).*/\1 2026-01-01, Sam: "go"/' "$bd"
+: >"$U/fail-2"
+expect "a page that can't be read" 2 units "Acme/Big Map"; has "says which" "$T/out" "page 2"; hasnt "and prints no states" "$T/out" "WU1"
+rm "$U/fail-2"
+{ pr 9 open "$L WU2 r1"; pr 8 merged "$L WU5 r1"; pr 10 open "$L WU6 r1" fork; pr 11 open "$L WU9 r1"; pr 1 merged "$merged"; } | jq -s . >"$U/page-3.json"
+expect "two pull requests for one unit" 0 units "Acme/Big Map"
+has "the lower number counts" "$T/out" "WU2	in-review	https://example.test/4"
+has "the other is reported" "$T/out" "# WU2 is also named by https://example.test/9"
+has "an open pull request from a fork doesn't count" "$T/out" "WU6	waiting	-"
+has "an unknown unit is reported" "$T/out" "# WU9 is not in the breakdown: https://example.test/11"
+hasnt "one listed on two pages is not a second one" "$T/out" "# WU1"
+rm "$U/page-3.json"
+expect "a breakdown that isn't there" 2 units "Acme/Other"; has "says it can't be read" "$T/out" "can't read"
+sed -i '/Needs revision/d' "$bd"
+expect "a breakdown without the revisions" 2 units "Acme/Big Map"; has "says what is missing" "$T/out" "no Needs revision for WU1"
+expect "no project" 2 units "Big Map"
+: >"$U/log"; git init -q "$U/tatty"; git -C "$U/tatty" remote add origin https://github.com/acme/tatty.git; cp "$S/units.sh" "$U/tatty/"
+PATH="$U/bin:$PATH" GH_DIR="$U" expect "the plans repository by default" 2 env -u TATTY_PLANS_REPO bash "$U/tatty/units.sh" "Acme/Big Map"
+has "belongs to this repository's owner" "$U/log" "repos/acme/tatty-plans/contents/Acme/Big%20Map/Big%20Map%20-%20Task%20Breakdown.md?ref=main"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
