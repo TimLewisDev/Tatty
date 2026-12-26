@@ -1,0 +1,30 @@
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  padding: 24px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+p {
+  margin: 16px 0 0;
+  overflow-wrap: anywhere;
+}
+
+p:empty {
+  display: none;
+}
+
+button {
+  margin-top: 16px;
+  padding: 6px 14px;
+  font: inherit;
+}

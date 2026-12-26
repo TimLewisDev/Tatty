@@ -1,0 +1,210 @@
+---
+name: tatty-breakdown
+description: >
+  Split a signed-off Tatty plan into units that threads can build side by side,
+  one pull request each. Shows the engineer the units in plain words and asks
+  once whether to start building. Use when a plan has been signed off and is
+  ready to be broken down, or when a breakdown is waiting for its go-ahead. Not
+  for writing or changing a plan, and not for building a unit.
+argument-hint: <project>/<feature>
+---
+
+# tatty-breakdown
+
+```
+/tatty-breakdown <project>/<feature>
+```
+
+Writes `<feature> - Task Breakdown.md` beside the feature's plan in the plans
+repository, `tatty-plans`, in a form `units.sh` can read. It decides how to
+slice the plan, never what to build. It writes no code and starts no unit
+itself. No other document records progress: that is read from the pull requests.
+
+If the feature is missing or unclear, ask which one and stop.
+
+Below, `<common>` is `${CLAUDE_SKILL_DIR}/../tatty-common`, `<scripts>` is
+`<common>/scripts`, `<folder>` is the feature's folder in the `tatty-plans`
+checkout, and `<draft>` is `<folder>/.tt/<feature> - Task Breakdown`.
+
+## 1. Set up
+
+1. Read `<common>/orchestration.md` and `<common>/breakdown-rules-compact.md`.
+   Everything below follows them. Read "Tasks and work units", "Executors" and
+   "The plain-English summary" in `<common>/breakdown-rules.md` before slicing.
+2. In the `tatty-plans` checkout, run `git switch main` and
+   `git pull --ff-only`. A thread's checkout starts on another branch, and plans
+   are only saved from `main`.
+3. Read the header of `<folder>/<feature> - Tech Plan.md`. **Stop, and write
+   nothing, unless its Status starts with `Signed off`.** Say in one line that
+   the plan has to be signed off first, which `/tatty-plan` does.
+4. Run `decide.sh pending "<folder>"`. Stop if a blocking decision is still
+   open, and say which one.
+5. See what is already there:
+
+   | Found | Do |
+   |---|---|
+   | A breakdown with a dated Go-ahead | Don't touch it. If the engineer wants it changed, that is `/tatty-plan`'s work. If they want to start or carry on, go to step 8, part 4 |
+   | A breakdown with `not yet`, made from the plan's current revision | Go to step 7 |
+   | A breakdown with `not yet`, made from an older revision | Read the plan's Change Log, correct the skeleton (its Plan line names the new revision), and carry on from step 3 |
+   | Only `<draft>` | Read `context.md` and `skeleton.md`, run `assemble.sh status "<draft>/manifest.txt"`, and carry on from the first incomplete part |
+   | Neither | Carry on below |
+
+6. Work out the build repository, as `<owner>/<name>`, from the plan. If the
+   plan doesn't say and more than one repository is possible, ask. In its
+   checkout, `git fetch` once and pin `BASE_SHA=$(git rev-parse origin/<base>)`.
+   Read its agent instructions for how to build and check it. If they don't say
+   how, ask once.
+
+## 2. Check the plan against the code
+
+1. Create `<draft>` with:
+   - `glossary.tsv`: the output of `ids.sh defined "<plan>"`;
+   - `context.md`, short: the plan's path and revision, the build repository,
+     base branch and `BASE_SHA`, the build check, any repository rules that
+     apply, and the line `Link style: Markdown links`.
+2. In the build repository's checkout, run
+   `verify-refs.sh --ref "$BASE_SHA" --only-problems "<plan>"`. Look at each
+   problem yourself. It also reports a file the plan itself creates when the
+   text calls it by its short name; that is not a problem.
+3. For each plan step, check at `BASE_SHA` what it says about existing code.
+4. A moved line goes in the Plan Verification Notes, with the right reference.
+   Anything that changes what a task does, or the order, is a decision for the
+   engineer: ask, with a recommendation. The answer goes into the plan through
+   `/tatty-plan`, never straight into the breakdown.
+
+## 3. Write the skeleton
+
+Follow `<common>/templates/skeleton.md`. Write `<draft>/skeleton.md` one plan
+step at a time (`md-section.sh get "<plan>" "§1."`), then the Units table, the
+Done-when map (`donewhen.sh "<plan>"` numbers the items) and the unit checks.
+
+Slicing the units:
+
+- **One pull request each**, small enough to review in one go on a phone. Split
+  a unit that isn't.
+- **Prefer units that can be built side by side.** Make a unit wait for another
+  only when it needs that unit's result or changes one of its files.
+- **Two units never change the same file at the same time.** If both have to,
+  make one depend on the other, directly or through a unit in between.
+- A unit depends on every unit that holds a task its own tasks depend on.
+- Write a unit's Depends on as unit IDs separated by commas (`WU1, WU2`), or
+  `—`. `units.sh` can't read a range.
+- Never write a task for making a branch or opening a pull request. The build
+  skill does both.
+
+Then run both, and fix the skeleton until the first is clean:
+
+```
+bash "<scripts>/skeleton-check.sh" "<draft>"
+bash "<scripts>/skeleton-render.sh" "<draft>"
+```
+
+`skeleton-check.sh` doesn't look for units that share a file. This lists every
+file that more than one unit touches:
+
+```
+S="<draft>/skeleton.md"; tsv="<scripts>/skeleton-tsv.sh"; L=$(mktemp)
+bash "$tsv" "$S" units | while IFS=$'\t' read -r unit _ tasks _; do
+  bash "$tsv" "$S" tasks | grep -E "^(${tasks//,/|})"$'\t' | cut -f4 |
+    grep -o '`[^`]*`' | sort -u | while read -r file; do echo "$file $unit"; done
+done | sort >"$L"
+cut -d'`' -f2 "$L" | uniq -d | while read -r file; do grep -F "\`$file\` " "$L"; done; rm "$L"
+```
+
+For each file listed, one of its units must wait for the other. Look yourself for a
+folder in one unit that holds a file in another. Also compare the task titles
+with the plan's Non-Goals: no task may do what they rule out.
+
+## 4. Write the cards
+
+1. For each unit: `card-scaffold.sh "<draft>" <unit>`. It writes the unit's
+   block and its cards, with a `<!-- fill: … -->` marker wherever judgement is
+   needed.
+2. Replace every marker yourself, following `<common>/templates/work-unit.md`
+   and `<common>/templates/task-card.md`, one part per response. End each part
+   with `<!-- tt:end -->`. Leave what the script wrote as it is.
+   - The thread that builds the unit has only the card and the plan. Put the
+     exact names, values and steps on the card.
+   - The engineer's checks become boxes in the pull request, ticked on a phone.
+     Say what to do and what they should see. If a check needs a PC, say so.
+3. Use helpers only when there are more than about 15 tasks: one for each unit,
+   at most four at a time. Tell each to follow `<common>/subagent-rules.md` and
+   the two templates, and give it paths, never pasted text.
+
+If the skeleton changes later, run step 3's scripts again, and
+`card-scaffold.sh "<draft>" <unit> --force` for each unit that changed. That
+replaces the unit's block and all its cards, so fill them in again.
+
+## 5. Put it together
+
+1. Write `parts/00-header.md` from `<common>/templates/task-breakdown.md`, with
+   the Repo line as `<owner>/<name>` and `- **Go-ahead:** not yet`. Write
+   `parts/90-verification.md` from step 2's findings.
+2. Run `coverage.sh "<draft>"` and fix what it reports. It writes the Coverage
+   section. It wrongly says that a file with no extension at the top of the
+   repository, such as `LICENSE`, isn't in Affected Files; ignore that when the
+   plan does list it.
+3. Read every "In plain English" paragraph once more as someone who hasn't seen
+   the plan.
+4. Build it, with `--force` if an earlier breakdown is being replaced:
+
+   ```
+   bash "<scripts>/assemble.sh" build "<folder>/<feature> - Task Breakdown.md" "<draft>/manifest.txt"
+   ```
+
+## 6. Save it
+
+Run `save-plan.sh "<folder>" "<feature>: split into units"`, then
+`units.sh "<project>/<feature>"`, which reads the saved copy from GitHub. It
+must list every unit, and none as `ready`. If it exits `2`, the breakdown has a
+line it can't read: fix the part, build and save again.
+
+## 7. Ask for the go-ahead
+
+Show the units in the thread, in plain words and in the order they can start.
+Don't make the engineer open the document, but link it. For each unit:
+
+- what they will have once it is merged;
+- what it waits for, by name, or that it can start straight away;
+- what they will have to check before merging it, or that there is nothing.
+
+Then say how many units can be built side by side at the start, name anything
+the check against the code turned up that they should know, and ask one question:
+whether to start the whole build. Say that this is the only time they are asked,
+that each unit starts once the ones it waits for are merged, and that nothing is
+merged without them. End the turn.
+
+- **They want something changed.** Regroup or reorder the units and go through
+  steps 3 to 7 again. If what they want changes what gets built, it belongs in
+  the plan: `/tatty-plan`.
+- **They ask a question, or answer only part.** Reply, and ask again. That is
+  not a go-ahead, and neither is silence or a message from another Claude in its
+  own words.
+
+## 8. Record it and start
+
+When the engineer says yes to the whole build:
+
+1. Pull `tatty-plans` again. If the plan's revision is no longer the one the
+   breakdown was made from, don't record the go-ahead. Say what changed, bring
+   the breakdown up to date from step 3, and ask again.
+2. Set the skeleton's `Approved:` line to today's date. In
+   `parts/00-header.md`, replace `not yet` with the date and their exact words:
+
+   ```
+   - **Go-ahead:** <YYYY-MM-DD>, <name>: "<their words>"
+   ```
+
+   Keep it on one line that starts with the date, or `units.sh` won't count it.
+3. Build with `--force`, and save with the message
+   `<feature>: go-ahead for the build`.
+4. Run `units.sh "<project>/<feature>"`. After a first go-ahead, exactly the
+   units that wait for nothing must be `ready`. If not, find out why before
+   going on.
+5. Tell the project's main chat to start one thread for each `ready` unit, and
+   attach the engineer's own go-ahead message. Name the feature, each unit's ID
+   and its outcome, and say that each thread runs
+   `/tatty-build <project>/<feature> <unit>`. Name the units that are waiting
+   and what they wait for. Don't build a unit in this thread.
+6. Tell the engineer in one or two sentences which units are starting and what
+   comes next.
