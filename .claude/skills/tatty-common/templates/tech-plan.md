@@ -6,6 +6,7 @@ Edit. While it is a draft, its Status line and **Stages** table read:
 
 ```markdown
 - **Status:** Draft (not signed off; not for breakdown) · **Stage:** <stage> · **Next:** <the next probe or step, in a few words>
+- **ID:** <identifier>
 
 **Stages** (draft only; removed at sign-off)
 
@@ -26,6 +27,10 @@ section in the Challenges doc once it has been challenged. Exploring the code is
 not a stage of its own here, so the Familiarisation row reads
 `Skipped: not a stage`.
 
+The ID line is in the draft from its first save, because the folder's name starts
+with the same identifier: `ABC-4 Big map/ABC-4 Big map - Tech Plan.md`.
+`save-plan.sh --next-id` gives the next free one.
+
 The draft starts with the header, the Stages table, the Context paragraph and
 the section headings below, empty; **In short** holds only
 `_(written at sign-off)_`. Requirements, Chosen Approach, Rejected
@@ -42,6 +47,8 @@ Stages table is deleted and **In short** is written.
 # <Feature>: Tech Plan
 
 - **Status:** Signed off <YYYY-MM-DD> · **Revision:** 1 (see Change Log)
+- **ID:** <identifier>
+- **Idea:** <the line taken off the ideas list; omit if there was none>
 - **Tech Proposals:** <link> · **Future Iterations:** <link; omit if there is none>
 - **Familiarisation:** <link; omit if the stage was skipped> · **Challenges:** <link>
 - **Ticket:** <issue key; omit this line if there isn't one>

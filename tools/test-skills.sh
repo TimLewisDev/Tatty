@@ -446,8 +446,13 @@ G="$T/plans"; mkdir -p "$G"
 git init -q --bare -b main "$G/origin.git"
 # clone <name>: a checkout of the stand-in plans repository
 clone() { git clone -q "$G/origin.git" "$G/$1" 2>/dev/null && git -C "$G/$1" config user.email t@t && git -C "$G/$1" config user.name t && git -C "$G/$1" config core.autocrlf false; }
-# plan <checkout> <project/feature> <status> [<line>]: write a plan
-plan() { mkdir -p "$G/$1/$2" && printf '# %s\n\n- **Status:** %s\n\n%s\n' "${2#*/}" "$3" "${4:-Text.}" >"$G/$1/$2/${2#*/} - Tech Plan.md"; }
+# plan <checkout> <project/feature> <status> [<line>] [<identifier>]: write a
+# plan. Its identifier is the one the folder's name starts with, if it has one.
+plan() {
+	local id=${5:-}
+	[ -n "$id" ] || id=$(printf '%s\n' "${2#*/}" | sed -n 's/^\([A-Z]*-[0-9]*\) .*/\1/p')
+	mkdir -p "$G/$1/$2" && printf '# %s\n\n- **Status:** %s\n%s\n%s\n' "${2#*/}" "$3" "${id:+- **ID:** $id}" "${4:-Text.}" >"$G/$1/$2/${2#*/} - Tech Plan.md"
+}
 # on_main <path>: the file as it is on main of the stand-in
 on_main() { git -C "$G/origin.git" show "main:$1" 2>/dev/null; }
 clone a; git -C "$G/a" symbolic-ref HEAD refs/heads/main
@@ -476,9 +481,9 @@ expect "a folder outside a checkout" 2 env GIT_CEILING_DIRECTORIES="$(dirname "$
 expect "no message" 2 bash "$SP" "$G/a/Acme/Big Map"
 git -C "$G/a" checkout -q -b other; expect "another branch" 2 bash "$SP" "$G/a/Acme/Big Map" x; git -C "$G/a" checkout -q main
 # b has not seen a's saves, so its first push is refused
-plan b Acme/Notes "Draft" "From b."; echo mine >"$G/b/loose.txt"; plan b Acme/Chat "Draft" "Loose edit."
-expect "a save after another thread's" 0 bash "$SP" "$G/b/Acme/Notes" "Notes: start"
-on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "it reached main too" "$T/out" "From b."
+plan b "Acme/ACM-1 Notes" "Draft" "From b."; echo mine >"$G/b/loose.txt"; plan b Acme/Chat "Draft" "Loose edit."
+expect "a save after another thread's" 0 bash "$SP" "$G/b/Acme/ACM-1 Notes" "Notes: start"
+on_main "Acme/ACM-1 Notes/ACM-1 Notes - Tech Plan.md" >"$T/out"; has "it reached main too" "$T/out" "From b."
 on_main "Acme/Big Map/Big Map - Tech Plan.md" >"$T/out"; has "the other save is still there" "$T/out" "Signed off"
 has "changed files here are left alone" "$G/b/Acme/Chat/Chat - Tech Plan.md" "Loose edit."
 [ "$(git -C "$G/b" rev-parse HEAD)" = "$(git -C "$G/origin.git" rev-parse main)" ] && ok "the checkout matches main" || bad "the checkout matches main"
@@ -486,42 +491,126 @@ has "changed files here are left alone" "$G/b/Acme/Chat/Chat - Tech Plan.md" "Lo
 # Two saves at the same moment. The hook holds each first push until both have
 # started, so neither thread can have seen the other's save.
 git -C "$G/a" checkout -q -- . && git -C "$G/a" pull -q origin main 2>/dev/null
-for c in a b; do
-	printf '#!/bin/sh\n[ -e "%s/started-%s" ] && exit 0\n: >"%s/started-%s"\ni=0\nwhile [ ! -e "%s/started-a" ] || [ ! -e "%s/started-b" ]; do i=$((i + 1)); [ $i -gt 100 ] && exit 1; sleep 0.1; done\n' "$G" $c "$G" $c "$G" "$G" >"$G/$c/.git/hooks/pre-push"
-	chmod +x "$G/$c/.git/hooks/pre-push"
-done
-plan a "Acme/Big Map" "Draft" "At once, a."; plan b Acme/Notes "Draft" "At once, b."
+# hold <checkout> <checkout>: make their next pushes wait for each other
+held=0
+hold() {
+	local c
+	held=$((held + 1)); mkdir "$G/held-$held"
+	for c in "$1" "$2"; do
+		printf '#!/bin/sh\ncd "%s"\n[ -e %s ] && exit 0\n: >%s\ni=0\nwhile [ ! -e %s ] || [ ! -e %s ]; do i=$((i + 1)); [ $i -gt 100 ] && exit 1; sleep 0.1; done\n' "$G/held-$held" $c $c $1 $2 >"$G/$c/.git/hooks/pre-push"
+		chmod +x "$G/$c/.git/hooks/pre-push"
+	done
+}
+hold a b
+plan a "Acme/Big Map" "Draft" "At once, a."; plan b "Acme/ACM-1 Notes" "Draft" "At once, b."
 bash "$SP" "$G/a/Acme/Big Map" "at once a" >"$T/out.a" 2>&1 & pa=$!
-bash "$SP" "$G/b/Acme/Notes" "at once b" >"$T/out.b" 2>&1 & pb=$!
+bash "$SP" "$G/b/Acme/ACM-1 Notes" "at once b" >"$T/out.b" 2>&1 & pb=$!
 wait $pa && ok "two saves at once: the first succeeds" || bad "two saves at once: the first succeeds" "$(cat "$T/out.a")"
 wait $pb && ok "two saves at once: the second succeeds" || bad "two saves at once: the second succeeds" "$(cat "$T/out.b")"
-[ -e "$G/started-a" ] && [ -e "$G/started-b" ] && ok "they did overlap" || bad "they did overlap"
+[ -e "$G/held-1/a" ] && [ -e "$G/held-1/b" ] && ok "they did overlap" || bad "they did overlap"
 on_main "Acme/Big Map/Big Map - Tech Plan.md" >"$T/out"; has "the first is on main" "$T/out" "At once, a."
-on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "the second is on main" "$T/out" "At once, b."
+on_main "Acme/ACM-1 Notes/ACM-1 Notes - Tech Plan.md" >"$T/out"; has "the second is on main" "$T/out" "At once, b."
 rm "$G/a/.git/hooks/pre-push" "$G/b/.git/hooks/pre-push"
 # A real conflict: both change the same line
 clone c; clone d
-plan c Acme/Notes "Draft" "From c."; plan d Acme/Notes "Draft" "From d."
-expect "the first of two edits to one line" 0 bash "$SP" "$G/c/Acme/Notes" "c"
-expect "a conflict" 1 bash "$SP" "$G/d/Acme/Notes" "d"
-has "names the file" "$T/out" "Acme/Notes/Notes - Tech Plan.md"
-on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "main keeps the first" "$T/out" "From c."
-has "the second is still here" "$G/d/Acme/Notes/Notes - Tech Plan.md" "From d."
+plan c "Acme/ACM-1 Notes" "Draft" "From c."; plan d "Acme/ACM-1 Notes" "Draft" "From d."
+expect "the first of two edits to one line" 0 bash "$SP" "$G/c/Acme/ACM-1 Notes" "c"
+expect "a conflict" 1 bash "$SP" "$G/d/Acme/ACM-1 Notes" "d"
+has "names the file" "$T/out" "Acme/ACM-1 Notes/ACM-1 Notes - Tech Plan.md"
+on_main "Acme/ACM-1 Notes/ACM-1 Notes - Tech Plan.md" >"$T/out"; has "main keeps the first" "$T/out" "From c."
+has "the second is still here" "$G/d/Acme/ACM-1 Notes/ACM-1 Notes - Tech Plan.md" "From d."
 [ -z "$(git -C "$G/d" status --porcelain)" ] && [ "$(git -C "$G/d" worktree list | wc -l | tr -d ' ')" = 1 ] && ok "no rebase left half done" || bad "no rebase left half done"
-git -C "$G/d" rebase origin/main >/dev/null 2>&1; plan d Acme/Notes "Draft" "From c and d."
+git -C "$G/d" rebase origin/main >/dev/null 2>&1; plan d "Acme/ACM-1 Notes" "Draft" "From c and d."
 git -C "$G/d" add . && GIT_EDITOR=true git -C "$G/d" rebase --continue >/dev/null 2>&1
-expect "saving again once it is settled" 0 bash "$SP" "$G/d/Acme/Notes" "d"
-on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "sends the settled version" "$T/out" "From c and d."
+expect "saving again once it is settled" 0 bash "$SP" "$G/d/Acme/ACM-1 Notes" "d"
+on_main "Acme/ACM-1 Notes/ACM-1 Notes - Tech Plan.md" >"$T/out"; has "sends the settled version" "$T/out" "From c and d."
 # A push that keeps failing is not lost
 printf '#!/bin/sh\necho x >>"%s/tries"\nexit 1\n' "$G" >"$G/origin.git/hooks/pre-receive"; chmod +x "$G/origin.git/hooks/pre-receive"
-plan d Acme/Notes "Draft" "Held back."
-expect "a push that keeps failing" 2 bash "$SP" "$G/d/Acme/Notes" "held"
+plan d "Acme/ACM-1 Notes" "Draft" "Held back."
+expect "a push that keeps failing" 2 bash "$SP" "$G/d/Acme/ACM-1 Notes" "held"
 [ "$(wc -l <"$G/tries" | tr -d ' ')" = 4 ] && ok "tried again three times" || bad "tried again three times" "$(wc -l <"$G/tries")"
 has "says it is not on GitHub" "$T/out" "is not on GitHub"
 rm "$G/origin.git/hooks/pre-receive"
 expect "another feature doesn't carry it along" 1 bash "$SP" "$G/d/Acme/Chat" x
-expect "running it again sends it" 0 bash "$SP" "$G/d/Acme/Notes" "held"
-on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "and it reaches main" "$T/out" "Held back."
+expect "running it again sends it" 0 bash "$SP" "$G/d/Acme/ACM-1 Notes" "held"
+on_main "Acme/ACM-1 Notes/ACM-1 Notes - Tech Plan.md" >"$T/out"; has "and it reaches main" "$T/out" "Held back."
+# Statuses
+clone e
+plan e "Acme/ACM-1 Notes" "Shipped 2026-01-03"; expect "a shipped feature" 0 bash "$SP" "$G/e/Acme/ACM-1 Notes" "shipped"
+plan e "Acme/ACM-1 Notes" "Dropped 2026-01-04 · **Reason:** no need"; expect "a dropped feature" 0 bash "$SP" "$G/e/Acme/ACM-1 Notes" "dropped"
+plan e "Acme/ACM-1 Notes" "Shippedish"; expect "not quite shipped" 1 bash "$SP" "$G/e/Acme/ACM-1 Notes" x
+has "names all four" "$T/out" "Draft, Signed off, Shipped or Dropped"
+git -C "$G/e" checkout -q -- .
+
+# Identifiers. refused <name> <checkout> <folder> <words>: the save is refused,
+# says so, and commits nothing
+refused() {
+	local before; before=$(git -C "$G/$2" rev-parse HEAD)
+	expect "$1" 1 bash "$SP" "$G/$2/$3" x; has "  and says why" "$T/out" "$4"
+	[ "$(git -C "$G/$2" rev-parse HEAD)" = "$before" ] && ok "  and commits nothing" || bad "  and commits nothing"
+}
+plan e Acme/Sky "Draft"; refused "a new folder without an identifier" e Acme/Sky "must start with the feature's identifier"
+has "and names the next free one" "$T/out" "identifier is ACM-2"
+plan e Acme/Sky "Draft" "" ACM-2; refused "one that has it only on the ID line" e Acme/Sky "must start with the feature's identifier"
+plan e "Acme/ACM-2 Sky" "Draft" "" ACM-3; refused "a name that differs from the ID line" e "Acme/ACM-2 Sky" "says ACM-2, but the plan's ID line says ACM-3"
+sed -i '/ID:/d' "$G/e/Acme/ACM-2 Sky/ACM-2 Sky - Tech Plan.md"; refused "a name without an ID line" e "Acme/ACM-2 Sky" "ID line says nothing"
+plan e "Acme/ACM-2 Sky" "Draft" "" ACM-02; refused "an ID line that isn't an identifier" e "Acme/ACM-2 Sky" "must look like ABC-4"
+plan e "Acme/ACM-1 Sky" "Draft"; refused "an identifier that is taken" e "Acme/ACM-1 Sky" "ACM-1 already belongs to Acme/ACM-1 Notes"
+has "and names the next free one here too" "$T/out" "identifier is ACM-2"
+plan e "Acme/MAP-2 Sky" "Draft"; refused "a second abbreviation in a project" e "Acme/MAP-2 Sky" "uses the abbreviation ACM, not MAP"
+plan e "Zoo/ACM-7 Lions" "Draft"; refused "another project's abbreviation" e "Zoo/ACM-7 Lions" "the project Acme already uses the abbreviation ACM"
+has "and asks for another" "$T/out" "Choose another abbreviation"
+plan e "Acme/Big Map" "Draft" "Still no identifier."; expect "a folder on main without one" 0 bash "$SP" "$G/e/Acme/Big Map" x
+plan e "Acme/Big Map" "Draft" "" ACM-12; expect "or with one only on its ID line" 0 bash "$SP" "$G/e/Acme/Big Map" x
+plan e "Acme/ACM-12 Sky" "Draft"; refused "which then counts as taken" e "Acme/ACM-12 Sky" "ACM-12 already belongs to Acme/Big Map"
+# next <name> <exit code> <output> <arguments...>
+next() { local n=$1 rc=$2 want=$3; shift 3; expect "$n" "$rc" bash "$SP" --next-id "$@"; has "  $want" "$T/out" "$want"; }
+clone f
+next "the next identifier, by number and not by text" 0 "ACM-13" "$G/f/Acme"
+next "with the right abbreviation" 0 "ACM-13" "$G/f/Acme/" ACM
+next "with another one" 1 "uses the abbreviation ACM, not MAP" "$G/f/Acme" MAP
+next "a project that doesn't exist yet" 0 "ZOO-1" "$G/f/Zoo" ZOO
+next "without an abbreviation" 2 "give its abbreviation" "$G/f/Zoo"
+next "with one that another project uses" 1 "the project Acme already uses" "$G/f/Zoo" ACM
+next "with one that is too long" 2 "two to five capital letters" "$G/f/Zoo" ZOOLOG
+expect "for a feature folder" 2 bash "$SP" --next-id "$G/f/Acme/Chat"
+plan a "Zoo/ZOO-1 Lions" "Draft"; expect "a project's first feature" 0 bash "$SP" "$G/a/Zoo/ZOO-1 Lions" x
+next "it fetches first" 0 "ZOO-2" "$G/f/Zoo"
+
+# at_once <checkout> <path> <checkout> <path>: save both at the same moment.
+# Sets won, lost and lost_path, and out to what the refused one said.
+at_once() {
+	hold "$1" "$3"
+	bash "$SP" "$G/$1/$2" "at once $1" >"$T/out.1" 2>&1 & pa=$!
+	bash "$SP" "$G/$3/$4" "at once $3" >"$T/out.2" 2>&1 & pb=$!
+	wait $pa; ra=$?; wait $pb; rb=$?
+	if [ $ra = 0 ]; then won=$1 lost=$3 lost_path=$4 out="$T/out.2"; else won=$3 lost=$1 lost_path=$2 out="$T/out.1"; fi
+}
+clone g; clone h
+plan g "Acme/ACM-13 Sun" "Draft" "From g."; plan h "Acme/ACM-13 Moon" "Draft" "From h."
+echo '[Plan](ACM-13%20Sun%20-%20Tech%20Plan.md)' >"$G/g/Acme/ACM-13 Sun/more.md"
+echo '[Plan](ACM-13%20Moon%20-%20Tech%20Plan.md)' >"$G/h/Acme/ACM-13 Moon/more.md"
+at_once g "Acme/ACM-13 Sun" h "Acme/ACM-13 Moon"
+[ $((ra + rb)) = 1 ] && ok "one identifier saved twice at once: one is refused" || bad "one identifier saved twice at once: one is refused" "$ra $rb"
+has "and says what is free" "$out" "The next free identifier is ACM-14"
+[ "$(git -C "$G/origin.git" grep -h 'ID:\*\* ACM-13$' main | wc -l | tr -d ' ')" = 1 ] && ok "main has it once" || bad "main has it once"
+expect "the refused one can't be saved as it is" 1 bash "$SP" "$G/$lost/$lost_path" x
+sed -i 's/ACM-13$/ACM-14/' "$G/$lost/$lost_path/${lost_path#*/} - Tech Plan.md"
+kind=${lost_path#*-13 }
+expect "but can be renamed to the next number" 0 bash "$SP" --rename "$G/$lost/$lost_path" "ACM-14 $kind" "Renamed"
+on_main "Acme/ACM-14 $kind/ACM-14 $kind - Tech Plan.md" >"$T/out"; has "and is on main" "$T/out" "From $lost."
+on_main "Acme/ACM-14 $kind/more.md" >"$T/out"; has "with its links" "$T/out" "(ACM-14%20$kind%20-%20Tech%20Plan.md)"
+git -C "$G/origin.git" log --format= --name-only main >"$T/out"; hasnt "its old name never was" "$T/out" "$lost_path"
+# The same, with one name as well
+clone i; clone j
+plan i "Acme/ACM-15 Rain" "Draft" "From i."; plan j "Acme/ACM-15 Rain" "Draft" "From j."
+at_once i "Acme/ACM-15 Rain" j "Acme/ACM-15 Rain"
+has "one name saved twice at once: one is refused" "$out" "another feature was saved as Acme/ACM-15 Rain first. The next free identifier is ACM-16"
+sed -i 's/ACM-15$/ACM-16/' "$G/$lost/Acme/ACM-15 Rain/ACM-15 Rain - Tech Plan.md"
+expect "and can be renamed too" 0 bash "$SP" --rename "$G/$lost/Acme/ACM-15 Rain" "ACM-16 Rain" "Renamed"
+on_main "Acme/ACM-16 Rain/ACM-16 Rain - Tech Plan.md" >"$T/out"; has "it is on main" "$T/out" "From $lost."
+on_main "Acme/ACM-15 Rain/ACM-15 Rain - Tech Plan.md" >"$T/out"; has "beside the first" "$T/out" "From $won."
+[ "$(git -C "$G/$lost" rev-parse HEAD)" = "$(git -C "$G/origin.git" rev-parse main)" ] && [ -z "$(git -C "$G/$lost" status --porcelain)" ] && ok "and the checkout matches main" || bad "and the checkout matches main" "$(git -C "$G/$lost" status --porcelain)"
 
 echo "# units.sh"
 U="$T/units"; mkdir -p "$U/bin" "$U/plans"
