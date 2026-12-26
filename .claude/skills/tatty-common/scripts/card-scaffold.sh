@@ -99,7 +99,7 @@ END {
 	tl = UTASKS; gsub(/,/, ", ", tl)
 	print "## " WU " — " fill("outcome-style name")
 	print ""
-	print "**In plain English:** " fill("2–4 sentences: what someone can do or see once this unit is validated, per the rules in SKILL.md")
+	print "**In plain English:** " fill("2–4 sentences: what someone can do or see once this unit is validated, per \"The plain-English summary\" in breakdown-rules.md")
 	print ""
 	print "| | |"; print "|---|---|"
 	print "| **Tasks** | " tl " |"; print "| **Depends on** | " UDEP " |"; print "| **Validated by** | " UVAL " |"
@@ -132,7 +132,7 @@ for t in $(awk -F'\t' -v WU="$wu" '$1 == WU { print $3 }' "$work/units" | tr ','
 		if (!(ID in TT)) { print "### " ID " — " fill("task not in the skeleton Tasks"); exit }
 		print "### " ID " — " TT[ID]
 		print ""
-		print "**In plain English:** " fill("2–4 sentences for a non-technical reader, per the rules in SKILL.md; write it last")
+		print "**In plain English:** " fill("2–4 sentences for a non-technical reader, per \"The plain-English summary\" in breakdown-rules.md; write it last")
 		print ""
 		print "| | |"; print "|---|---|"
 		print "| **Executor** | " TX[ID] " |"; print "| **Work unit** | " WU " |"; print "| **Depends on** | " TD[ID] " |"

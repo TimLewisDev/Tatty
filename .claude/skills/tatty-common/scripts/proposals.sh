@@ -72,9 +72,8 @@ popts() { model "$doc" | awk -F'\t' -v id="$1" '$1 == "O" && $2 == id'; }
 field() { printf '%s\n' "$1" | awk -F'\t' -v n="$2" '{ print $n }'; }
 now() { date '+%Y-%m-%d %H:%M'; }
 who() {
-	if [ -n "$by" ]; then echo "$by"; return; fi
-	local n; n=$(git -C "$(dirname "$doc")" config user.name 2>/dev/null)
-	echo "${n:-the engineer}"
+	# Never the checkout's Git user: in a thread that is Claude, who decides nothing.
+	echo "${by:-the engineer}"
 }
 
 # rewrite <id>: change the proposal through the R_* settings in the environment:

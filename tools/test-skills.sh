@@ -73,6 +73,17 @@ expect "skeleton with defects" 1 bash "$S/skeleton-check.sh" "$D"
 has "missing Done-when item" "$T/out" "donewhen	§1 #3	plan item not in the Done-when map"
 has "unchanged file" "$T/out" "files	T03	build.sh is marked unchanged"
 cp "$T/skeleton.good" "$D/skeleton.md"
+sed -i 's/^| WU2 \(.*\) | WU1 | — |$/| WU2 \1 | — | — |/; s/new `src\/greet.sh`/new `src\/greet.sh`; change `src\/store.sh`/' "$D/skeleton.md"
+expect "two units that share a file" 1 bash "$S/skeleton-check.sh" "$D"
+has "names the file" "$T/out" "shared	WU1	WU1 and WU2 both touch src/store.sh"
+cp "$T/skeleton.good" "$D/skeleton.md"
+sed -i 's/new `src\/greet.sh`/new `src\/greet.sh`; change `src\/store.sh`/' "$D/skeleton.md"
+expect "sharing is fine when one waits" 0 bash "$S/skeleton-check.sh" "$D"
+cp "$T/skeleton.good" "$D/skeleton.md"; cp "$PL" "$T/plan.good"
+sed -i 's/^| `src\/greet.sh` .*/&\n| `LICENSE` | new | Top |/' "$PL"
+sed -i 's/new `src\/greet.sh`/new `src\/greet.sh`; new `LICENSE`/' "$D/skeleton.md"
+expect "a file with no extension at the top" 0 bash "$S/skeleton-check.sh" "$D"
+cp "$T/plan.good" "$PL"; cp "$T/skeleton.good" "$D/skeleton.md"
 expect "render" 0 bash "$S/skeleton-render.sh" "$D"
 has "manifest lists a card" "$D/manifest.txt" "parts/31-WU2-T04.md"
 has "task map row" "$D/parts/20-task-map.md" "| T02 | Add the settings loader | Agent | T01 | WU1 | §1 | R2, §1 |"
@@ -316,6 +327,9 @@ has "the row follows" "$PD" "| P2 | Where does a failed save go? | Blocking deci
 expect "change it before it is applied" 0 bash "$PRS" decide "$PD" P2 A
 has "the mark moves" "$PD" "| | A: Show the error (Recommended) (Chosen) | B: Retry quietly | C: Both |"
 [ "$(grep -c 'Chosen:\*\*' "$PD")" = 2 ] && ok "one Decision per proposal" || bad "one Decision per proposal" "$(grep 'Chosen:' "$PD")"
+git init -q "$(dirname "$PD")"; git -C "$(dirname "$PD")" config user.name Claude
+expect "decide without a name" 0 bash "$PRS" decide "$PD" P2 A
+has "never the Git user" "$PD" "- **By / when:** the engineer, "
 expect "applied" 0 bash "$PRS" applied "$PD" P2
 hasnt "the applied line goes" "$PD" "**Applied:** not yet"
 expect "a decided one is superseded, not decided again" 1 bash "$PRS" decide "$PD" P2 B

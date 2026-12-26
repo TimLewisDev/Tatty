@@ -60,6 +60,8 @@ line stays `Draft`, with `Next: complete the plan (signed off by the engineer
    monitoring and unrelated clean-up unless they were asked for.
 2. **A decision nobody made.** If writing a step brings one up, stop, ask, and
    get their sign-off on the change. Never settle it quietly.
+   Small details that were filled in, such as the wording of a message, need no
+   new sign-off, but list them in the next message so that they can be changed.
 3. **The rest.** Fill in **Affected Files** and **Open Items**. If `fi-notes.md`
    has entries, write `<Prefix> - Future Iterations.md` from its template, using
    only what the notes and the plan say. Write **In short**: three to five plain

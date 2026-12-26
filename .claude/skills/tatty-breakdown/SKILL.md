@@ -99,21 +99,9 @@ bash "<scripts>/skeleton-check.sh" "<draft>"
 bash "<scripts>/skeleton-render.sh" "<draft>"
 ```
 
-`skeleton-check.sh` doesn't look for units that share a file. This lists every
-file that more than one unit touches:
-
-```
-S="<draft>/skeleton.md"; tsv="<scripts>/skeleton-tsv.sh"; L=$(mktemp)
-bash "$tsv" "$S" units | while IFS=$'\t' read -r unit _ tasks _; do
-  bash "$tsv" "$S" tasks | grep -E "^(${tasks//,/|})"$'\t' | cut -f4 |
-    grep -o '`[^`]*`' | sort -u | while read -r file; do echo "$file $unit"; done
-done | sort >"$L"
-cut -d'`' -f2 "$L" | uniq -d | while read -r file; do grep -F "\`$file\` " "$L"; done; rm "$L"
-```
-
-For each file listed, one of its units must wait for the other. Look yourself for a
-folder in one unit that holds a file in another. Also compare the task titles
-with the plan's Non-Goals: no task may do what they rule out.
+The first also reports two units that touch the same file, or a folder and a file
+in it, when neither waits for the other. Compare the task titles with the plan's
+Non-Goals yourself: no task may do what they rule out.
 
 ## 4. Write the cards
 
@@ -141,9 +129,7 @@ replaces the unit's block and all its cards, so fill them in again.
    the Repo line as `<owner>/<name>` and `- **Go-ahead:** not yet`. Write
    `parts/90-verification.md` from step 2's findings.
 2. Run `coverage.sh "<draft>"` and fix what it reports. It writes the Coverage
-   section. It wrongly says that a file with no extension at the top of the
-   repository, such as `LICENSE`, isn't in Affected Files; ignore that when the
-   plan does list it.
+   section.
 3. Read every "In plain English" paragraph once more as someone who hasn't seen
    the plan.
 4. Build it, with `--force` if an earlier breakdown is being replaced:

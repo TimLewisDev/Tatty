@@ -57,3 +57,6 @@ One per unit, in `parts/30-<WU>.md`, followed by its cards.
   that is an inspection rather than a command gets no line; describe it under
   "Agent:". Use the Build check from the breakdown header for compile checks.
   Leave the block out only if no Agent check is a command.
+- **A check that can only be done after the merge**, such as a build of the base
+  branch, never holds up the merge report. Write it as something to do after
+  reporting, or put it on a later unit.
