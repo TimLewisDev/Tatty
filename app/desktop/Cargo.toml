@@ -1,0 +1,21 @@
+[package]
+name = "tatty-desktop"
+description = "The Tatty desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "Tatty"
+path = "src/main.rs"
+
+[features]
+# Puts the pages inside the program. Needed for every build that is handed out.
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = "2.8.1"
+
+[dependencies]
+tauri = "2.13.1"
