@@ -2065,6 +2065,15 @@ name = "plan-reader"
 version = "0.1.0"
 
 [[package]]
+name = "plans-folder"
+version = "0.1.0"
+dependencies = [
+ "plan-reader",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "plist"
 version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
