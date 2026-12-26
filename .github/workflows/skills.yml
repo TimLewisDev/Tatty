@@ -1,0 +1,25 @@
+name: Skills
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Cloud threads use mawk, which is stricter than gawk, so test with it.
+      - name: Use mawk
+        run: |
+          if ! awk -W version 2>&1 | grep -q '^mawk'; then
+            sudo apt-get update
+            sudo apt-get install -y mawk
+            sudo update-alternatives --set awk /usr/bin/mawk
+          fi
+          awk -W version 2>&1 | grep '^mawk'
+      - run: bash tools/test-skills.sh
