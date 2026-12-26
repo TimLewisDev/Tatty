@@ -1,4 +1,5 @@
-//! Finds the features in a plans folder, which is laid out as
+//! Finds the features in a plans folder and reads each plan's status. The
+//! folder is laid out as
 //! `<project>/<feature>/<feature> - Tech Plan.md`.
 
 use std::fs;
@@ -47,6 +48,60 @@ fn visible_folders(parent: &Path) -> io::Result<Vec<(String, PathBuf)>> {
         }
     }
     Ok(folders)
+}
+
+/// How far a plan has come, as its status line says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Status {
+    /// The stage as written, such as "Requirements".
+    Draft {
+        stage: Option<String>,
+    },
+    /// The sign-off date as written, YYYY-MM-DD.
+    SignedOff {
+        date: Option<String>,
+    },
+    Unknown,
+}
+
+impl Status {
+    /// Reads the status from the text of a plan file. The first status line
+    /// counts, and a part of it that can't be read is `None`.
+    pub fn from_plan(text: &str) -> Self {
+        let Some(status) = text
+            .lines()
+            .find_map(|line| line.strip_prefix("- **Status:**"))
+        else {
+            return Self::Unknown;
+        };
+        let status = status.trim_start();
+        if let Some(rest) = status.strip_prefix("Draft") {
+            Self::Draft { stage: stage(rest) }
+        } else if let Some(rest) = status.strip_prefix("Signed off") {
+            let date = rest.split_whitespace().next().filter(|word| is_date(word));
+            Self::SignedOff {
+                date: date.map(str::to_owned),
+            }
+        } else {
+            Self::Unknown
+        }
+    }
+}
+
+/// The text after the stage label, up to the next separator.
+fn stage(text: &str) -> Option<String> {
+    let (_, after) = text.split_once("**Stage:**")?;
+    let stage = after.split(" · ").next()?.trim();
+    (!stage.is_empty()).then(|| stage.to_owned())
+}
+
+/// Whether `word` has the form YYYY-MM-DD.
+fn is_date(word: &str) -> bool {
+    word.len() == 10
+        && word.bytes().enumerate().all(|(i, byte)| match i {
+            4 | 7 => byte == b'-',
+            _ => byte.is_ascii_digit(),
+        })
 }
 
 #[cfg(test)]
@@ -174,5 +229,123 @@ mod tests {
         let root = TempFolder::new();
         let error = feature_folders(&root.0.join("missing")).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    }
+
+    fn draft(stage: Option<&str>) -> Status {
+        Status::Draft {
+            stage: stage.map(Into::into),
+        }
+    }
+
+    fn signed_off(date: Option<&str>) -> Status {
+        Status::SignedOff {
+            date: date.map(Into::into),
+        }
+    }
+
+    /// The status of a plan with this status line.
+    fn status(line: &str) -> Status {
+        Status::from_plan(&format!("# Watering\n\n{line}\n- **Owner:** Sam\n"))
+    }
+
+    #[test]
+    fn reads_a_draft_with_its_stage() {
+        assert_eq!(
+            status("- **Status:** Draft (not started) · **Stage:** Tech plan · **Next:** Ask"),
+            draft(Some("Tech plan"))
+        );
+        assert_eq!(
+            status("- **Status:** Draft · **Stage:** Requirements"),
+            draft(Some("Requirements"))
+        );
+    }
+
+    #[test]
+    fn reads_a_draft_without_a_stage() {
+        assert_eq!(status("- **Status:** Draft"), draft(None));
+        assert_eq!(
+            status("- **Status:** Draft · **Stage:** · **Next:** Ask"),
+            draft(None)
+        );
+    }
+
+    #[test]
+    fn reads_a_sign_off_with_its_date() {
+        assert_eq!(
+            status("- **Status:** Signed off 2025-03-14 · **Revision:** 1"),
+            signed_off(Some("2025-03-14"))
+        );
+    }
+
+    #[test]
+    fn reads_a_sign_off_without_a_date() {
+        assert_eq!(status("- **Status:** Signed off"), signed_off(None));
+        assert_eq!(
+            status("- **Status:** Signed off in March"),
+            signed_off(None)
+        );
+        assert_eq!(
+            status("- **Status:** Signed off · last amended 2025-04-02"),
+            signed_off(None)
+        );
+    }
+
+    #[test]
+    fn keeps_the_sign_off_date_of_an_amended_plan() {
+        assert_eq!(
+            status(
+                "- **Status:** Signed off 2025-03-14 · last amended 2025-04-02 · **Revision:** 2"
+            ),
+            signed_off(Some("2025-03-14"))
+        );
+    }
+
+    #[test]
+    fn an_unknown_word_or_no_status_line_is_unknown() {
+        assert_eq!(status("- **Status:** Paused"), Status::Unknown);
+        assert_eq!(status("- **Status:**"), Status::Unknown);
+        assert_eq!(status("Status: Draft"), Status::Unknown);
+        assert_eq!(Status::from_plan(""), Status::Unknown);
+    }
+
+    #[test]
+    fn only_the_first_status_line_counts() {
+        assert_eq!(
+            status("- **Status:** Paused\n- **Status:** Draft"),
+            Status::Unknown
+        );
+    }
+
+    #[test]
+    fn reads_windows_line_endings() {
+        assert_eq!(
+            Status::from_plan("# Watering\r\n- **Status:** Draft · **Stage:** Scope\r\n"),
+            draft(Some("Scope"))
+        );
+        assert_eq!(
+            Status::from_plan("# Watering\r\n- **Status:** Signed off 2025-03-14\r\n"),
+            signed_off(Some("2025-03-14"))
+        );
+    }
+
+    /// Fails when the skills start to write a status that isn't understood here.
+    #[test]
+    fn reads_the_statuses_in_the_plan_template() {
+        let template = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.claude/skills/tatty-common/templates/tech-plan.md");
+        let template = fs::read_to_string(template).unwrap();
+        let statuses: Vec<_> = template
+            .lines()
+            .filter(|line| line.starts_with("- **Status:**"))
+            .map(|line| Status::from_plan(&line.replace("<YYYY-MM-DD>", "2025-03-14")))
+            .collect();
+        assert!(
+            matches!(
+                statuses.as_slice(),
+                [Status::Draft { stage: Some(_) }, Status::SignedOff { date: Some(date) }]
+                    if date == "2025-03-14"
+            ),
+            "{statuses:?}"
+        );
     }
 }
