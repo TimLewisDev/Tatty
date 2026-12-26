@@ -18,4 +18,7 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build = "2.8.1"
 
 [dependencies]
+plans-folder = { path = "../plans-folder" }
+serde = { version = "1", features = ["derive"] }
 tauri = "2.13.1"
+tauri-plugin-dialog = "2.9.0"

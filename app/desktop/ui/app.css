@@ -13,3 +13,18 @@ h1 {
   font-size: 24px;
   font-weight: 600;
 }
+
+p {
+  margin: 16px 0 0;
+  overflow-wrap: anywhere;
+}
+
+p:empty {
+  display: none;
+}
+
+button {
+  margin-top: 16px;
+  padding: 6px 14px;
+  font: inherit;
+}

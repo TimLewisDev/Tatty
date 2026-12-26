@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["plan-reader", "desktop"]
+members = ["plan-reader", "plans-folder", "desktop"]
 # Only the libraries, so that `cargo test` needs no window packages.
-default-members = ["plan-reader"]
+default-members = ["plan-reader", "plans-folder"]
 
 [workspace.package]
 version = "0.1.0"
