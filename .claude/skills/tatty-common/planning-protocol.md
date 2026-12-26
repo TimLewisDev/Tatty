@@ -324,7 +324,7 @@ proposal for the details. A `Default applied` proposal you want them to look at
 is marked first with `proposals.sh ask "<proposals doc>" P<n>`.
 
 Record each answer with
-`bash "<common>/scripts/proposals.sh" decide "<proposals doc>" P<n> <A-D|other> [--note "<why, in their words>"]`.
+`bash "<common>/scripts/proposals.sh" decide "<proposals doc>" P<n> <A-D|other> --by "<engineer's name>" [--note "<why, in their words>"]`.
 
 Then read the states (`proposals.sh list --tsv "<proposals doc>"`). A row still
 `open` was not answered: ask it again in the next list. For each one in state
