@@ -66,7 +66,7 @@ on && /^[ \t]*\|/ {
 	while (match(l, /`[^`]+`/)) { p = substr(l, RSTART + 1, RLENGTH - 2); l = substr(l, RSTART + RLENGTH)
 		if (match(p, /\{[^}]*\}/)) { pre = substr(p, 1, RSTART - 1); post = substr(p, RSTART + RLENGTH); m = split(substr(p, RSTART + 1, RLENGTH - 2), alt, ",")
 			for (j = 1; j <= m; j++) print pre trim(alt[j]) post "\t" st }
-		else if (p ~ /[\/.]/ && p !~ /^\.[a-z]+$/) print p "\t" st }
+		else if (p ~ /[\/.]/ ? p !~ /^\.[a-z]+$/ : p !~ /[ \t]/) print p "\t" st }
 }' >"$work/affected"
 # IDs each plan step cites.
 while IFS= read -r s; do

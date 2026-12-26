@@ -18,6 +18,8 @@ prints one TSV row per defect: check<TAB>where<TAB>what<TAB>suggested fix.
   depends    a dependency that isn't a task, or that sits in a later unit
   parallel   tasks marked parallel whose Files overlap or that depend on
              each other
+  shared     two units that touch the same file, or a folder and a file in it,
+             when neither depends on the other, directly or through others
   donewhen   a plan "Done when" item (donewhen.sh numbering) missing from the
              Done-when map or placed twice; a map item the plan doesn't have;
              an unknown unit; a unit before the one holding the step's first
@@ -65,7 +67,7 @@ on && /^[ \t]*\|/ {
 	while (match(l, /`[^`]+`/)) { p = substr(l, RSTART + 1, RLENGTH - 2); l = substr(l, RSTART + RLENGTH)
 		if (match(p, /\{[^}]*\}/)) { pre = substr(p, 1, RSTART - 1); post = substr(p, RSTART + RLENGTH); m = split(substr(p, RSTART + 1, RLENGTH - 2), alt, ",")
 			for (j = 1; j <= m; j++) print pre trim(alt[j]) post "\t" st }
-		else if (p ~ /[\/.]/ && p !~ /^\.[a-z]+$/) print p "\t" st }
+		else if (p ~ /[\/.]/ ? p !~ /^\.[a-z]+$/ : p !~ /[ \t]/) print p "\t" st }
 }' >"$work/affected"
 
 awk -F'\t' -v W="$work" '
@@ -73,9 +75,13 @@ function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function bad(c, w, m, f) { printf "%s\t%s\t%s\t%s\n", c, w, m, f; nb++ }
 function norm(p) { gsub(/\\/, "/", p); sub(/^\.\//, "", p); return p }
 function same(a, b) { a = norm(a); b = norm(b); return a == b || (length(a) > length(b) && substr(a, length(a) - length(b)) == "/" b) || (length(b) > length(a) && substr(b, length(b) - length(a)) == "/" a) }
-function paths(cell, arr,   n, p) { n = 0; while (match(cell, /`[^`]+`/)) { p = substr(cell, RSTART + 1, RLENGTH - 2); cell = substr(cell, RSTART + RLENGTH); if (p ~ /[\/.]/) arr[++n] = p }; return n }
+function paths(cell, arr,   n, p) { n = 0; while (match(cell, /`[^`]+`/)) { p = substr(cell, RSTART + 1, RLENGTH - 2); cell = substr(cell, RSTART + RLENGTH); if (p ~ /[\/.]/ || p !~ /[ \t]/) arr[++n] = p }; return n }
+# touch: the same file, or a folder and something inside it
+function touch(a, b) { a = norm(a); b = norm(b); return same(a, b) || (a ~ /\/$/ && index(b, a) == 1) || (b ~ /\/$/ && index(a, b) == 1) }
+# waits: unit a depends on unit b, directly or through others
+function waits(a, b,   n, ds, k) { if (SEEN[a]++) return 0; n = split(UD[a], ds, /[ ,]+/); for (k = 1; k <= n; k++) if (ds[k] in UPOS) { if (ds[k] == b || waits(ds[k], b)) return 1 }; return 0 }
 FILENAME ~ /tasks$/ { nt++; TID[nt] = $1; POS[$1] = nt; TF[$1] = $4; TD[$1] = $5; TS[$1] = $9; HASSTEP[$9] = 1; next }
-FILENAME ~ /units$/ { nu++; UID[nu] = $1; UPOS[$1] = nu; UT[$1] = $3; UP[$1] = $6; next }
+FILENAME ~ /units$/ { nu++; UID[nu] = $1; UPOS[$1] = nu; UT[$1] = $3; UD[$1] = $5; UP[$1] = $6; next }
 FILENAME ~ /map$/ { nm++; MI[nm] = $1; MU[$1] = MU[$1] (MU[$1] == "" ? "" : ",") $3; MB[$1] = $4; MC[$1]++; next }
 FILENAME ~ /items$/ { key = $1 " #" $2; PI[key] = 1; PS[key] = $1; ni++; IK[ni] = key; next }
 FILENAME ~ /steps$/ { ns++; S[ns] = $1; next }
@@ -113,6 +119,14 @@ END {
 				for (q = 1; q <= na1; q++) for (r = 1; r <= nb1; r++) if (same(fx[q], fy[r])) bad("parallel", u, x " and " y " both touch " fx[q], "run them in order")
 				if (index(" " TD[y] ",", x) || index(" " TD[x] ",", y)) bad("parallel", u, x " and " y " depend on each other", "run them in order") } }
 	}
+	# shared: units that could be built at the same time
+	for (i = 1; i <= nt; i++) for (j = i + 1; j <= nt; j++) { x = TID[i]; y = TID[j]; u = TU[x]; v = TU[y]
+		if (u == "" || v == "" || u == v) continue
+		split("", SEEN); if (waits(u, v)) continue
+		split("", SEEN); if (waits(v, u)) continue
+		na1 = paths(TF[x], fx); nb1 = paths(TF[y], fy)
+		for (q = 1; q <= na1; q++) for (r = 1; r <= nb1; r++) if (touch(fx[q], fy[r]) && !((u, v, fx[q]) in SH)) { SH[u, v, fx[q]] = 1
+			bad("shared", u, u " and " v " both touch " fx[q] ", and neither waits for the other", "make one depend on the other") } }
 	# donewhen
 	for (i = 1; i <= ni; i++) { key = IK[i]
 		if (!(key in MC)) { bad("donewhen", key, "plan item not in the Done-when map", "place it on the first unit where it can be observed"); continue }
