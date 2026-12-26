@@ -57,6 +57,8 @@ statements and ask which one gives way.
   struck through and marked `(removed <YYYY-MM-DD>, rev <N>)`.
 - A choice between real alternatives is recorded as a decided proposal and a
   `CD`. If it replaces an earlier choice, supersede that proposal.
+- When a merged unit built a step, leave that step as it is. Put what is now
+  missing in a new step with the next number, and say where it comes in the order.
 - Raise **Revision** by one, once for each save, however many entries it changes.
   Leave the sign-off date, and add `last amended <YYYY-MM-DD>` to the Status line.
 - Add a Change Log row that names the affected units: `| <N> | <date> | <what
@@ -91,8 +93,8 @@ breakdown", has the rules. Edit the finished document only, card by card.
 
 ## 6. Save, then check
 
-1. Run `ids.sh xref "<plan>" "<plan>" "<proposals>" "<challenges>"` and
-   `ids.sh anchor "<plan>"`, and fix what they find.
+1. Run `ids.sh xref "<plan>" "<plan>" "<proposals>" "<challenges>" "<breakdown>"`
+   and `ids.sh anchor "<plan>"`, and fix each `UNDEFINED` or missing row.
 2. Run `units.sh` again. If an affected unit was merged in the meantime, treat it
    as merged: put it back as it was, and add a new unit instead.
 3. Save the plan and the breakdown together: `save-plan.sh "<plan folder>"
