@@ -18,8 +18,9 @@ header and Change Log, the entries the question touches, and the breakdown's
 bash "<common>/scripts/units.sh" "<project>/<feature>"
 ```
 
-If the plan already answers the question, say where, tell the building thread,
-and stop. Nothing changes.
+If the plan already answers the question, nothing changes. Go straight to step 7
+and say so: the building thread waits until it hears either that the plan was
+updated or that no change is needed.
 
 ## 2. Get the answer
 
@@ -103,10 +104,13 @@ breakdown", has the rules. Edit the finished document only, card by card.
 
 ## 7. Tell the project
 
-- Send the project's main chat one message: the feature, the new revision, what
-  was decided in a sentence, the units that changed and the units that were
-  added. Ask it to have the changed units' threads fetch the plan and carry on
-  from the new revision, and to start any unit that is ready.
+- Send the project's main chat one message that opens with which of the two it is:
+  - **The plan was updated:** the feature, the new revision, what was decided in a
+    sentence, the units that changed and the units that were added. Ask it to have
+    the changed units' threads fetch the plan and carry on from the new revision,
+    and to start any unit that is ready.
+  - **No change is needed:** the unit that asked, and where the plan already gives
+    the answer. Ask it to have that unit's thread carry on from where it stopped.
 - If you know the thread that asked, tell it directly too.
 - Tell the engineer in two or three plain lines what the plan now says, which
   parts of the build wait or are added, and that everything else carries on.
