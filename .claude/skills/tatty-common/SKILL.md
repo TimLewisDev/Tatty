@@ -45,7 +45,8 @@ later fixes there are not carried over automatically.
 ## Scripts
 
 Run them as `bash "<this folder>/scripts/<name>.sh" …`. Each prints its usage
-with `-h`. They need only bash, git and standard tools.
+with `-h`. They need only bash, git and standard tools;
+`units.sh` also needs GitHub's `gh`, which cloud threads have.
 
 | Script | Use |
 |---|---|
@@ -62,9 +63,11 @@ with `-h`. They need only bash, git and standard tools.
 | `proposals.sh` | The only writer of a Tech Proposals document |
 | `questions.sh` | The only writer of a question list |
 | `run-checks.sh` | Run a unit's `checks` block and save the results |
+| `save-plan.sh` | Save one feature's folder to `main` of the plans repository; the only way a thread pushes there |
 | `skeleton-check.sh` | Check a skeleton against its plan |
 | `skeleton-render.sh` | Write the manifest, the Work Units table and the Task Map from a skeleton |
 | `skeleton-tsv.sh` | Read a skeleton as tab-separated rows; used by the other scripts |
+| `units.sh` | Show where each unit of a feature stands, read from GitHub, with the checks left unticked on merged units |
 | `verify-refs.sh` | Check every file path and `path:line` a document cites |
 
 Exit codes: `0` clean, `1` findings (or nothing found), `2` usage or
