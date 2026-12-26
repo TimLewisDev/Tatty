@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-skills.sh: tests for the scripts in .claude/skills/tatty-common, run
-# against tools/fixtures in a throwaway folder. Needs only bash, awk and git.
+# against tools/fixtures in a throwaway folder. Needs only bash, awk, git and jq.
 # Prints one line per check and a count; exit 1 on failure.
 set -u
 
@@ -425,6 +425,89 @@ bash "$DEC" pending --tsv "$DF" >"$T/out"
 has "pending: a proposal" "$T/out" "$DF/Ch - Tech Proposals.md	proposal	P2	open	Blocking decision	blocking	Where does a failed save go?"
 expect "set a proposal through decide.sh" 0 bash "$DEC" set "$DF/Ch - Tech Proposals.md" P2 A --note "a toast is enough"
 has "the proposal is decided" "$DF/Ch - Tech Proposals.md" "- **Why:** a toast is enough"
+
+echo "# save-plan.sh"
+SP="$S/save-plan.sh"
+G="$T/plans"; mkdir -p "$G"
+git init -q --bare -b main "$G/origin.git"
+# clone <name>: a checkout of the stand-in plans repository
+clone() { git clone -q "$G/origin.git" "$G/$1" 2>/dev/null && git -C "$G/$1" config user.email t@t && git -C "$G/$1" config user.name t && git -C "$G/$1" config core.autocrlf false; }
+# plan <checkout> <project/feature> <status> [<line>]: write a plan
+plan() { mkdir -p "$G/$1/$2" && printf '# %s\n\n- **Status:** %s\n\n%s\n' "${2#*/}" "$3" "${4:-Text.}" >"$G/$1/$2/${2#*/} - Tech Plan.md"; }
+# on_main <path>: the file as it is on main of the stand-in
+on_main() { git -C "$G/origin.git" show "main:$1" 2>/dev/null; }
+clone a; git -C "$G/a" symbolic-ref HEAD refs/heads/main
+plan a "Acme/Big Map" "Draft (not signed off)"; plan a Acme/Chat "Draft"
+git -C "$G/a" add . && git -C "$G/a" commit -qm init && git -C "$G/a" push -q origin main 2>/dev/null
+clone b
+plan a "Acme/Big Map" "Draft (not signed off) · **Stage:** Scope" "Saved once."; echo new >"$G/a/Acme/Big Map/extra.md"
+plan a Acme/Chat "Draft" "Not saved."; echo staged >"$G/a/Acme/Chat/staged.md"; git -C "$G/a" add "Acme/Chat/staged.md"
+expect "a normal save" 0 bash "$SP" "$G/a/Acme/Big Map/" "Big Map: scope"
+on_main "Acme/Big Map/Big Map - Tech Plan.md" >"$T/out"; has "it reached main" "$T/out" "Saved once."
+[ "$(on_main "Acme/Big Map/extra.md")" = new ] && ok "with its new file" || bad "with its new file"
+[ "$(git -C "$G/origin.git" log -1 --format=%s main)" = "Big Map: scope" ] && ok "with the message" || bad "with the message"
+on_main "Acme/Chat/Chat - Tech Plan.md" >"$T/out"; hasnt "another feature's change is not saved" "$T/out" "Not saved."
+[ "$(git -C "$G/a" status --porcelain)" = " M \"Acme/Chat/Chat - Tech Plan.md\"
+A  Acme/Chat/staged.md" ] && ok "and is left as it was" || bad "and is left as it was" "$(git -C "$G/a" status --porcelain)"
+expect "nothing to save" 0 bash "$SP" "$G/a/Acme/Big Map" "again"; has "says so" "$T/out" "nothing to save"
+[ "$(git -C "$G/origin.git" rev-list --count main)" = 2 ] && ok "and adds no commit" || bad "and adds no commit"
+plan a "Acme/Big Map" "Approved"
+expect "a wrong status" 1 bash "$SP" "$G/a/Acme/Big Map" x; has "names the status" "$T/out" "but is: Approved"
+plan a "Acme/Big Map" "Drafted"; expect "a status that only begins like one" 1 bash "$SP" "$G/a/Acme/Big Map" x
+plan a "Acme/Big Map" "Signed off 2026-01-02 · **Revision:** 1"
+expect "a signed-off plan, from inside its folder" 0 in_dir "$G/a/Acme/Big Map" bash "$SP" . "Big Map: signed off"
+mkdir -p "$G/a/Acme/None"; expect "a folder with no plan" 1 bash "$SP" "$G/a/Acme/None" x
+expect "a project folder" 2 bash "$SP" "$G/a/Acme" x
+expect "a folder outside a checkout" 2 env GIT_CEILING_DIRECTORIES="$(dirname "$T")" bash "$SP" "$T/draft" x
+expect "no message" 2 bash "$SP" "$G/a/Acme/Big Map"
+git -C "$G/a" checkout -q -b other; expect "another branch" 2 bash "$SP" "$G/a/Acme/Big Map" x; git -C "$G/a" checkout -q main
+# b has not seen a's saves, so its first push is refused
+plan b Acme/Notes "Draft" "From b."; echo mine >"$G/b/loose.txt"; plan b Acme/Chat "Draft" "Loose edit."
+expect "a save after another thread's" 0 bash "$SP" "$G/b/Acme/Notes" "Notes: start"
+on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "it reached main too" "$T/out" "From b."
+on_main "Acme/Big Map/Big Map - Tech Plan.md" >"$T/out"; has "the other save is still there" "$T/out" "Signed off"
+has "changed files here are left alone" "$G/b/Acme/Chat/Chat - Tech Plan.md" "Loose edit."
+[ "$(git -C "$G/b" rev-parse HEAD)" = "$(git -C "$G/origin.git" rev-parse main)" ] && ok "the checkout matches main" || bad "the checkout matches main"
+[ "$(git -C "$G/b" worktree list | wc -l | tr -d ' ')" = 1 ] && ok "no worktree left behind" || bad "no worktree left behind"
+# Two saves at the same moment. The hook holds each first push until both have
+# started, so neither thread can have seen the other's save.
+git -C "$G/a" checkout -q -- . && git -C "$G/a" pull -q origin main 2>/dev/null
+for c in a b; do
+	printf '#!/bin/sh\n[ -e "%s/started-%s" ] && exit 0\n: >"%s/started-%s"\ni=0\nwhile [ ! -e "%s/started-a" ] || [ ! -e "%s/started-b" ]; do i=$((i + 1)); [ $i -gt 100 ] && exit 1; sleep 0.1; done\n' "$G" $c "$G" $c "$G" "$G" >"$G/$c/.git/hooks/pre-push"
+	chmod +x "$G/$c/.git/hooks/pre-push"
+done
+plan a "Acme/Big Map" "Draft" "At once, a."; plan b Acme/Notes "Draft" "At once, b."
+bash "$SP" "$G/a/Acme/Big Map" "at once a" >"$T/out.a" 2>&1 & pa=$!
+bash "$SP" "$G/b/Acme/Notes" "at once b" >"$T/out.b" 2>&1 & pb=$!
+wait $pa && ok "two saves at once: the first succeeds" || bad "two saves at once: the first succeeds" "$(cat "$T/out.a")"
+wait $pb && ok "two saves at once: the second succeeds" || bad "two saves at once: the second succeeds" "$(cat "$T/out.b")"
+[ -e "$G/started-a" ] && [ -e "$G/started-b" ] && ok "they did overlap" || bad "they did overlap"
+on_main "Acme/Big Map/Big Map - Tech Plan.md" >"$T/out"; has "the first is on main" "$T/out" "At once, a."
+on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "the second is on main" "$T/out" "At once, b."
+rm "$G/a/.git/hooks/pre-push" "$G/b/.git/hooks/pre-push"
+# A real conflict: both change the same line
+clone c; clone d
+plan c Acme/Notes "Draft" "From c."; plan d Acme/Notes "Draft" "From d."
+expect "the first of two edits to one line" 0 bash "$SP" "$G/c/Acme/Notes" "c"
+expect "a conflict" 1 bash "$SP" "$G/d/Acme/Notes" "d"
+has "names the file" "$T/out" "Acme/Notes/Notes - Tech Plan.md"
+on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "main keeps the first" "$T/out" "From c."
+has "the second is still here" "$G/d/Acme/Notes/Notes - Tech Plan.md" "From d."
+[ -z "$(git -C "$G/d" status --porcelain)" ] && [ "$(git -C "$G/d" worktree list | wc -l | tr -d ' ')" = 1 ] && ok "no rebase left half done" || bad "no rebase left half done"
+git -C "$G/d" rebase origin/main >/dev/null 2>&1; plan d Acme/Notes "Draft" "From c and d."
+git -C "$G/d" add . && GIT_EDITOR=true git -C "$G/d" rebase --continue >/dev/null 2>&1
+expect "saving again once it is settled" 0 bash "$SP" "$G/d/Acme/Notes" "d"
+on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "sends the settled version" "$T/out" "From c and d."
+# A push that keeps failing is not lost
+printf '#!/bin/sh\necho x >>"%s/tries"\nexit 1\n' "$G" >"$G/origin.git/hooks/pre-receive"; chmod +x "$G/origin.git/hooks/pre-receive"
+plan d Acme/Notes "Draft" "Held back."
+expect "a push that keeps failing" 2 bash "$SP" "$G/d/Acme/Notes" "held"
+[ "$(wc -l <"$G/tries" | tr -d ' ')" = 4 ] && ok "tried again three times" || bad "tried again three times" "$(wc -l <"$G/tries")"
+has "says it is not on GitHub" "$T/out" "is not on GitHub"
+rm "$G/origin.git/hooks/pre-receive"
+expect "another feature doesn't carry it along" 1 bash "$SP" "$G/d/Acme/Chat" x
+expect "running it again sends it" 0 bash "$SP" "$G/d/Acme/Notes" "held"
+on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "and it reaches main" "$T/out" "Held back."
 
 echo
 echo "$pass passed, $fail failed"
