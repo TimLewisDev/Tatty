@@ -18,6 +18,7 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build = "2.8.1"
 
 [dependencies]
+plan-reader = { path = "../plan-reader" }
 plans-folder = { path = "../plans-folder" }
 serde = { version = "1", features = ["derive"] }
 tauri = "2.13.1"
