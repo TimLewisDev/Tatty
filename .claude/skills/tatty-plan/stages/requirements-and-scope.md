@@ -30,6 +30,8 @@ the draft exists. If they choose another name, rename the folder and its files.
 **Where it stops**
 - The smallest version that is still worth having.
 - What is left out, named one by one, with why.
+  Give "later, each in its own plan" as an option, so that wanting something
+  doesn't put it in this feature.
 - What it must not break.
 - Limits: platform, speed, compatibility, who owns what, order of work, and the
   repository's own rules. The base branch is always one.
