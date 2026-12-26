@@ -19,26 +19,38 @@ expect() { local n=$1 want=$2; shift 2; "$@" >"$T/out" 2>&1; local rc=$?; [ "$rc
 has() { grep -qF -- "$3" "$2" && ok "$1" || bad "$1" "missing: $3"; }
 hasnt() { grep -qF -- "$3" "$2" && bad "$1" "unexpected: $3" || ok "$1"; }
 
-# A repo the fixture breakdown points at.
+# The repo the fixture breakdown is built in. Its Repo line names a GitHub
+# repository, so the checks run in the checkout they are started from.
 mkdir -p "$T/repo/src"
 (cd "$T/repo" && git init -q -b feature/demo && git config core.autocrlf false && echo 'exit 0' >build.sh &&
 	printf 'echo hi\n# DEBUG\n' >src/store.sh && echo 'echo hello' >src/greet.sh && git add . &&
 	git -c user.email=t@t -c user.name=t commit -qm init)
-for f in "$F"/*.md; do sed "s#REPO#$T/repo#g" "$f" >"$T/$(basename "$f")"; done
+for f in "$F"/*.md; do sed "s#REPO#acme/demo#g" "$f" >"$T/$(basename "$f")"; done
 BD="$T/Demo - Task Breakdown.md"
 
 echo "# run-checks.sh"
-expect "WU1 checks (one fails)" 1 bash "$S/run-checks.sh" "$BD" WU1 "$T/logs/WU1-1"
-has "failing check" "$T/logs/WU1-1/attempt.md" "[Agent]: failed. \`git grep -n \"DEBUG\" -- src\`"
-has "outcome Failed" "$T/logs/WU1-1/attempt.md" "- Outcome: Failed"
+RC="$S/run-checks.sh"
+# in_dir <folder> <command...>: the command, started from the folder
+in_dir() { (cd "$1" && shift && "$@"); }
+expect "WU1 checks (one fails)" 1 in_dir "$T/repo" bash "$RC" "$BD" WU1 "$T/logs/WU1-1"
+has "failing check" "$T/out" "2	Agent	failed	git grep -n \"DEBUG\" -- src"
+has "the check's words" "$T/out" "	No debug prints remain"
+has "outcome Failed" "$T/out" "# outcome: Failed"
 [ -s "$T/logs/WU1-1/check-2.log" ] && ok "check log written" || bad "check log written"
+[ "$(ls "$T/logs/WU1-1" | wc -l | tr -d ' ')" = 3 ] && ok "only the logs are written" || bad "only the logs are written" "$(ls "$T/logs/WU1-1")"
 sed -i '/DEBUG/d' "$T/repo/src/store.sh"
 (cd "$T/repo" && git add -A && git -c user.email=t@t -c user.name=t commit -qm fix)
-expect "WU1 checks after the fix" 0 bash "$S/run-checks.sh" "$BD" WU1 "$T/logs/WU1-2" --why "after fix"
-expect "WU2 checks (engineer pending)" 0 bash "$S/run-checks.sh" "$BD" WU2 "$T/logs/WU2-1"
-has "agent + engineer pending" "$T/logs/WU2-1/attempt.md" "[Agent + Engineer]: pending. agent part passed"
+expect "WU1 checks after the fix" 0 in_dir "$T/repo" bash "$RC" "$BD" WU1 "$T/logs/WU1-2"
+has "outcome Done" "$T/out" "# outcome: Done"
+expect "from a subfolder of the checkout" 0 in_dir "$T/repo/src" bash "$RC" "$BD" WU1 "$T/logs/WU1-3"
+expect "--repo from outside the checkout" 0 in_dir "$T" bash "$RC" "$BD" WU1 "$T/logs/WU1-4" --repo "$T/repo"
+expect "no checkout and no --repo" 2 in_dir "$T" env GIT_CEILING_DIRECTORIES="$(dirname "$T")" bash "$RC" "$BD" WU1 "$T/logs/x"
+has "says what to do" "$T/out" "pass --repo"
+expect "WU2 checks (engineer pending)" 0 in_dir "$T/repo" bash "$RC" "$BD" WU2 "$T/logs/WU2-1"
+has "agent + engineer pending" "$T/out" "agent part passed"
+has "outcome Pending" "$T/out" "# outcome: Pending (checks 2, 3)"
 sed 's/```checks/```text/' "$BD" >"$T/nochecks.md"
-expect "no checks block" 2 bash "$S/run-checks.sh" "$T/nochecks.md" WU1 "$T/logs/x"
+expect "no checks block" 2 in_dir "$T/repo" bash "$RC" "$T/nochecks.md" WU1 "$T/logs/x"
 
 echo "# donewhen.sh"
 PL="$T/Demo - Tech Plan.md"
@@ -67,6 +79,7 @@ has "task map row" "$D/parts/20-task-map.md" "| T02 | Add the settings loader | 
 expect "scaffold WU1" 0 bash "$S/card-scaffold.sh" "$D" WU1
 expect "scaffold WU2" 0 bash "$S/card-scaffold.sh" "$D" WU2
 has "verbatim Done-when item" "$D/parts/30-WU1.md" "- [ ] After a restart: the loader ran once. (R2) (plan §1) (Agent)"
+has "needs the plan's revision" "$D/parts/30-WU1.md" "| **Needs revision** | 2 |"
 has "unit check first" "$D/parts/30-WU1.md" "- [ ] No debug prints remain (Agent)"
 has "plan link" "$D/parts/31-WU1-T02.md" "[[Demo - Tech Plan#§1. Settings store]]"
 has "glossary excerpt" "$D/parts/31-WU1-T02.md" '`R2` "Settings load at start."'
@@ -86,8 +99,8 @@ has "dropped item" "$T/out" "donewhen	§1 #3	not found verbatim"
 
 echo "# CRLF documents"
 sed 's/$/\r/' "$BD" >"$T/crlf breakdown.md"; sed 's/$/\r/' "$PL" >"$T/crlf plan.md"
-expect "checks from a CRLF breakdown" 0 bash "$S/run-checks.sh" "$T/crlf breakdown.md" WU1 "$T/logs/crlf"
-has "its results" "$T/logs/crlf/attempt.md" "- Outcome: Done"
+expect "checks from a CRLF breakdown" 0 in_dir "$T/repo" bash "$RC" "$T/crlf breakdown.md" WU1 "$T/logs/crlf"
+has "its results" "$T/out" "# outcome: Done"
 expect "Done-when items from a CRLF plan" 0 bash "$S/donewhen.sh" "$T/crlf plan.md"
 bash "$S/donewhen.sh" "$PL" >"$T/lf"; cmp -s "$T/out" "$T/lf" && ok "the same items as with LF" || bad "the same items as with LF"
 

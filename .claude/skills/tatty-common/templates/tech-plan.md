@@ -22,7 +22,9 @@ Edit. While it is a draft, its Status line and **Stages** table read:
 
 Stage statuses: `Not started` · `In progress` · `Challenge pending` ·
 `Closed` · `Reopened` · `Skipped`. The Challenges cell links the stage's
-section in the Challenges doc once it has been challenged.
+section in the Challenges doc once it has been challenged. Exploring the code is
+not a stage of its own here, so the Familiarisation row reads
+`Skipped: not a stage`.
 
 The draft starts with the header, the Stages table, the Context paragraph and
 the section headings below, empty; **In short** holds only
@@ -34,16 +36,13 @@ the Technical Design stage; Implementation Plan holds only the step outline
 full. At sign-off the Status line becomes the signed-off form below, the
 Stages table is deleted and **In short** is written.
 
-Folders written before the plan was renamed hold it as `<Prefix> - Comprehensive
-Tech Plan.md`; `scripts/plan-doc.sh` finds the plan under either name.
-
 ```markdown
 <header or tag block matching sibling docs>
 
 # <Feature>: Tech Plan
 
 - **Status:** Signed off <YYYY-MM-DD> · **Revision:** 1 (see Change Log)
-- **Tech Proposals:** <link> · **Future Iterations:** <link>
+- **Tech Proposals:** <link> · **Future Iterations:** <link; omit if there is none>
 - **Familiarisation:** <link; omit if the stage was skipped> · **Challenges:** <link>
 - **Ticket:** <issue key; omit this line if there isn't one>
 - **Base branch:** `<base>` · **Verified against:** `<base>` @ `<short sha>` on <YYYY-MM-DD>
@@ -128,6 +127,6 @@ Checked on `<base>` @ `<short sha>` on <YYYY-MM-DD>. Paths are relative to the r
 ## Change Log
 | Rev | Date | Change | IDs | Source |
 |---|---|---|---|---|
-| 1 | <YYYY-MM-DD> | Signed off | — | tt-adversarial-plan |
+| 1 | <YYYY-MM-DD> | Signed off | — | planning thread |
 ```
 

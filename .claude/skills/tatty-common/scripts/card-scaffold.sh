@@ -12,8 +12,8 @@ Writes, from <draft>/skeleton.md, <draft>/glossary.tsv and the plan (default:
 the skeleton's "- Plan:" line):
 
   <draft>/parts/30-<WU>.md   the unit block: heading, Tasks / Depends on /
-      Validated by, and the Validation list in its final order: the unit's
-      checks ("## Unit checks"), then each "Done when" item the Done-when map
+      Validated by / Needs revision (the skeleton's plan revision), and the
+      Validation list in its final order: the unit's checks ("## Unit checks"), then each "Done when" item the Done-when map
       places on the unit, copied verbatim from the plan (donewhen.sh), tagged
       "(plan §N)" or "(plan §N; observable from this unit)", and its
       "Checked by". An empty checks block and the How to validate lines.
@@ -55,6 +55,7 @@ plan=$(printf '%s' "$plan" | sed 's/^`//; s/`$//')
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$draft/parts"
+rev=$(bash "$here/skeleton-tsv.sh" "$sk" meta | awk -F'\t' '$1 == "revision" { print $2 }')
 
 bash "$here/skeleton-tsv.sh" "$sk" tasks >"$work/tasks" || :
 bash "$here/skeleton-tsv.sh" "$sk" units >"$work/units" || :
@@ -92,7 +93,7 @@ FILENAME ~ /map$/ { if ($3 == WU) { nm++; MK[nm] = $1; MB[nm] = $4 }; next }
 '
 
 # The unit block.
-awk -F'\t' -v WU="$wu" -v STYLE="$style" -v PBASE="$pbase" "$AWK_COMMON"'
+awk -F'\t' -v WU="$wu" -v REV="$rev" -v STYLE="$style" -v PBASE="$pbase" "$AWK_COMMON"'
 END {
 	n = split(UTASKS, ts, ","); for (i = 1; i <= n; i++) HERE[TS[ts[i]]] = 1
 	tl = UTASKS; gsub(/,/, ", ", tl)
@@ -102,6 +103,7 @@ END {
 	print ""
 	print "| | |"; print "|---|---|"
 	print "| **Tasks** | " tl " |"; print "| **Depends on** | " UDEP " |"; print "| **Validated by** | " UVAL " |"
+	print "| **Needs revision** | " (REV == "" ? fill("the plan revision this unit is written from") : REV) " |"
 	print ""
 	print "**Why these tasks are validated together:** " fill("one or two sentences: what can only be observed once all of them are done")
 	print ""

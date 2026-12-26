@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # run-checks.sh: run a work unit's Agent checks from the ```checks block in
-# its Task Breakdown unit block, save each check's output, and write the
-# validation attempt for status-record.sh. Replaces a subagent for units whose
-# Agent checks are all commands.
+# its Task Breakdown unit block, save each check's output and print the results.
 set -eu
 
 usage() {
 	cat >&2 <<'EOF'
-usage: run-checks.sh <task breakdown.md> <WU> <log folder> [--repo <dir>] [--why <text>] [--timeout <seconds>]
+usage: run-checks.sh <task breakdown.md> <WU> <log folder> [--repo <dir>] [--timeout <seconds>]
 
 Reads the unit block ("## <WU> —" up to its first card): its Validation
 checklist ("- [ ] <check> (Agent | Engineer | Agent + Engineer)", numbered
@@ -24,21 +22,19 @@ in order) and its checks block:
   <command> run with bash in the repo; it may contain "|"
 
 Runs every command (default timeout 600s each), saving stdout and stderr to
-<log folder>/check-<n>.log, and writes <log folder>/attempt.md: "- Run:",
-"- Results:" with one "  - Check <n> (<text>) [<who>]: <result>…" line per
-Validation item, "- Outcome:". Engineer items are pending; an Agent + Engineer
+<log folder>/check-<n>.log. Engineer items are pending; an Agent + Engineer
 item is failed if its command failed, else pending (the engineer's part). An
 Agent item with no command is blocked: check it by hand.
-Record the attempt with: status-record.sh <status> validation <WU> --file <log folder>/attempt.md
 
 Commands come from the breakdown; read the block before running it on a
-breakdown you didn't write. The repo defaults to the header's "**Repo:**".
-Prints one TSV row per item (n, who, result, command, evidence), then the
-attempt path.
+breakdown you didn't write. They run in the Git checkout you are in, unless
+--repo names another one.
+Prints one TSV row per item (n, who, result, command, evidence, check), then
+"# outcome: Done | Failed | Pending (checks <n>, …)".
 
 Exit: 0 every Agent check passed, 1 an Agent check failed or is blocked,
-2 usage error or no checks block (run the unit's checks by hand or through
-the run-agent-checks brief).
+2 usage error, not in a Git checkout, or no checks block (run the unit's checks
+by hand).
 EOF
 	exit 2
 }
@@ -48,11 +44,10 @@ die() { echo "run-checks.sh: $*" >&2; exit 2; }
 [ $# -ge 3 ] || usage
 case "$1" in -h | --help) usage ;; esac
 bd=$1; wu=$2; logdir=$3; shift 3
-repo=""; why="agent checks"; to=600
+repo=""; to=600
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--repo) repo=${2:?}; shift 2 ;;
-		--why) why=${2:?}; shift 2 ;;
 		--timeout) to=${2:?}; shift 2 ;;
 		*) usage ;;
 	esac
@@ -60,8 +55,7 @@ done
 [ -f "$bd" ] || die "no such file: $bd"
 here=$(cd "$(dirname "$0")" && pwd)
 if [ -z "$repo" ]; then
-	repo=$(tr -d '\r' <"$bd" | sed -n '1,25p' | sed -n 's/.*\*\*Repo:\*\*[^`]*`\([^`]*\)`.*/\1/p' | head -n 1)
-	[ -n "$repo" ] || die "no **Repo:** in the breakdown header; pass --repo"
+	repo=$(git rev-parse --show-toplevel 2>/dev/null) || die "not in a Git checkout; pass --repo"
 fi
 repo=$(printf '%s' "$repo" | sed 's#\\#/#g')
 [ -d "$repo" ] || die "no such repo folder: $repo"
@@ -90,14 +84,12 @@ inc && NF {
 	ex = trim(substr(l, 1, p - 1)); cmd = trim(substr(l, p + 1))
 	print cn "\t" ex "\t" cmd > (OUT "/checks")
 }
-END { if (!found) exit 3 }' "$work/unit" || { [ $? -eq 3 ] && die "no checks block in $wu: run its Agent checks by hand or through the run-agent-checks brief"; exit 2; }
+END { if (!found) exit 3 }' "$work/unit" || { [ $? -eq 3 ] && die "no checks block in $wu: run its Agent checks by hand"; exit 2; }
 touch "$work/items" "$work/checks"
 
 oneline() { tr '\n' ' ' | sed 's/[[:space:]]\+/ /g; s/^ //; s/ $//' | cut -c1-240; }
-now=$(date '+%Y-%m-%d %H:%M')
-results="$work/results"; : >"$results"
-nfail=0; nblock=0
-printf 'n\twho\tresult\tcommand\tevidence\n'
+nfail=0; nblock=0; pending=""
+printf 'n\twho\tresult\tcommand\tevidence\tcheck\n'
 while IFS=$'\t' read -r n who text; do
 	cmd=$(awk -F'\t' -v N="$n" '$1 == N { sub(/^[^\t]*\t[^\t]*\t/, ""); print; exit }' "$work/checks")
 	exp=$(awk -F'\t' -v N="$n" '$1 == N { print $2; exit }' "$work/checks")
@@ -133,14 +125,15 @@ while IFS=$'\t' read -r n who text; do
 	else
 		res=blocked; ev="no command in the checks block; check it by hand"
 	fi
-	case "$res" in failed) nfail=$((nfail + 1)) ;; blocked) [ "$who" != Engineer ] && nblock=$((nblock + 1)) ;; esac
-	printf '%s\t%s\t%s\t%s\t%s\n' "$n" "$who" "$res" "${cmd:--}" "${ev:--}"
-	printf '  - Check %s (%s) [%s]: %s%s\n' "$n" "$text" "$who" "$res" "${ev:+. $ev}" >>"$results"
+	case "$res" in
+		failed) nfail=$((nfail + 1)) ;;
+		blocked) nblock=$((nblock + 1)); pending="$pending${pending:+, }$n" ;;
+		pending) pending="$pending${pending:+, }$n" ;;
+	esac
+	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "$who" "$res" "${cmd:--}" "${ev:--}" "$text"
 done <"$work/items"
 
-pending=$(grep -E ']: (pending|blocked)' "$results" | sed -n 's/^  - Check \([0-9]*\) .*/\1/p' | paste -sd ',' - | sed 's/,/, /g')
 if [ "$nfail" -gt 0 ]; then outcome=Failed; elif [ -n "$pending" ]; then outcome="Pending (checks $pending)"; else outcome=Done; fi
-{ echo "- Run: $now ($why)"; echo "- Results:"; cat "$results"; echo "- Outcome: $outcome"; } >"$logdir/attempt.md"
-echo "attempt: $logdir/attempt.md (outcome: $outcome)"
+echo "# outcome: $outcome"
 [ "$nfail" -eq 0 ] && [ "$nblock" -eq 0 ] && exit 0
 exit 1

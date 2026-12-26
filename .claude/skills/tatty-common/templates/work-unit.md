@@ -12,6 +12,7 @@ One per unit, in `parts/30-<WU>.md`, followed by its cards.
 | **Tasks** | <IDs> |
 | **Depends on** | <unit IDs, or —> |
 | **Validated by** | Agent · Agent + Engineer |
+| **Needs revision** | <the oldest plan revision this unit may be built from; the current one at first> |
 
 **Why these tasks are validated together:** <one or two sentences: what can only be observed once all of them are done>
 
@@ -40,8 +41,8 @@ One per unit, in `parts/30-<WU>.md`, followed by its cards.
   follow it; don't reorder it.
 - Write each check so its executor can run it exactly: commands for the agent;
   for the engineer, numbered steps, each with its expected result. The
-  engineer's part is read out inline at validation, so write instructions, not
-  notes.
+  engineer's part becomes boxes to tick in the pull request, read on a phone, so
+  write instructions, not notes.
 - **The `checks` block** holds one line per Validation item the agent checks
   with a command. `<n>` is the item's position in the Validation list
   (counting from 1, every item). `run-checks.sh` runs them, so each must be a

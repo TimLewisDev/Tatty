@@ -13,7 +13,7 @@ Scripts read it (`skeleton-tsv.sh`, `skeleton-check.sh`, `skeleton-render.sh`,
 ```markdown
 # Skeleton: <Feature>
 
-- Plan: <absolute path> · revision <N> · BASE_SHA <sha>
+- Plan: <path in this thread's checkout> · revision <N> · BASE_SHA <sha>
 - Approved: no            <!-- set to the date when the engineer approves -->
 
 ## Tasks
