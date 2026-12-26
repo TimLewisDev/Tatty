@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-skills.sh: tests for the scripts in .claude/skills/tatty-common, run
-# against tools/fixtures in a throwaway folder. Needs only bash, awk and git.
+# against tools/fixtures in a throwaway folder. Needs only bash, awk, git and jq.
 # Prints one line per check and a count; exit 1 on failure.
 set -u
 
@@ -425,6 +425,168 @@ bash "$DEC" pending --tsv "$DF" >"$T/out"
 has "pending: a proposal" "$T/out" "$DF/Ch - Tech Proposals.md	proposal	P2	open	Blocking decision	blocking	Where does a failed save go?"
 expect "set a proposal through decide.sh" 0 bash "$DEC" set "$DF/Ch - Tech Proposals.md" P2 A --note "a toast is enough"
 has "the proposal is decided" "$DF/Ch - Tech Proposals.md" "- **Why:** a toast is enough"
+
+echo "# save-plan.sh"
+SP="$S/save-plan.sh"
+G="$T/plans"; mkdir -p "$G"
+git init -q --bare -b main "$G/origin.git"
+# clone <name>: a checkout of the stand-in plans repository
+clone() { git clone -q "$G/origin.git" "$G/$1" 2>/dev/null && git -C "$G/$1" config user.email t@t && git -C "$G/$1" config user.name t && git -C "$G/$1" config core.autocrlf false; }
+# plan <checkout> <project/feature> <status> [<line>]: write a plan
+plan() { mkdir -p "$G/$1/$2" && printf '# %s\n\n- **Status:** %s\n\n%s\n' "${2#*/}" "$3" "${4:-Text.}" >"$G/$1/$2/${2#*/} - Tech Plan.md"; }
+# on_main <path>: the file as it is on main of the stand-in
+on_main() { git -C "$G/origin.git" show "main:$1" 2>/dev/null; }
+clone a; git -C "$G/a" symbolic-ref HEAD refs/heads/main
+plan a "Acme/Big Map" "Draft (not signed off)"; plan a Acme/Chat "Draft"
+git -C "$G/a" add . && git -C "$G/a" commit -qm init && git -C "$G/a" push -q origin main 2>/dev/null
+clone b
+plan a "Acme/Big Map" "Draft (not signed off) · **Stage:** Scope" "Saved once."; echo new >"$G/a/Acme/Big Map/extra.md"
+plan a Acme/Chat "Draft" "Not saved."; echo staged >"$G/a/Acme/Chat/staged.md"; git -C "$G/a" add "Acme/Chat/staged.md"
+expect "a normal save" 0 bash "$SP" "$G/a/Acme/Big Map/" "Big Map: scope"
+on_main "Acme/Big Map/Big Map - Tech Plan.md" >"$T/out"; has "it reached main" "$T/out" "Saved once."
+[ "$(on_main "Acme/Big Map/extra.md")" = new ] && ok "with its new file" || bad "with its new file"
+[ "$(git -C "$G/origin.git" log -1 --format=%s main)" = "Big Map: scope" ] && ok "with the message" || bad "with the message"
+on_main "Acme/Chat/Chat - Tech Plan.md" >"$T/out"; hasnt "another feature's change is not saved" "$T/out" "Not saved."
+[ "$(git -C "$G/a" status --porcelain)" = " M \"Acme/Chat/Chat - Tech Plan.md\"
+A  Acme/Chat/staged.md" ] && ok "and is left as it was" || bad "and is left as it was" "$(git -C "$G/a" status --porcelain)"
+expect "nothing to save" 0 bash "$SP" "$G/a/Acme/Big Map" "again"; has "says so" "$T/out" "nothing to save"
+[ "$(git -C "$G/origin.git" rev-list --count main)" = 2 ] && ok "and adds no commit" || bad "and adds no commit"
+plan a "Acme/Big Map" "Approved"
+expect "a wrong status" 1 bash "$SP" "$G/a/Acme/Big Map" x; has "names the status" "$T/out" "but is: Approved"
+plan a "Acme/Big Map" "Drafted"; expect "a status that only begins like one" 1 bash "$SP" "$G/a/Acme/Big Map" x
+plan a "Acme/Big Map" "Signed off 2026-01-02 · **Revision:** 1"
+expect "a signed-off plan, from inside its folder" 0 in_dir "$G/a/Acme/Big Map" bash "$SP" . "Big Map: signed off"
+mkdir -p "$G/a/Acme/None"; expect "a folder with no plan" 1 bash "$SP" "$G/a/Acme/None" x
+expect "a project folder" 2 bash "$SP" "$G/a/Acme" x
+expect "a folder outside a checkout" 2 env GIT_CEILING_DIRECTORIES="$(dirname "$T")" bash "$SP" "$T/draft" x
+expect "no message" 2 bash "$SP" "$G/a/Acme/Big Map"
+git -C "$G/a" checkout -q -b other; expect "another branch" 2 bash "$SP" "$G/a/Acme/Big Map" x; git -C "$G/a" checkout -q main
+# b has not seen a's saves, so its first push is refused
+plan b Acme/Notes "Draft" "From b."; echo mine >"$G/b/loose.txt"; plan b Acme/Chat "Draft" "Loose edit."
+expect "a save after another thread's" 0 bash "$SP" "$G/b/Acme/Notes" "Notes: start"
+on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "it reached main too" "$T/out" "From b."
+on_main "Acme/Big Map/Big Map - Tech Plan.md" >"$T/out"; has "the other save is still there" "$T/out" "Signed off"
+has "changed files here are left alone" "$G/b/Acme/Chat/Chat - Tech Plan.md" "Loose edit."
+[ "$(git -C "$G/b" rev-parse HEAD)" = "$(git -C "$G/origin.git" rev-parse main)" ] && ok "the checkout matches main" || bad "the checkout matches main"
+[ "$(git -C "$G/b" worktree list | wc -l | tr -d ' ')" = 1 ] && ok "no worktree left behind" || bad "no worktree left behind"
+# Two saves at the same moment. The hook holds each first push until both have
+# started, so neither thread can have seen the other's save.
+git -C "$G/a" checkout -q -- . && git -C "$G/a" pull -q origin main 2>/dev/null
+for c in a b; do
+	printf '#!/bin/sh\n[ -e "%s/started-%s" ] && exit 0\n: >"%s/started-%s"\ni=0\nwhile [ ! -e "%s/started-a" ] || [ ! -e "%s/started-b" ]; do i=$((i + 1)); [ $i -gt 100 ] && exit 1; sleep 0.1; done\n' "$G" $c "$G" $c "$G" "$G" >"$G/$c/.git/hooks/pre-push"
+	chmod +x "$G/$c/.git/hooks/pre-push"
+done
+plan a "Acme/Big Map" "Draft" "At once, a."; plan b Acme/Notes "Draft" "At once, b."
+bash "$SP" "$G/a/Acme/Big Map" "at once a" >"$T/out.a" 2>&1 & pa=$!
+bash "$SP" "$G/b/Acme/Notes" "at once b" >"$T/out.b" 2>&1 & pb=$!
+wait $pa && ok "two saves at once: the first succeeds" || bad "two saves at once: the first succeeds" "$(cat "$T/out.a")"
+wait $pb && ok "two saves at once: the second succeeds" || bad "two saves at once: the second succeeds" "$(cat "$T/out.b")"
+[ -e "$G/started-a" ] && [ -e "$G/started-b" ] && ok "they did overlap" || bad "they did overlap"
+on_main "Acme/Big Map/Big Map - Tech Plan.md" >"$T/out"; has "the first is on main" "$T/out" "At once, a."
+on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "the second is on main" "$T/out" "At once, b."
+rm "$G/a/.git/hooks/pre-push" "$G/b/.git/hooks/pre-push"
+# A real conflict: both change the same line
+clone c; clone d
+plan c Acme/Notes "Draft" "From c."; plan d Acme/Notes "Draft" "From d."
+expect "the first of two edits to one line" 0 bash "$SP" "$G/c/Acme/Notes" "c"
+expect "a conflict" 1 bash "$SP" "$G/d/Acme/Notes" "d"
+has "names the file" "$T/out" "Acme/Notes/Notes - Tech Plan.md"
+on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "main keeps the first" "$T/out" "From c."
+has "the second is still here" "$G/d/Acme/Notes/Notes - Tech Plan.md" "From d."
+[ -z "$(git -C "$G/d" status --porcelain)" ] && [ "$(git -C "$G/d" worktree list | wc -l | tr -d ' ')" = 1 ] && ok "no rebase left half done" || bad "no rebase left half done"
+git -C "$G/d" rebase origin/main >/dev/null 2>&1; plan d Acme/Notes "Draft" "From c and d."
+git -C "$G/d" add . && GIT_EDITOR=true git -C "$G/d" rebase --continue >/dev/null 2>&1
+expect "saving again once it is settled" 0 bash "$SP" "$G/d/Acme/Notes" "d"
+on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "sends the settled version" "$T/out" "From c and d."
+# A push that keeps failing is not lost
+printf '#!/bin/sh\necho x >>"%s/tries"\nexit 1\n' "$G" >"$G/origin.git/hooks/pre-receive"; chmod +x "$G/origin.git/hooks/pre-receive"
+plan d Acme/Notes "Draft" "Held back."
+expect "a push that keeps failing" 2 bash "$SP" "$G/d/Acme/Notes" "held"
+[ "$(wc -l <"$G/tries" | tr -d ' ')" = 4 ] && ok "tried again three times" || bad "tried again three times" "$(wc -l <"$G/tries")"
+has "says it is not on GitHub" "$T/out" "is not on GitHub"
+rm "$G/origin.git/hooks/pre-receive"
+expect "another feature doesn't carry it along" 1 bash "$SP" "$G/d/Acme/Chat" x
+expect "running it again sends it" 0 bash "$SP" "$G/d/Acme/Notes" "held"
+on_main "Acme/Notes/Notes - Tech Plan.md" >"$T/out"; has "and it reaches main" "$T/out" "Held back."
+
+echo "# units.sh"
+U="$T/units"; mkdir -p "$U/bin" "$U/plans"
+# A stand-in for gh: serves the breakdown from plans/<url path>, and page N of
+# the pull requests from page-N.json. A page that isn't there is empty, and a
+# file fail-N makes page N fail. Every request is logged.
+cat >"$U/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+filter=
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--jq) filter=$2; shift ;;
+		-H) shift ;;
+		repos/*) url=$1 ;;
+	esac
+	shift
+done
+echo "$url" >>"$GH_DIR/log"
+case "$url" in
+	repos/acme/*/contents/*'?ref=main')
+		f=${url#*/contents/}; f="$GH_DIR/plans/${f%\?ref=main}"
+		[ -f "$f" ] && exec cat "$f" ;;
+	'repos/acme/demo/pulls?state=all&per_page=100&page='*)
+		n=${url##*=}
+		if [ ! -e "$GH_DIR/fail-$n" ]; then
+			if [ -f "$GH_DIR/page-$n.json" ]; then exec jq -r "$filter" "$GH_DIR/page-$n.json"; fi
+			echo '[]' | jq -r "$filter"; exit
+		fi ;;
+esac
+echo "gh: Not Found (HTTP 404)" >&2; exit 1
+EOF
+chmod +x "$U/bin/gh"
+# units <feature>: units.sh with the stand-in
+units() { PATH="$U/bin:$PATH" GH_DIR="$U" TATTY_PLANS_REPO=acme/plans bash "$S/units.sh" "$@"; }
+# pr <number> <open|draft|merged|closed> <description> [fork]: one pull request
+pr() {
+	jq -n --argjson n "$1" --arg s "$2" --arg b "$3" --arg f "${4:-}" '{number: $n, body: $b,
+		state: (if $s == "open" or $s == "draft" then "open" else "closed" end), draft: ($s == "draft"),
+		merged_at: (if $s == "merged" then "2026-01-02T03:04:05Z" else null end), html_url: "https://example.test/\($n)",
+		base: {repo: {id: 1}}, head: {repo: (if $f == "" then {id: 1} else {id: 2} end)}}'
+}
+# The breakdown: every unit needs revision 1, and WU4 needs 2
+bd="$U/plans/Acme/Big%20Map"; mkdir -p "$bd"; bd="$bd/Big%20Map%20-%20Task%20Breakdown.md"
+{
+	printf '# Big Map: Task Breakdown\n\n- **Repo:** `acme/demo` · base `main`\n- **Go-ahead:** 2026-01-01, Sam: "go"\n\n## Work Units\n\n'
+	printf '| ID | After this unit you can… | Tasks | Validated by | Depends on |\n|---|---|---|---|---|\n'
+	printf '| WU1 | a \\| b | T01 | Agent | — |\n| WU2 | b | T02 | Agent | WU1 |\n| WU3 | c | T03 | Agent | WU1 |\n| WU4 | d | T04 | Agent | WU1 |\n| WU5 | e | T05 | Agent | WU1 |\n| WU6 | f | T06 | Agent | WU1, WU2 |\n'
+	for n in 1 2 3 4 5 6; do printf '\n## WU%s — Unit\n\n| | |\n|---|---|\n| **Needs revision** | %s |\n' $n $((n == 4 ? 2 : 1)); done
+} >"$bd"
+L="Tatty-Unit: Acme/Big Map"
+merged=$(printf 'Text.\r\n\r\n%s WU1 r1\r\n\r\n## Checked by Claude\r\n\r\n- [ ] Not one of yours\r\n\r\n## For you to check\r\n\r\n- [x] The map opens\r\n- [ ] The map zooms\r\n\r\n## Notes\r\n\r\n- [ ] Not a check' "$L")
+{ pr 7 closed "$L WU5 r1"; pr 6 draft "$L WU4 r1"; pr 5 draft "$L WU3 r1"; pr 4 open "$L WU2 r1"
+	pr 3 open "Tatty-Unit: Acme/Map WU5 r1"; pr 2 open "It says $L WU5 r1 in a sentence"; } | jq -s . >"$U/page-1.json"
+pr 1 merged "$merged" | jq -s . >"$U/page-2.json"
+expect "every state" 0 units "Acme/Big Map"
+printf 'WU1\tdone\thttps://example.test/1\tThe map zooms\nWU2\tin-review\thttps://example.test/4\nWU3\tbuilding\thttps://example.test/5\nWU4\tout-of-date\thttps://example.test/6\nWU5\tready\t-\nWU6\twaiting\t-\n' >"$T/want"
+cmp -s "$T/want" "$T/out" && ok "each is right, with the unticked check" || bad "each is right, with the unticked check" "$(cat "$T/out")"
+has "it read to the empty page" "$U/log" "page=3"
+sed -i 's/^\(- \*\*Go-ahead:\*\*\).*/\1 not yet/' "$bd"
+units "Acme/Big Map" >"$T/out"; has "nothing is ready before the go-ahead" "$T/out" "WU5	waiting	-"
+sed -i 's/^\(- \*\*Go-ahead:\*\*\).*/\1 2026-01-01, Sam: "go"/' "$bd"
+: >"$U/fail-2"
+expect "a page that can't be read" 2 units "Acme/Big Map"; has "says which" "$T/out" "page 2"; hasnt "and prints no states" "$T/out" "WU1"
+rm "$U/fail-2"
+{ pr 9 open "$L WU2 r1"; pr 8 merged "$L WU5 r1"; pr 10 open "$L WU6 r1" fork; pr 11 open "$L WU9 r1"; pr 1 merged "$merged"; } | jq -s . >"$U/page-3.json"
+expect "two pull requests for one unit" 0 units "Acme/Big Map"
+has "the lower number counts" "$T/out" "WU2	in-review	https://example.test/4"
+has "the other is reported" "$T/out" "# WU2 is also named by https://example.test/9"
+has "an open pull request from a fork doesn't count" "$T/out" "WU6	waiting	-"
+has "an unknown unit is reported" "$T/out" "# WU9 is not in the breakdown: https://example.test/11"
+hasnt "one listed on two pages is not a second one" "$T/out" "# WU1"
+rm "$U/page-3.json"
+expect "a breakdown that isn't there" 2 units "Acme/Other"; has "says it can't be read" "$T/out" "can't read"
+sed -i '/Needs revision/d' "$bd"
+expect "a breakdown without the revisions" 2 units "Acme/Big Map"; has "says what is missing" "$T/out" "no Needs revision for WU1"
+expect "no project" 2 units "Big Map"
+: >"$U/log"; git init -q "$U/tatty"; git -C "$U/tatty" remote add origin https://github.com/acme/tatty.git; cp "$S/units.sh" "$U/tatty/"
+PATH="$U/bin:$PATH" GH_DIR="$U" expect "the plans repository by default" 2 env -u TATTY_PLANS_REPO bash "$U/tatty/units.sh" "Acme/Big Map"
+has "belongs to this repository's owner" "$U/log" "repos/acme/tatty-plans/contents/Acme/Big%20Map/Big%20Map%20-%20Task%20Breakdown.md?ref=main"
 
 echo
 echo "$pass passed, $fail failed"
