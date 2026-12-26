@@ -1,0 +1,36 @@
+name: App
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  # Every package but the window, so a library added later is covered too.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --workspace --exclude tatty-desktop --all-targets -- -D warnings
+      - run: cargo test --locked --workspace --exclude tatty-desktop
+
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --locked --release -p tatty-desktop --features custom-protocol
+      - uses: actions/upload-artifact@v7
+        with:
+          # Starts at the top of the repository, unlike the commands above.
+          path: app/target/release/Tatty.exe
+          # Offer the program itself, not a zip.
+          archive: false
+          if-no-files-found: error
