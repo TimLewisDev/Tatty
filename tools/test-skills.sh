@@ -612,6 +612,52 @@ on_main "Acme/ACM-16 Rain/ACM-16 Rain - Tech Plan.md" >"$T/out"; has "it is on m
 on_main "Acme/ACM-15 Rain/ACM-15 Rain - Tech Plan.md" >"$T/out"; has "beside the first" "$T/out" "From $won."
 [ "$(git -C "$G/$lost" rev-parse HEAD)" = "$(git -C "$G/origin.git" rev-parse main)" ] && [ -z "$(git -C "$G/$lost" status --porcelain)" ] && ok "and the checkout matches main" || bad "and the checkout matches main" "$(git -C "$G/$lost" status --porcelain)"
 
+# Renaming
+clone k; R="$G/k/Acme/Big Map"
+mkdir -p "$R/.tt/Big Map - Plan/parts"
+plan k "Acme/Big Map" "Draft" "" ACM-12
+cat >>"$R/Big Map - Tech Plan.md" <<'EOF'
+- [Big Map - Notes](Big%20Map%20-%20Notes.md#a) and [notes](<Big Map - Notes.md>), [a (b)](.tt/Big%20Map%20-%20Plan/x.md)
+- [[Big Map - Notes#^r1|Big Map - Notes]] ![[Big Map - Notes]]
+- Big Map - Notes is only text, and so is `Big Map - Notes.md`
+- [other](../Old%20Big%20Map%20-%20Notes.md) [web](https://example.test/Big%20Map%20-%20Notes.md)
+
+[ref]: Big%20Map%20-%20Notes.md
+EOF
+printf 'no newline [x](../../Big%%20Map%%20-%%20Notes.md)' >"$R/.tt/Big Map - Plan/parts/Big Map - 1.md"
+echo '[x](Big%20Map%20-%20Notes.md)' >"$R/Big Map - Notes.txt"; echo notes >"$R/Big Map - Notes.md"
+expect "save it under the old name" 0 bash "$SP" "$R" x
+echo loose >>"$G/k/Acme/Chat/Chat - Tech Plan.md"
+expect "a new name that exists" 1 bash "$SP" --rename "$R" "Chat" x; has "says so" "$T/out" "Acme/Chat already exists"
+expect "a new name without the identifier" 1 bash "$SP" --rename "$R" "Large Map" x
+expect "a new name with another one" 1 bash "$SP" --rename "$R" "ACM-20 Large & Map" x
+[ -d "$R" ] && ok "a refused rename moves nothing" || bad "a refused rename moves nothing"
+expect "a name in another project" 2 bash "$SP" --rename "$R" "../Zoo/ACM-12 Map" x
+expect "a rename that keeps the identifier" 0 bash "$SP" --rename "$R" "ACM-12 Large & Map" "Renamed"
+N="Acme/ACM-12 Large & Map"; on_main "$N/ACM-12 Large & Map - Tech Plan.md" | tail -n 6 >"$T/out"
+cat >"$T/want" <<'EOF'
+- [ACM-12 Large & Map - Notes](ACM-12%20Large%20&%20Map%20-%20Notes.md#a) and [notes](<ACM-12 Large & Map - Notes.md>), [a (b)](.tt/ACM-12%20Large%20&%20Map%20-%20Plan/x.md)
+- [[ACM-12 Large & Map - Notes#^r1|ACM-12 Large & Map - Notes]] ![[ACM-12 Large & Map - Notes]]
+- Big Map - Notes is only text, and so is `Big Map - Notes.md`
+- [other](../Old%20Big%20Map%20-%20Notes.md) [web](https://example.test/Big%20Map%20-%20Notes.md)
+
+[ref]: ACM-12%20Large%20&%20Map%20-%20Notes.md
+EOF
+cmp -s "$T/out" "$T/want" && ok "links change, and nothing else" || bad "links change, and nothing else" "$(cat "$T/out")"
+[ "$(on_main "$N/.tt/ACM-12 Large & Map - Plan/parts/ACM-12 Large & Map - 1.md"; echo .)" = "no newline [x](../../ACM-12%20Large%20&%20Map%20-%20Notes.md)." ] && ok "in the draft folder too, with no newline added" || bad "in the draft folder too, with no newline added"
+[ "$(on_main "$N/ACM-12 Large & Map - Notes.txt")" = "[x](Big%20Map%20-%20Notes.md)" ] && ok "a file that isn't Markdown keeps its text" || bad "a file that isn't Markdown keeps its text"
+git -C "$G/origin.git" ls-tree -r --name-only main >"$T/out"; hasnt "the old folder is gone from main" "$T/out" "Acme/Big Map"
+[ "$(git -C "$G/k" status --porcelain)" = ' M "Acme/Chat/Chat - Tech Plan.md"' ] && ok "other changes are left alone" || bad "other changes are left alone" "$(git -C "$G/k" status --porcelain)"
+[ "$(git -C "$G/k" show --no-renames --name-status --format=%s HEAD | cut -f1 | sort -u | tr -d '\n')" = ADRenamed ] && ok "in one commit" || bad "in one commit"
+plan e "Acme/Big Map" "Draft" "Late." ACM-12
+expect "an old checkout can't save the old name" 1 bash "$SP" "$G/e/Acme/Big Map" x; has "says it was renamed" "$T/out" "renamed or removed on GitHub"
+printf '#!/bin/sh\n[ ! -e "%s/shut" ]\n' "$G" >"$G/origin.git/hooks/pre-receive"; chmod +x "$G/origin.git/hooks/pre-receive"
+: >"$G/shut"
+expect "a rename that can't be sent" 2 bash "$SP" --rename "$G/k/$N" "ACM-12 Map" x; has "says how to go on" "$T/out" "save Acme/ACM-12 Map to try again"
+mv "$G/shut" "$G/open"
+expect "is sent by the next save" 0 bash "$SP" "$G/k/Acme/ACM-12 Map" x
+git -C "$G/origin.git" ls-tree -r --name-only main >"$T/out"; has "the new name is on main" "$T/out" "Acme/ACM-12 Map/"; hasnt "and the old one is not" "$T/out" "Large"
+
 echo "# units.sh"
 U="$T/units"; mkdir -p "$U/bin" "$U/plans"
 # A stand-in for gh: serves the breakdown from plans/<url path>, and page N of
