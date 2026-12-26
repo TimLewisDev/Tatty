@@ -4,6 +4,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use plan_reader::Status;
 use plans_folder::{Choice, Folder};
 use serde::Serialize;
 use tauri::{Manager, WebviewWindow};
@@ -18,6 +19,27 @@ struct FolderView {
     /// The folder in use, if there is one.
     folder: Option<String>,
     message: Option<String>,
+}
+
+/// The list the page draws. It is empty when no folder can be used.
+#[derive(Serialize)]
+struct PlansView {
+    #[serde(flatten)]
+    folder: FolderView,
+    projects: Vec<ProjectView>,
+}
+
+#[derive(Serialize)]
+struct ProjectView {
+    name: String,
+    features: Vec<FeatureView>,
+}
+
+#[derive(Serialize)]
+struct FeatureView {
+    name: String,
+    /// The status in words.
+    status: String,
 }
 
 /// The remembered folder, or a message that says why it can't be used.
@@ -54,8 +76,71 @@ async fn choose_folder(window: WebviewWindow) -> FolderView {
     }
 }
 
+/// Reads the plans again, or says why the remembered folder can't be used.
+#[tauri::command]
+async fn plans(window: WebviewWindow) -> PlansView {
+    let remembered = plans_folder::remembered(&window.state::<SettingsFile>().0);
+    let Folder::Ready(folder) = remembered else {
+        return PlansView {
+            folder: folder_view(remembered),
+            projects: Vec::new(),
+        };
+    };
+    match plan_reader::read_plans(&folder) {
+        Ok(projects) => PlansView {
+            folder: folder_view(Folder::Ready(folder)),
+            projects: projects.into_iter().map(project_view).collect(),
+        },
+        // It went away since it was checked.
+        Err(_) => PlansView {
+            folder: folder_view(Folder::Missing(folder)),
+            projects: Vec::new(),
+        },
+    }
+}
+
+fn project_view(project: plan_reader::Project) -> ProjectView {
+    let features = project.features.into_iter().map(|feature| FeatureView {
+        name: feature.name,
+        status: status_text(&feature.status),
+    });
+    ProjectView {
+        name: project.name,
+        features: features.collect(),
+    }
+}
+
+fn status_text(status: &Status) -> String {
+    match status {
+        Status::Draft { stage: Some(stage) } => format!("Draft · {stage}"),
+        Status::Draft { stage: None } => "Draft".into(),
+        Status::SignedOff { date } => match date.as_deref().and_then(readable_date) {
+            Some(date) => format!("Signed off · {date}"),
+            None => "Signed off".into(),
+        },
+        Status::Unknown => "Status unknown".into(),
+    }
+}
+
+/// Turns 2025-03-04 into 4 Mar 2025. `None` if there is no such month.
+fn readable_date(date: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let mut parts = date.split('-');
+    let year = parts.next()?;
+    let month: usize = parts.next()?.parse().ok()?;
+    let day: u8 = parts.next()?.parse().ok()?;
+    let month = MONTHS.get(month.checked_sub(1)?)?;
+    Some(format!("{day} {month} {year}"))
+}
+
 fn view(settings: &Path) -> FolderView {
-    let message = match plans_folder::remembered(settings) {
+    folder_view(plans_folder::remembered(settings))
+}
+
+fn folder_view(folder: Folder) -> FolderView {
+    let message = match folder {
         Folder::Ready(folder) => {
             return FolderView {
                 folder: Some(folder.display().to_string()),
@@ -90,7 +175,7 @@ fn main() {
             app.manage(SettingsFile(settings));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![plans_folder, choose_folder])
+        .invoke_handler(tauri::generate_handler![plans_folder, choose_folder, plans])
         .run(tauri::generate_context!())
         .expect("Tatty could not start");
 }
