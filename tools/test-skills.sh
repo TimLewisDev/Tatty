@@ -541,6 +541,8 @@ plan e "Acme/ACM-1 Notes" "Dropped 2026-01-04 · **Reason:** no need"; expect "a
 plan e "Acme/ACM-1 Notes" "Shippedish"; expect "not quite shipped" 1 bash "$SP" "$G/e/Acme/ACM-1 Notes" x
 has "names all four" "$T/out" "Draft, Signed off, Shipped or Dropped"
 git -C "$G/e" checkout -q -- .
+[ "$(grep '^- \*\*Status:\*\*' "$S/../templates/record.md")" = "- **Status:** Shipped <YYYY-MM-DD>
+- **Status:** Dropped <YYYY-MM-DD> · **Reason:** <the engineer's reason>" ] && ok "the record has the two status lines" || bad "the record has the two status lines"
 
 # Identifiers. refused <name> <checkout> <folder> <words>: the save is refused,
 # says so, and commits nothing
@@ -657,6 +659,50 @@ expect "a rename that can't be sent" 2 bash "$SP" --rename "$G/k/$N" "ACM-12 Map
 mv "$G/shut" "$G/open"
 expect "is sent by the next save" 0 bash "$SP" "$G/k/Acme/ACM-12 Map" x
 git -C "$G/origin.git" ls-tree -r --name-only main >"$T/out"; has "the new name is on main" "$T/out" "Acme/ACM-12 Map/"; hasnt "and the old one is not" "$T/out" "Large"
+
+# The ideas list. on_list <name> <idea>...: the ideas on main, in this order
+on_list() { local n=$1; shift; [ "$(on_main Acme/Ideas.md | grep '^- ')" = "$(printf -- '- %s\n' "$@")" ] && ok "$n" || bad "$n" "$(on_main Acme/Ideas.md)"; }
+clone l; clone m
+printf '# Acme: Ideas\n\nWishes.\n\n- One\n- Two\n' >"$G/l/Acme/Ideas.md"
+plan l "Acme/ACM-1 Notes" "Draft" "With a list."
+expect "a save with a new ideas list" 0 bash "$SP" "$G/l/Acme/ACM-1 Notes" x; on_list "saves the list too" One Two
+printf '# Acme: Ideas\n\nWishes.\n\n- Three\n' >"$G/m/Acme/Ideas.md"
+expect "a list that both started" 0 bash "$SP" "$G/m/Acme/Ideas.md" x; on_list "keeps every idea" One Two Three
+[ "$(on_main Acme/Ideas.md | grep -c '^# ')" = 1 ] && ok "under one heading" || bad "under one heading"
+expect "the list alone, unchanged" 0 bash "$SP" "$G/m/Acme/Ideas.md" x; has "has nothing to save" "$T/out" "nothing to save"
+echo dirty >>"$G/m/Acme/Chat/Chat - Tech Plan.md"; echo '- Four' >>"$G/m/Acme/Ideas.md"
+expect "the list alone, from inside the project" 0 in_dir "$G/m/Acme" bash "$SP" Ideas.md x; on_list "is saved" One Two Three Four
+on_main "Acme/Chat/Chat - Tech Plan.md" >"$T/out"; hasnt "without anything else" "$T/out" "dirty"
+echo x >"$T/plans/k/Ideas.md"; expect "a list outside a project" 2 bash "$SP" "$G/k/Ideas.md" x
+# fresh: bring both checkouts to main
+fresh() { local c; for c in l m; do git -C "$G/$c" checkout -q -- . && git -C "$G/$c" pull -q origin main 2>/dev/null; done; }
+fresh; echo '- From l' >>"$G/l/Acme/Ideas.md"; echo '- From m' >>"$G/m/Acme/Ideas.md"
+at_once l Acme/Ideas.md m Acme/Ideas.md
+[ "$ra $rb" = "0 0" ] && ok "two ideas saved at once" || bad "two ideas saved at once" "$(cat "$T/out.1" "$T/out.2")"
+on_main Acme/Ideas.md >"$T/out"; has "the one is kept" "$T/out" "- From l"; has "and the other" "$T/out" "- From m"
+[ -z "$(git -C "$G/m" status --porcelain)" ] && [ "$(git -C "$G/m" worktree list | wc -l | tr -d ' ')" = 1 ] && ok "nothing is left half done" || bad "nothing is left half done"
+# One takes the last idea off while the other adds one after it, in both orders
+fresh; sed -i '$d' "$G/l/Acme/Ideas.md"; echo '- Five' >>"$G/m/Acme/Ideas.md"; stays=$(tail -n 1 "$G/l/Acme/Ideas.md")
+expect "one save takes an idea off" 0 bash "$SP" "$G/l/Acme/Ideas.md" x; expect "and another adds one" 0 bash "$SP" "$G/m/Acme/Ideas.md" x
+on_list "the idea doesn't come back" One Two Three Four "${stays#- }" Five
+fresh; sed -i '$d' "$G/l/Acme/Ideas.md"; echo '- Six' >>"$G/m/Acme/Ideas.md"
+expect "one save adds an idea" 0 bash "$SP" "$G/m/Acme/Ideas.md" x; expect "and another takes one off" 0 bash "$SP" "$G/l/Acme/Ideas.md" x
+on_list "it doesn't come back either" One Two Three Four "${stays#- }" Six
+# A clash in the list and in the plan
+fresh; for c in l m; do plan $c "Acme/ACM-1 Notes" "Draft" "Clash $c."; echo "- Clash $c" >>"$G/$c/Acme/Ideas.md"; done
+expect "the first of two that clash twice" 0 bash "$SP" "$G/l/Acme/ACM-1 Notes" x
+expect "the second is refused" 1 bash "$SP" "$G/m/Acme/ACM-1 Notes" x; has "names the plan" "$T/out" "ACM-1 Notes - Tech Plan.md"; has "and the list" "$T/out" "Acme/Ideas.md"
+on_main Acme/Ideas.md >"$T/out"; hasnt "and nothing of it is on main" "$T/out" "Clash m"
+# A checkout that can't be brought up to date still knows what it has sent
+clone n; fresh
+echo loose >>"$G/n/Acme/Chat/Chat - Tech Plan.md"; echo '- Seven' >>"$G/n/Acme/Ideas.md"
+plan l Acme/Chat "Draft" "Changed by l."; echo '- Eight' >>"$G/l/Acme/Ideas.md"; bash "$SP" "$G/l/Acme/Chat" x >/dev/null
+plan n "Acme/ACM-17 Wind" "Draft"
+expect "a save that leaves the checkout behind" 0 bash "$SP" "$G/n/Acme/ACM-17 Wind" x; has "says so" "$T/out" "is behind GitHub"
+git -C "$G/l" pull -q origin main 2>/dev/null; sed -i '/Seven/d' "$G/l/Acme/Ideas.md"; bash "$SP" "$G/l/Acme/Ideas.md" x >/dev/null
+expect "it has nothing more to send" 0 bash "$SP" "$G/n/Acme/ACM-17 Wind" x; has "and knows it" "$T/out" "nothing to save"
+plan n "Acme/ACM-17 Wind" "Draft" "More."; expect "and can save again" 0 bash "$SP" "$G/n/Acme/ACM-17 Wind" x
+on_main Acme/Ideas.md >"$T/out"; hasnt "without bringing an idea back" "$T/out" "Seven"; has "or losing one" "$T/out" "Eight"
 
 echo "# units.sh"
 U="$T/units"; mkdir -p "$U/bin" "$U/plans"
