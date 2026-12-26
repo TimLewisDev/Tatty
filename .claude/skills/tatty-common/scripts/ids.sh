@@ -273,6 +273,7 @@ esac
 case "$cmd" in
 	defined)
 		awk "$LIB"'
+		function cite(id, ln) { }
 		{ load_line($0) }
 		END { for (i = 1; i <= N; i++) { if (F[i]) continue
 		        id = definition(T[i]); if (id != "") { printf "%s\t%d\t%s\n", id, i, gloss(para_text(i)); n++ } }
@@ -359,6 +360,7 @@ case "$cmd" in
 		if [ "$(tr -cd '\015' <"$doc" | wc -c)" -gt 0 ]; then cr=$(printf '\015'); fi
 		rc=0
 		awk -v FIX="$fix" -v OUT="$tmp" -v CR="$cr" "$LIB"'
+		function cite(id, ln) { }
 		{ load_line($0) }
 		END {
 			for (i = 1; i <= N; i++) {
@@ -403,6 +405,7 @@ case "$cmd" in
 		cr=""
 		if [ "$(tr -cd '\015' <"$doc" | wc -c)" -gt 0 ]; then cr=$(printf '\015'); fi
 		awk -v TARGET="$doc" -v STYLE="$style" -v OUT="$tmp" -v CR="$cr" "$LIB"'
+		function cite(id, ln) { }
 		# Links the bare IDs in text that holds no code or link.
 		function link_plain(s, intable,   out, head, tok, after, tail, before) {
 			out = ""
@@ -455,6 +458,7 @@ case "$cmd" in
 		tmp=$(mktemp)
 		rc=0
 		awk -v DIR="$dir" -v OUT="$tmp" "$LIB"'
+		function cite(id, ln) { }
 		# The kinds of document that own each prefix, best first.
 		function owners(p) {
 			if (p == "A") return "Tech Plan|Comprehensive Tech Plan|Lite Brief"
