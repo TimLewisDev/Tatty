@@ -16,7 +16,8 @@ with evidence:
 4. **Wrong facts.** Run
    `verify-refs.sh --ref <BASE_SHA> --only-problems "<plan>"` and report each
    problem. Then check the facts that the steps lean on most. One the code
-   contradicts is `blocking` if a step depends on it.
+   contradicts is `blocking` if a step depends on it. Check the statements about
+   today outside **Repo Facts Verified** too.
 5. **Conflicts.** The approach breaks a non-goal or a constraint, or can't meet a
    requirement.
 6. **Silent decisions.** A choice on the protocol's **Critical Decisions** list
@@ -27,6 +28,8 @@ with evidence:
 9. **Weak checks.** A **Done when** that can't be observed, cites nothing, or
    doesn't prove what it cites. A requirement that no step proves.
 10. **Risks with no handling.**
+11. **Outdated documentation left alone.** A line in the part this feature
+    touches that the code contradicts, and that no step corrects.
 
 An accepted challenge becomes a corrected fact, a reworded entry or step, or a
 new proposal, which supersedes the old one if the choice itself changes.

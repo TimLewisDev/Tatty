@@ -7,6 +7,9 @@ stops, asks, and waits for the new revision.
 Use it when a building thread meets something the plan does not settle, or when
 the engineer wants something changed.
 
+A shipped or dropped plan is never changed. What is wanted now is a new feature
+with its own identifier: say so, and start it as `SKILL.md` says.
+
 ## 1. Read the latest
 
 Bring the plans checkout up to date first (`SKILL.md`, **The plans checkout**),
@@ -15,7 +18,7 @@ header and Change Log, the entries the question touches, and the breakdown's
 **Work Units** table. If the breakdown exists, see where each unit stands:
 
 ```
-bash "<common>/scripts/units.sh" "<project>/<feature>"
+bash "<common>/scripts/units.sh" "<project>/<Prefix>"
 ```
 
 If the plan already answers the question, nothing changes. Go straight to step 7
@@ -46,7 +49,8 @@ statements and ask which one gives way.
   differently. The unit that asked is always affected, because it is waiting for
   this revision. Name every other unit you leave alone, and be able to say why.
 - **New facts.** Check any new path or behaviour in the code on the current base
-  branch before it goes in.
+  branch before it goes in. Every statement about today points to a line, or says
+  what was searched and at which commit.
 
 ## 4. Change the plan
 
@@ -65,6 +69,8 @@ statements and ask which one gives way.
   changed, and why>. Affects WU3, WU5 | <IDs> | <who asked, e.g. "question from
   WU3"> |`.
 - Update **In short** only if what it says is no longer true.
+- If the change leaves something for later, add it to `<project>/Ideas.md` as one
+  line, in the same save.
 
 The answer covers what it says. If it opens another real choice, ask that too
 before you save.
@@ -81,6 +87,11 @@ breakdown", has the rules. Edit the finished document only, card by card.
   something, add a new unit with the next number, its own tasks and checks,
   `Needs revision` set to the new number, and the units it depends on. Make the
   units that need the new work depend on it.
+- **One unit stays last.** If no unit depends on the new one, it becomes the last:
+  it depends on every other unit that nothing waits for, and takes over the list
+  of decisions, with its box for the engineer and any work for after the last
+  merge. Move these from the card that had them, unless that unit is merged. Then
+  leave its card alone, and only give them to the new unit.
 - **Every other unit:** leave its number alone, so that its thread carries on.
 - Keep the **Work Units** table, the **Task Map** and **Coverage** in step with the
   cards, and the header's `plan read: revision <N>`. Write unit IDs separated by

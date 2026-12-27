@@ -37,7 +37,6 @@ later fixes there are not carried over automatically.
 | `templates/tech-plan.md` | The plan, from draft to signed off |
 | `templates/proposals.md` | The options weighed for each decision |
 | `templates/challenges.md` | What each stage's challenger attacked, and the outcome |
-| `templates/future-iterations.md` | Work that was deliberately left out |
 | `templates/ideas.md` | A project's list of ideas for later |
 | `templates/record.md` | What stays of a plan once its feature has shipped or been dropped |
 | `templates/skeleton.md` | The breakdown before its cards are written |

@@ -18,7 +18,7 @@ Edit. While it is a draft, its Status line and **Stages** table read:
 | Approach | Not started | Chosen Approach (`A`), Rejected Alternatives | |
 | Technical Design | Not started | Repo Facts, `CD`/`NB`, Implementation outline | |
 | Whole plan | Not started | the whole draft | |
-| Sign-off | Not started | signed-off plan (with In short), Future Iterations | — |
+| Sign-off | Not started | signed-off plan (with In short), the ideas list | — |
 ```
 
 Stage statuses: `Not started` · `In progress` · `Challenge pending` ·
@@ -49,7 +49,7 @@ Stages table is deleted and **In short** is written.
 - **Status:** Signed off <YYYY-MM-DD> · **Revision:** 1 (see Change Log)
 - **ID:** <identifier>
 - **Idea:** <the line taken off the ideas list; omit if there was none>
-- **Tech Proposals:** <link> · **Future Iterations:** <link; omit if there is none>
+- **Tech Proposals:** <link> · **Ideas left for later:** <link to the project's Ideas.md; omit if this plan added none>
 - **Familiarisation:** <link; omit if the stage was skipped> · **Challenges:** <link>
 - **Ticket:** <issue key; omit this line if there isn't one>
 - **Base branch:** `<base>` · **Verified against:** `<base>` @ `<short sha>` on <YYYY-MM-DD>

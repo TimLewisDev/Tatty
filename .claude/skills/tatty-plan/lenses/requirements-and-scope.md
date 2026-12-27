@@ -22,6 +22,8 @@ engineer provided. Attack these, with evidence:
    small to be useful.
 10. **Dropped or contradictory.** Part of the description that no entry covers,
     or two entries that disagree.
+11. **Unproved statements about today,** in the Context paragraph or an entry: no
+    line, no search, or a source that is only an idea or another plan.
 
 An accepted challenge becomes a new or reworded `R`, `S` or `C`, never
 renumbered, or a proposal if there are real alternatives.

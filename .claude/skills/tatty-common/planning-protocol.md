@@ -57,12 +57,12 @@ Critical Decision.
 | **Tech Plan** | the planning thread, also after sign-off | the breakdown, human reviewers (its **In short** paragraph), and the engineer as reference | The single authority: requirements, approach, scope, non-goals, constraints, decisions, repo facts and the full implementation design. |
 | **Tech Proposals** | the planning thread, through `proposals.sh` | human reviewers | Every decision point's options, laid out for review, with the outcome. |
 | **Challenges** | the planning thread, from the adversary's files, through `challenges.sh` | human reviewers | What each stage's adversary attacked, the evidence, and how the engineer resolved it. |
-| **Future Iterations** | the planning thread at sign-off, only if something was left out for later | engineer | Adjacent work that came up and was deliberately left out. |
+| **Ideas** | the planning thread at sign-off, only if something was left out for later | engineer | The project's one list of ideas for later, shared by all its features. |
 
-**Location and naming.** All the documents share one folder in the plans
-repository, `<project>/<feature>/`, and one prefix, the feature's name:
-`<Prefix> - Tech Plan.md`, `<Prefix> - Tech Proposals.md`, `<Prefix> -
-Challenges.md`, `<Prefix> - Future Iterations.md`. Match sibling documents'
+**Location and naming.** A feature's documents share one folder in the plans
+repository, `<project>/<identifier> <feature>/`, and one prefix, that folder's
+whole name: `ABC-4 Big map - Tech Plan.md`, `<Prefix> - Tech Proposals.md`,
+`<Prefix> - Challenges.md`. The ideas list is `<project>/Ideas.md`. Match sibling documents'
 conventions: header or tag block, and link style (Obsidian `[[wiki-links]]` in
 a vault, relative Markdown links elsewhere).
 
@@ -71,6 +71,12 @@ a plan lives. End every stage with `save-plan.sh "<feature folder>"
 "<message>"`, one commit per stage, which saves that folder to the repository's
 `main`. Save as well before ending a turn that waits for an answer. Plans are
 private: nothing from them is copied into a public repository.
+
+**Identifiers.** Every feature has one, such as `ABC-4`: its project's
+abbreviation of two to five capital letters, and a number that is never used
+again. It is on the plan's **ID** line and starts the folder's name. No two
+projects share an abbreviation. A folder saved before there were identifiers may
+have none.
 
 **Status.** The Status line starts with one of four words: `Draft` until
 sign-off, `Signed off` after it, `Shipped` once everything is merged and
@@ -164,22 +170,30 @@ checks; re-read the draft (`md-section.sh get`) rather than re-displaying it.
 
 **Excluded work.** Each time something is ruled out of scope, in any stage, add
 one line to `<draft>/research/fi-notes.md` (what, why, the `S`/`NB`/`P`/`CH`
-that excluded it). Future Iterations is written from it at sign-off.
+that excluded it). What is worth doing later goes from there to the ideas list at
+sign-off.
 
 ## Setup
 
 Run when a feature has no draft plan yet.
 
-1. Work out the project, the feature's name (the prefix) and the base branch the
-   work will start from. Recommend them in the first list of questions, with the
-   first stage's own; don't spend a round trip on them.
+1. Work out the project, the feature's name and the base branch the work will
+   start from. Get the feature's identifier with
+   `save-plan.sh --next-id "<plans checkout>/<project>"`. For a project's first
+   feature, choose an abbreviation as well and add it to that command; if another
+   project has it, choose another. Recommend all of these in the first list of
+   questions, with the first stage's own; don't spend a round trip on them.
 2. `git fetch` once in the repository being changed and pin
    `BASE_SHA=$(git rev-parse origin/<base>)`. All repo facts are checked at that
    commit (`git show <sha>:<path>`, `git grep <symbol> <sha> -- <path>`), not in
    the working tree. Record it in the plan header's **Verified against** line
    straight away.
-3. Create `<plan>` from `<common>/templates/tech-plan.md`, with the Stages
-   table, and `<draft>/research/`. Then save.
+3. Create the folder `<identifier> <feature>`, and in it `<plan>` from
+   `<common>/templates/tech-plan.md`, with the ID line and the Stages table, and
+   `<draft>/research/`. Then save. If the save is refused because the identifier
+   was taken in the meantime, put the one it names on the ID line, run
+   `save-plan.sh --rename "<plan folder>" "<new identifier> <feature>" "<message>"`,
+   and tell the engineer the new identifier.
 4. If an issue or ticket is referenced, note its key for the plan's header. Read
    any document the engineer provides in full before the first questions.
 
@@ -200,7 +214,7 @@ what is saved.
 | 3 | Approach | `A`, Rejected Alternatives, proposals | Technical Design |
 | 4 | Technical Design | Repo Facts, `CD`, `NB`, Implementation outline | Approach |
 | 5 | Whole plan | (a challenge only) | — |
-| 6 | Sign-off | signed-off plan (with In short), Future Iterations if needed | — |
+| 6 | Sign-off | signed-off plan (with In short), the ideas list if needed | — |
 
 Two stages asked together save the engineer a round trip. They still have their
 own rows in the Stages table and their own IDs.
