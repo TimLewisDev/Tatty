@@ -10,7 +10,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub use documents::{
-    read_feature, Content, Document, FeatureDocuments, Inline, Item, Part, Row, Target,
+    is_web_address, read_feature, Content, Document, FeatureDocuments, Inline, Item, Part, Row,
+    Target,
 };
 
 /// A folder inside a project folder.

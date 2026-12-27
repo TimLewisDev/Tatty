@@ -1,6 +1,7 @@
 //! Reads the documents of a feature into parts that an app can draw, so that no
 //! app has to understand Markdown.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,9 @@ const FIRST: [&str; 5] = [
 /// How many lists, quotes, links and kinds of emphasis can be inside one
 /// another. Whoever draws the parts can call a function for each level.
 const DEEPEST: usize = 32;
+
+/// How an address that may be opened starts.
+const HTTPS: &str = "https://";
 
 /// Everything there is to read about a feature.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -139,25 +143,173 @@ pub fn read_feature(
     else {
         return Ok(None);
     };
-    let documents = document_files(&folder.path, feature)?
-        .into_iter()
-        .map(|(title, path)| Document {
-            title,
-            content: match fs::read_to_string(path) {
-                Ok(text) => Content::Parts {
-                    parts: read_parts(&text),
-                },
-                Err(error) => Content::Unreadable {
-                    reason: error.to_string(),
-                },
-            },
-        })
-        .collect();
+    let mut documents = Vec::new();
+    let mut places = Vec::new();
+    for file in document_files(&folder.path, feature)? {
+        let (content, anchors) = match fs::read_to_string(file.path) {
+            Ok(text) => {
+                let (parts, anchors) = read_parts(&text);
+                (Content::Parts { parts }, anchors)
+            }
+            Err(error) => {
+                let reason = error.to_string();
+                (Content::Unreadable { reason }, Vec::new())
+            }
+        };
+        places.push(Place {
+            file: file.name,
+            title: file.title.clone(),
+            anchors,
+        });
+        documents.push(Document {
+            title: file.title,
+            content,
+        });
+    }
+    // A link can lead to a document that comes later, so this waits for them all.
+    for (document, place) in documents.iter_mut().zip(&places) {
+        if let Content::Parts { parts } = &mut document.content {
+            for_each_link(parts, &mut |to| settle(to, place, &places));
+        }
+    }
     Ok(Some(FeatureDocuments { documents }))
 }
 
-/// The title and path of each document in a feature's folder, in order.
-fn document_files(folder: &Path, feature: &str) -> io::Result<Vec<(String, PathBuf)>> {
+/// Whether an app may open this address in the browser. Only `https` is safe
+/// to open from a document that anyone could have written.
+pub fn is_web_address(address: &str) -> bool {
+    address
+        .get(..HTTPS.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(HTTPS))
+        && !address
+            .chars()
+            .any(|letter| letter.is_whitespace() || letter.is_control())
+}
+
+/// A document as a link sees it.
+struct Place {
+    file: String,
+    title: String,
+    /// The names of its headings, in order.
+    anchors: Vec<String>,
+}
+
+/// Calls `change` for where each link leads.
+fn for_each_link(parts: &mut [Part], change: &mut dyn FnMut(&mut Target)) {
+    for part in parts {
+        match part {
+            Part::Heading { text, .. } | Part::Paragraph { text } => {
+                for_each_link_in_line(text, change);
+            }
+            Part::List { items, .. } => {
+                for item in items {
+                    for_each_link(&mut item.parts, change);
+                }
+            }
+            Part::Table { head, rows } => {
+                let cells = rows.iter_mut().flat_map(|row| &mut row.cells);
+                for cell in head.iter_mut().chain(cells) {
+                    for_each_link_in_line(cell, change);
+                }
+            }
+            Part::Quote { parts } => for_each_link(parts, change),
+            Part::Code { .. } | Part::Line => {}
+        }
+    }
+}
+
+fn for_each_link_in_line(line: &mut [Inline], change: &mut dyn FnMut(&mut Target)) {
+    for inline in line {
+        match inline {
+            Inline::Link { to, of } => {
+                change(to);
+                for_each_link_in_line(of, change);
+            }
+            Inline::Strong { of } | Inline::Emphasis { of } | Inline::Struck { of } => {
+                for_each_link_in_line(of, change);
+            }
+            Inline::Text { .. } | Inline::Code { .. } | Inline::Break => {}
+        }
+    }
+}
+
+/// Settles a link in the document `here`. Until then, one that isn't a web
+/// address has what is written in the document as its title.
+fn settle(to: &mut Target, here: &Place, places: &[Place]) {
+    let Target::Document { title: written, .. } = to else {
+        return;
+    };
+    let (file, heading) = match written.split_once('#') {
+        Some((file, heading)) => (file, Some(heading)),
+        None => (written.as_str(), None),
+    };
+    let place = if file.is_empty() {
+        Some(here)
+    } else {
+        let file = decode(file);
+        let file = file.strip_prefix("./").unwrap_or(&file);
+        places.iter().find(|place| place.file == file)
+    };
+    *to = match place {
+        Some(place) => Target::Document {
+            title: place.title.clone(),
+            anchor: heading.and_then(|heading| find_anchor(&place.anchors, &decode(heading))),
+        },
+        None => Target::Nowhere,
+    };
+}
+
+/// The heading that a link means. The skills leave accented letters out of a
+/// heading's name, so the first that is the same without them counts too.
+fn find_anchor(anchors: &[String], name: &str) -> Option<String> {
+    let simple = |name: &str| -> String {
+        name.to_lowercase()
+            .chars()
+            .filter(|letter| matches!(letter, 'a'..='z' | '0'..='9' | '_' | '-'))
+            .collect()
+    };
+    let wanted = simple(name);
+    anchors
+        .iter()
+        .find(|anchor| *anchor == name)
+        .or_else(|| {
+            anchors
+                .iter()
+                .find(|anchor| !wanted.is_empty() && simple(anchor) == wanted)
+        })
+        .cloned()
+}
+
+/// Replaces `%20` and the like by what they stand for. What can't be decoded
+/// stays as it is.
+fn decode(text: &str) -> String {
+    let hex = |byte: Option<&u8>| char::from(*byte?).to_digit(16);
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if let (b'%', Some(high), Some(low)) =
+            (bytes[at], hex(bytes.get(at + 1)), hex(bytes.get(at + 2)))
+        {
+            decoded.push((high * 16 + low) as u8);
+            at += 3;
+        } else {
+            decoded.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(decoded).unwrap_or_else(|_| text.to_owned())
+}
+
+/// A file that is a document.
+struct DocumentFile {
+    name: String,
+    title: String,
+    path: PathBuf,
+}
+
+/// The documents in a feature's folder, in order.
+fn document_files(folder: &Path, feature: &str) -> io::Result<Vec<DocumentFile>> {
     let prefix = format!("{feature} - ");
     let mut files = Vec::new();
     for entry in fs::read_dir(folder)? {
@@ -169,18 +321,19 @@ fn document_files(folder: &Path, feature: &str) -> io::Result<Vec<(String, PathB
         };
         if !name.starts_with('.') && !path.is_dir() {
             let title = title.strip_prefix(&prefix).unwrap_or(title).to_owned();
-            files.push((title, path));
+            files.push(DocumentFile { name, title, path });
         }
     }
-    files.sort_by_cached_key(|(title, _)| {
-        let place = FIRST.iter().position(|first| first == title);
-        (place.unwrap_or(FIRST.len()), name_order(title))
+    files.sort_by_cached_key(|file| {
+        let place = FIRST.iter().position(|first| *first == file.title);
+        (place.unwrap_or(FIRST.len()), name_order(&file.title))
     });
     Ok(files)
 }
 
-/// Takes a document's Markdown apart.
-fn read_parts(text: &str) -> Vec<Part> {
+/// Takes a document's Markdown apart. Also gives the names of its headings, and
+/// leaves the links to [`settle`].
+fn read_parts(text: &str) -> (Vec<Part>, Vec<String>) {
     // Some editors start a file with this invisible character, which would hide
     // a heading on the first line.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -229,7 +382,9 @@ enum Open {
     Strong,
     Emphasis,
     Struck,
-    Link,
+    Link {
+        address: String,
+    },
 }
 
 /// Puts the parts together from the events of the Markdown library. It keeps
@@ -243,6 +398,10 @@ struct Builder {
     /// How many levels are open that were left out for being too deep. They are
     /// always the innermost ones that count.
     left_out: usize,
+    /// The names of the headings so far.
+    anchors: Vec<String>,
+    /// How often each name was wanted, to tell repeated ones apart.
+    names: HashMap<String, usize>,
 }
 
 impl Builder {
@@ -251,14 +410,16 @@ impl Builder {
             stack: Vec::new(),
             depth: 0,
             left_out: 0,
+            anchors: Vec::new(),
+            names: HashMap::new(),
         };
         builder.open(Open::Document);
         builder
     }
 
-    fn finish(mut self) -> Vec<Part> {
+    fn finish(mut self) -> (Vec<Part>, Vec<String>) {
         self.end_loose();
-        self.stack.swap_remove(0).parts
+        (self.stack.swap_remove(0).parts, self.anchors)
     }
 
     fn add(&mut self, event: Event) {
@@ -315,7 +476,9 @@ impl Builder {
             Tag::Strong => self.open_inline(Open::Strong),
             Tag::Emphasis => self.open_inline(Open::Emphasis),
             Tag::Strikethrough => self.open_inline(Open::Struck),
-            Tag::Link { .. } => self.open_inline(Open::Link),
+            Tag::Link { dest_url, .. } => self.open_inline(Open::Link {
+                address: dest_url.into_string(),
+            }),
             // Only a picture's description is kept, which comes as text.
             _ => {}
         }
@@ -446,15 +609,55 @@ impl Builder {
         }
     }
 
+    /// The name of a heading in a link, made as GitHub makes it.
+    fn anchor(&mut self, heading: &[Inline]) -> String {
+        let name: String = plain(heading)
+            .to_lowercase()
+            .chars()
+            .map(|letter| if letter == ' ' { '-' } else { letter })
+            .filter(|letter| letter.is_alphanumeric() || matches!(letter, '_' | '-'))
+            .collect();
+        let mut anchor = name.clone();
+        while self.names.contains_key(&anchor) {
+            let repeated = self.names.entry(name.clone()).or_default();
+            *repeated += 1;
+            anchor = format!("{name}-{repeated}");
+        }
+        self.names.insert(anchor.clone(), 0);
+        self.anchors.push(anchor.clone());
+        anchor
+    }
+
+    /// Turns the addresses in the innermost level's text into links, unless it
+    /// is in a link or in code.
+    fn link_addresses(&mut self) {
+        let is_apart = |level: &Level| matches!(level.open, Open::Link { .. } | Open::Code);
+        if self.depth == DEEPEST || self.stack.iter().any(is_apart) {
+            return;
+        }
+        let line = &mut self.top().text;
+        *line = std::mem::take(line)
+            .into_iter()
+            .flat_map(|inline| match inline {
+                Inline::Text { text } => split_at_addresses(&text),
+                other => vec![other],
+            })
+            .collect();
+    }
+
     /// Ends the innermost level and adds it to the one around it.
     fn close(&mut self) {
-        let Some(Level {
-            open,
-            parts,
-            mut text,
-        }) = self.stack.pop()
-        else {
+        if matches!(self.top().open, Open::Paragraph | Open::Loose) {
+            // Before an address right in front of the mark is looked at.
+            remove_mark(&mut self.top().text);
+        }
+        self.link_addresses();
+        let Some(Level { open, parts, text }) = self.stack.pop() else {
             return;
+        };
+        let anchor = match open {
+            Open::Heading { .. } => self.anchor(&text),
+            _ => String::new(),
         };
         let around = self.top();
         match open {
@@ -468,11 +671,10 @@ impl Builder {
             }
             Open::Heading { level } => around.parts.push(Part::Heading {
                 level,
-                anchor: String::new(),
+                anchor,
                 text,
             }),
             Open::Paragraph | Open::Loose => {
-                remove_mark(&mut text);
                 if !text.is_empty() {
                     around.parts.push(Part::Paragraph { text });
                 }
@@ -505,8 +707,15 @@ impl Builder {
             Open::Strong => around.text.push(Inline::Strong { of: text }),
             Open::Emphasis => around.text.push(Inline::Emphasis { of: text }),
             Open::Struck => around.text.push(Inline::Struck { of: text }),
-            Open::Link => around.text.push(Inline::Link {
-                to: Target::Nowhere,
+            Open::Link { address } => around.text.push(Inline::Link {
+                to: if is_web_address(&address) {
+                    Target::Web { address }
+                } else {
+                    Target::Document {
+                        title: address,
+                        anchor: None,
+                    }
+                },
                 of: text,
             }),
         }
@@ -543,6 +752,64 @@ fn remove_mark(line: &mut Vec<Inline>) -> bool {
     true
 }
 
+/// Cuts a text into links for the addresses in it, and the text around them.
+fn split_at_addresses(text: &str) -> Vec<Inline> {
+    let as_text = |text: &str| Inline::Text { text: text.into() };
+    let mut pieces = Vec::new();
+    // What is before `done` is in `pieces` already.
+    let mut done = 0;
+    for (start, _) in text.match_indices(HTTPS) {
+        let follows_word = text[..start].ends_with(char::is_alphanumeric);
+        if start < done || follows_word {
+            continue;
+        }
+        let rest = &text[start..];
+        let end = rest
+            .find(|letter: char| letter.is_whitespace() || letter == '<')
+            .unwrap_or(rest.len());
+        let address = without_punctuation(&rest[..end]);
+        if address.len() <= HTTPS.len() || !is_web_address(address) {
+            continue;
+        }
+        if done < start {
+            pieces.push(as_text(&text[done..start]));
+        }
+        pieces.push(Inline::Link {
+            to: Target::Web {
+                address: address.into(),
+            },
+            of: vec![as_text(address)],
+        });
+        done = start + address.len();
+    }
+    if done < text.len() {
+        pieces.push(as_text(&text[done..]));
+    }
+    pieces
+}
+
+/// An address without what belongs to the sentence around it: punctuation at the
+/// end, and a closing bracket whose opening one isn't in the address.
+fn without_punctuation(address: &str) -> &str {
+    // Counted once, so that a long row of brackets takes no longer.
+    let count = |bracket: char| address.matches(bracket).count();
+    let mut brackets = [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>')]
+        .map(|(open, close)| (close, count(close).saturating_sub(count(open))));
+    let mut address = address;
+    while let Some(last) = address.chars().last() {
+        let unopened = brackets
+            .iter_mut()
+            .find(|(close, unopened)| *close == last && *unopened > 0);
+        if let Some((_, unopened)) = unopened {
+            *unopened -= 1;
+        } else if !".,:;!?'\"*_~…’”»".contains(last) {
+            break;
+        }
+        address = &address[..address.len() - last.len_utf8()];
+    }
+    address
+}
+
 /// The words of a text, without how they look.
 fn plain(line: &[Inline]) -> String {
     line.iter()
@@ -561,6 +828,11 @@ fn plain(line: &[Inline]) -> String {
 mod tests {
     use super::*;
     use crate::tests::TempFolder;
+
+    /// The parts of a document that stands alone.
+    fn read_parts(text: &str) -> Vec<Part> {
+        super::read_parts(text).0
+    }
 
     fn text(text: &str) -> Inline {
         Inline::Text { text: text.into() }
@@ -726,7 +998,9 @@ mod tests {
     #[test]
     fn reads_each_kind_of_text() {
         assert_eq!(
-            read_parts("a **b** *c* ~~d~~ `e` [f](g.md)  \nh ![a *red* tap](tap.png)"),
+            read_parts(
+                "a **b** *c* ~~d~~ `e` [f](https://example.com)  \nh ![a *red* tap](tap.png)"
+            ),
             [Part::Paragraph {
                 text: vec![
                     text("a "),
@@ -743,7 +1017,7 @@ mod tests {
                     code("e"),
                     text(" "),
                     Inline::Link {
-                        to: Target::Nowhere,
+                        to: web("https://example.com"),
                         of: vec![text("f")]
                     },
                     Inline::Break,
@@ -852,7 +1126,7 @@ mod tests {
             [
                 Part::Heading {
                     level: 1,
-                    anchor: String::new(),
+                    anchor: "pump".into(),
                     text: vec![text("Pump")]
                 },
                 paragraph("a b"),
@@ -896,6 +1170,215 @@ mod tests {
         );
     }
 
+    fn web(address: &str) -> Target {
+        Target::Web {
+            address: address.into(),
+        }
+    }
+
+    fn document(title: &str, anchor: Option<&str>) -> Target {
+        Target::Document {
+            title: title.into(),
+            anchor: anchor.map(Into::into),
+        }
+    }
+
+    /// Where the links of a plan lead that has a document beside it.
+    fn targets(plan: &str) -> Vec<Target> {
+        let root = TempFolder::new();
+        root.write("Garden/Watering/Watering - Tech Plan.md", plan.as_bytes());
+        root.write(
+            "Garden/Watering/Watering - Challenges.md",
+            "# Rain\n\n## Dry beds\n\n## Café: 2 taps\n\n## Dry beds\n\n## 水\n".as_bytes(),
+        );
+        root.write("Garden/Watering/Watering - Budget.md", b"\xff");
+        let mut documents = read_feature(&root.0, "Garden", "Watering")
+            .unwrap()
+            .unwrap()
+            .documents;
+        let Content::Parts { parts } = &mut documents[0].content else {
+            panic!("the plan is text");
+        };
+        let mut targets = Vec::new();
+        for_each_link(parts, &mut |to| targets.push(to.clone()));
+        targets
+    }
+
+    #[test]
+    fn only_https_is_a_web_address() {
+        for address in ["https://example.com", "HTTPS://example.com/a?b#c"] {
+            assert!(is_web_address(address), "{address}");
+        }
+        for address in [
+            "http://example.com",
+            "file:///etc/hosts",
+            "javascript:alert(1)",
+            "javascript:https://example.com",
+            "https:example.com",
+            " https://example.com",
+            "https://example.com/a b",
+            "https://example.com/\n",
+            "https://example.com/\u{0}",
+            "https:/é",
+            "",
+        ] {
+            assert!(!is_web_address(address), "{address:?}");
+        }
+    }
+
+    #[test]
+    fn names_headings_as_github_does() {
+        let (_, anchors) = super::read_parts(
+            "# The *big* `pump_2` - now!\n\n## Café\n\n## Tap\n\n> ## Tap\n\n## Tap 1\n\n## Tap\n",
+        );
+        assert_eq!(
+            anchors,
+            [
+                "the-big-pump_2---now",
+                "café",
+                "tap",
+                "tap-1",
+                "tap-1-1",
+                "tap-2"
+            ]
+        );
+    }
+
+    #[test]
+    fn settles_links_to_the_web_and_to_documents() {
+        for (link, target) in [
+            ("https://example.com/a", web("https://example.com/a")),
+            ("<Watering - Challenges.md>", document("Challenges", None)),
+            (
+                "<Watering - Challenges.md#dry-beds>",
+                document("Challenges", Some("dry-beds")),
+            ),
+            (
+                "Watering%20-%20Challenges.md#dry-beds-1",
+                document("Challenges", Some("dry-beds-1")),
+            ),
+            (
+                "./Watering%20-%20Challenges.md#caf%C3%A9-2-taps",
+                document("Challenges", Some("café-2-taps")),
+            ),
+            // As the skills write it.
+            (
+                "<Watering - Challenges.md#caf-2-taps>",
+                document("Challenges", Some("café-2-taps")),
+            ),
+            (
+                "<Watering - Challenges.md#gone>",
+                document("Challenges", None),
+            ),
+            ("<Watering - Challenges.md#é>", document("Challenges", None)),
+            ("<Watering - Budget.md#sum>", document("Budget", None)),
+            ("#pump", document("Tech Plan", Some("pump"))),
+        ] {
+            let plan = format!("# Pump\n\n[a]({link})");
+            assert_eq!(targets(&plan), [target], "{link}");
+        }
+    }
+
+    #[test]
+    fn links_to_anything_else_lead_nowhere() {
+        for link in [
+            "../Ideas.md",
+            "<Watering - Gone.md>",
+            "<../Watering/Watering - Challenges.md>",
+            "http://example.com",
+            "file:///etc/hosts",
+            "javascript:alert(1)",
+            "<https://example.com/a b>",
+            "./",
+            "%ff%2",
+        ] {
+            let plan = format!("[a]({link})");
+            assert_eq!(targets(&plan), [Target::Nowhere], "{link}");
+        }
+    }
+
+    #[test]
+    fn settles_links_wherever_they_are() {
+        let link = "[a](<Watering - Challenges.md>)";
+        let plan = format!(
+            "# {link}\n\n**{link}** *{link}* ~~{link}~~\n\n- {link}\n\n> {link}\n\n| {link} |\n|---|\n| {link} |\n"
+        );
+        assert_eq!(targets(&plan), vec![document("Challenges", None); 8]);
+    }
+
+    #[test]
+    fn turns_addresses_in_the_text_into_links() {
+        for (line, before, address, after) in [
+            (
+                "See https://example.com/a_b now",
+                "See ",
+                "https://example.com/a_b",
+                " now",
+            ),
+            (
+                "(https://example.com/a).",
+                "(",
+                "https://example.com/a",
+                ").",
+            ),
+            (
+                "https://example.com/a_(b)!",
+                "",
+                "https://example.com/a_(b)",
+                "!",
+            ),
+            (
+                "[x https://example.com]…",
+                "[x ",
+                "https://example.com",
+                "]…",
+            ),
+            ("https://example.com<br>", "", "https://example.com", "<br>"),
+            ("https://example.com ^r1", "", "https://example.com", ""),
+        ] {
+            let mut expected = vec![Inline::Link {
+                to: web(address),
+                of: vec![text(address)],
+            }];
+            if !before.is_empty() {
+                expected.insert(0, text(before));
+            }
+            if !after.is_empty() {
+                expected.push(text(after));
+            }
+            assert_eq!(
+                read_parts(line),
+                [Part::Paragraph { text: expected }],
+                "{line}"
+            );
+        }
+        let two = "- **https://example.com/1**, https://example.com/2\n";
+        assert_eq!(
+            targets(two),
+            [web("https://example.com/1"), web("https://example.com/2")]
+        );
+    }
+
+    #[test]
+    fn leaves_other_addresses_in_the_text_alone() {
+        for line in [
+            "http://example.com",
+            "xhttps://example.com",
+            "only https:// counts",
+            "https://...",
+        ] {
+            assert_eq!(read_parts(line), [paragraph(line)]);
+        }
+        assert_eq!(
+            targets("`https://example.com`\n\n    https://example.com\n"),
+            []
+        );
+        assert_eq!(
+            targets("[**https://example.com**](https://example.org)"),
+            [web("https://example.org")]
+        );
+    }
+
     /// How many levels that count are inside one another.
     fn depth(parts: &[Part]) -> usize {
         fn of_line(line: &[Inline]) -> usize {
@@ -931,12 +1414,14 @@ mod tests {
             .collect();
         let quote = format!("{}deep\n\nafter", "> ".repeat(1000));
         let emphasis = format!("{}deep{} after", "*a ".repeat(1000), " b*".repeat(1000));
+        let address = format!("{}https://example.com", "> ".repeat(1000));
         let mixed = format!("{}{}deep", "> ".repeat(20), "- ".repeat(20));
         for (document, word) in [
             (&list, "n999"),
             (&quote, "deep"),
             (&emphasis, "deep"),
             (&mixed, "deep"),
+            (&address, "example"),
         ] {
             let parts = read_parts(document);
             assert_eq!(depth(&parts), DEEPEST, "{word}");
