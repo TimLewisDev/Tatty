@@ -1,7 +1,7 @@
 //! What an app calls: signing in, getting the plans and signing out.
 
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -55,7 +55,8 @@ pub enum Updated {
 
 /// The plans, for one person on one device.
 ///
-/// When both locks are needed, `device` comes first.
+/// When more than one lock is needed, `device` comes first and the copy's own
+/// lock last.
 pub struct Plans {
     github: GitHub,
     access_page: String,
@@ -63,6 +64,8 @@ pub struct Plans {
     sign_ins: Mutex<SignIns>,
     /// Held from start to end, so that only one thing at a time changes it.
     device: Mutex<Device>,
+    /// The one that `device` changes, for reading without waiting for `device`.
+    copy: Arc<Copy>,
 }
 
 #[derive(Default)]
@@ -84,7 +87,7 @@ struct UnderWay {
 struct Device {
     keys: Option<Keys>,
     store: Box<dyn SignInStore>,
-    copy: Copy,
+    copy: Arc<Copy>,
     /// The repository in the state can't be read any more, so the next update
     /// looks for one again.
     look_again: bool,
@@ -104,6 +107,7 @@ impl Plans {
         // A sign-in that can't be read counts as none.
         let stored = store.load().ok().flatten();
         let keys = stored.and_then(|stored| serde_json::from_slice(&stored).ok());
+        let copy = Arc::new(Copy::new(folder));
         Self {
             access_page: format!("{}/apps/{SHORT_NAME}/installations/new", addresses.web),
             github: GitHub::new(addresses, CLIENT_ID),
@@ -111,9 +115,10 @@ impl Plans {
             device: Mutex::new(Device {
                 keys,
                 store,
-                copy: Copy::new(folder),
+                copy: copy.clone(),
                 look_again: false,
             }),
+            copy,
         }
     }
 
@@ -130,6 +135,15 @@ impl Plans {
                 .and_then(|got| UNIX_EPOCH.checked_add(Duration::from_secs(got))),
             left_out: state.left_out,
         }
+    }
+
+    /// Lends the folder with the plans on this device, and `None` without any.
+    /// It stays whole until `work` is done. Doesn't wait for GitHub.
+    ///
+    /// New plans are put in use only after `work`, so it should be short. It
+    /// must not call anything else here, which could then wait for itself.
+    pub fn read<T>(&self, work: impl FnOnce(Option<&Path>) -> T) -> T {
+        self.copy.read(work)
     }
 
     /// Gets a code. A sign-in that was under way is replaced.
@@ -436,8 +450,7 @@ mod tests {
     use flate2::{write::GzEncoder, Compression};
     use std::fs;
     use std::io::{BufRead, BufReader, Write};
-    use std::net::TcpListener;
-    use std::path::Path;
+    use std::net::{TcpListener, TcpStream};
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::thread;
 
@@ -1064,6 +1077,128 @@ mod tests {
         // They are still there after the same account signs in again.
         setup.sign_in(&plans, 7);
         assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+    }
+
+    /// Takes the next request and leaves it without an answer.
+    fn next_request(listener: &TcpListener) -> TcpStream {
+        let (stream, _) = listener.accept().unwrap();
+        let mut lines = BufReader::new(&stream).lines();
+        while !lines.next().unwrap().unwrap().is_empty() {}
+        stream
+    }
+
+    #[test]
+    fn the_old_plans_can_be_read_while_github_does_not_answer() {
+        let setup = Setup::new();
+        setup.sign_in_and_update(&setup.open());
+        let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", silent.local_addr().unwrap());
+        let read_during = |plans: &Plans, update: &thread::ScopedJoinHandle<_>| {
+            let projects = plans.read(|folder| plan_reader::read_plans(folder.unwrap()));
+            assert_eq!(projects.unwrap().len(), 2);
+            assert!(!update.is_finished(), "reading had to wait");
+        };
+
+        // It says nothing at all.
+        let plans = setup.open_at(address.clone());
+        thread::scope(|scope| {
+            let update = scope.spawn(|| plans.update());
+            let connection = next_request(&silent);
+            read_during(&plans, &update);
+            drop(connection);
+            assert!(update.join().unwrap().is_err());
+        });
+
+        // It stops halfway through the new plans.
+        let plans = setup.open();
+        let redirect = Reply::new(302, &[("Location", &address)], "");
+        setup.prepare([commit('b'), redirect]);
+        thread::scope(|scope| {
+            let update = scope.spawn(|| plans.update());
+            let mut connection = next_request(&silent);
+            let archive = archive(&FILES[..1]);
+            let (half, rest) = archive.split_at(archive.len() / 2);
+            let length = archive.len();
+            write!(
+                connection,
+                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n"
+            )
+            .unwrap();
+            connection.write_all(half).unwrap();
+            let unpacking = setup.copy().join(format!("{}.new", name('b')));
+            while !unpacking.exists() && !update.is_finished() {
+                thread::sleep(Duration::from_millis(1));
+            }
+            read_during(&plans, &update);
+            connection.write_all(rest).unwrap();
+            drop(connection);
+            assert_eq!(update.join().unwrap().unwrap(), Updated::Current);
+        });
+        assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+    }
+
+    #[test]
+    fn reading_always_finds_one_whole_version() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        setup.sign_in_and_update(&plans);
+
+        // Every file holds the name of its version.
+        let paths: Vec<String> = (0..20).map(|n| format!("Garden/{n}.md")).collect();
+        let version = |letter: char| {
+            let text = name(letter);
+            let files: Vec<_> = paths.iter().map(|path| (&path[..], &text[..])).collect();
+            [commit(letter), Reply::ok(archive(&files))]
+        };
+        let update = |letter: char| {
+            setup.prepare(version(letter));
+            assert_eq!(plans.update().unwrap(), Updated::Current);
+        };
+        let read = || {
+            plans.read(|folder| {
+                let folder = folder.expect("no plans to read");
+                let version = folder.file_name().unwrap().to_str().unwrap();
+                for path in &paths {
+                    assert_eq!(fs::read_to_string(folder.join(path)).unwrap(), version);
+                }
+                version.to_owned()
+            })
+        };
+
+        update('b');
+        thread::scope(|scope| {
+            let updates = scope.spawn(|| "cdefab".repeat(4).chars().for_each(update));
+            while !updates.is_finished() {
+                read();
+            }
+        });
+        assert_eq!(read(), name('b'));
+    }
+
+    #[test]
+    fn signing_out_waits_for_a_reader_and_leaves_no_folder() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        assert!(plans.read(|folder| folder.is_none()));
+        setup.sign_in_and_update(&plans);
+
+        thread::scope(|scope| {
+            let sign_out = plans.read(|folder| {
+                let sign_out = scope.spawn(|| plans.sign_out());
+                // Gone from the store, so the plans are next.
+                while setup.store.access().is_some() {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                thread::sleep(Duration::from_millis(20));
+                let projects = plan_reader::read_plans(folder.unwrap()).unwrap();
+                assert_eq!(projects.len(), 2);
+                assert!(!sign_out.is_finished());
+                sign_out
+            });
+            sign_out.join().unwrap().unwrap();
+        });
+        assert!(plans.read(|folder| folder.is_none()));
+        assert!(!setup.copy().exists());
     }
 
     #[test]
