@@ -1239,9 +1239,9 @@ git -C "$G/x" reset -q --hard origin/main
 expect "a feature can't be called Settings.md" 2 bash "$SP" --rename "$G/x/Garden/GRD-1 Pond" "Settings.md" x
 echo x >"$G/x/Settings.md"; expect "settings outside a project" 2 bash "$SP" "$G/x/Settings.md" x; rm "$G/x/Settings.md"
 
-# Whether an approval counts. w is the checkout on main, and v the one in which the
-# waiting version is made.
-clone w; clone v; W="$G/w/Garden/GRD-2 Rose"; wait="- **Waiting for approval:** [#5](https://example.test/plans/5) · revision 2 · holds WU3"
+# Whether an approval counts. live is the checkout on main, and next the one in
+# which the waiting version is made.
+clone live; clone next; W="$G/live/Garden/GRD-2 Rose"; wait="- **Waiting for approval:** [#5](https://example.test/plans/5) · revision 2 · holds WU3"
 printf '%s\n' 'sam write' 'kim admin' 'lee write' 'ann read' 'bob none' 'robin admin' >"$U/access"
 rose() { plan "$1" "Garden/GRD-2 Rose" "Signed off 2026-01-01 · **Revision:** ${3:-1}" "${2:+$2
 }
@@ -1251,15 +1251,15 @@ $wait · only an example"; }
 # scene: a signed-off plan on main, and a version of it that waits in pull request
 # 5, opened by robin. It changes the plan and one file, removes another and adds one.
 scene() {
-	git -C "$G/w" fetch -q; git -C "$G/w" reset -q --hard origin/main
-	rose w; rm -f "$W/new.md"; echo old >"$W/card.md"; echo old >"$W/gone.md"; echo old >"$W/other.md"; echo hers >"$G/w/Garden/else.md"; push_main
-	git -C "$G/v" fetch -q; git -C "$G/v" checkout -q -B version origin/main
-	V="$G/v/Garden/GRD-2 Rose"; rose v "$wait" 2; echo new >"$V/card.md"; echo new >"$V/new.md"; rm "$V/gone.md"
-	version; rose w "$wait"; push_main; pull open; reviews
+	git -C "$G/live" fetch -q; git -C "$G/live" reset -q --hard origin/main
+	rose live; rm -f "$W/new.md"; echo old >"$W/card.md"; echo old >"$W/gone.md"; echo old >"$W/other.md"; echo hers >"$G/live/Garden/else.md"; push_main
+	git -C "$G/next" fetch -q; git -C "$G/next" checkout -q -B version origin/main
+	V="$G/next/Garden/GRD-2 Rose"; rose next "$wait" 2; echo new >"$V/card.md"; echo new >"$V/new.md"; rm "$V/gone.md"
+	version; rose live "$wait"; push_main; pull open; reviews
 }
-push_main() { git -C "$G/w" add -A; git -C "$G/w" commit -qm main; git -C "$G/w" push -q origin main 2>/dev/null; }
+push_main() { git -C "$G/live" add -A; git -C "$G/live" commit -qm main; git -C "$G/live" push -q origin main 2>/dev/null; }
 # version: commit the waiting version to the pull request, and set head
-version() { git -C "$G/v" add -A; git -C "$G/v" commit -qm version >/dev/null; git -C "$G/v" push -qf origin HEAD:refs/pull/5/head 2>/dev/null; head=$(git -C "$G/v" rev-parse HEAD); }
+version() { git -C "$G/next" add -A; git -C "$G/next" commit -qm version >/dev/null; git -C "$G/next" push -qf origin HEAD:refs/pull/5/head 2>/dev/null; head=$(git -C "$G/next" rev-parse HEAD); }
 # pull <open|closed|merged> [<merge commit>] [<author>] [<target>] [<repository>]
 pull() {
 	jq -n --arg s "$1" --arg m "${2:-}" --arg u "${3:-robin}" --arg b "${4:-main}" --arg r "${5:-1}" --arg h "$head" '{number: 5,
@@ -1279,7 +1279,7 @@ no() { printf 'waiting\t%s' "$1"; }
 scene; stands "nobody has looked yet" 1 "$(no "nobody has approved it yet")"
 main=$(git -C "$G/origin.git" rev-parse main)
 reviews "$(review sam APPROVED)"; stands "an approval that counts" 0 "$(yes sam)"
-[ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && [ -z "$(git -C "$G/w" status --porcelain)" ] && ok "checking changes nothing" || bad "checking changes nothing"
+[ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && [ -z "$(git -C "$G/live" status --porcelain)" ] && ok "checking changes nothing" || bad "checking changes nothing"
 reviews "$(review kim APPROVED)"; stands "one from an administrator" 0 "$(yes kim)"
 reviews "$(review sam COMMENTED)"; stands "a remark is no approval" 1 "$(no "nobody has approved it yet")"
 reviews "$(review sam APPROVED)" "$(review sam COMMENTED)"; stands "a remark after an approval" 0 "$(yes sam)"
@@ -1309,32 +1309,32 @@ pull open "" Robin; stands "the owner's login with a capital" 0 "$(yes sam)"
 pull open "" robin next; stands "one to another branch" 1 "$(no "the pull request goes to next, not to main")"
 pull open "" robin main 2; stands "one from another repository" 1 "$(no "the pull request comes from another repository")"
 pull open "" robin main none; stands "or from one that was deleted" 1 "$(no "the pull request comes from another repository")"
-PLAN_OWNER=lee rose v "$wait" 2; version; pull open; reviews "$(review sam APPROVED)"
+PLAN_OWNER=lee rose next "$wait" 2; version; pull open; reviews "$(review sam APPROVED)"
 stands "a version with another owner" 1 "$(no "the owner in the pull request is lee, but on main it is robin")"
-PLAN_OWNER="lee (before: robin until 2026-01-04)" rose w "$wait"; push_main
+PLAN_OWNER="lee (before: robin until 2026-01-04)" rose live "$wait"; push_main
 stands "a new owner on main and in the version, in the old one's pull request" 1 "outdated	Garden/GRD-2 Rose/GRD-2 Rose - Tech Plan.md"
-scene; echo x >"$G/v/Garden/else.md"; version; pull open; reviews "$(review sam APPROVED)"
+scene; echo x >"$G/next/Garden/else.md"; version; pull open; reviews "$(review sam APPROVED)"
 stands "a file outside the feature's folder" 1 "$(no "the pull request changes files outside the feature's folder: Garden/else.md")"
 
 # What happened on main meanwhile
 scene; reviews "$(review sam APPROVED)"
-echo late >"$W/other.md"; echo late >"$G/w/Garden/else.md"; push_main; stands "other files that were edited on main" 0 "$(yes sam)"
+echo late >"$W/other.md"; echo late >"$G/live/Garden/else.md"; push_main; stands "other files that were edited on main" 0 "$(yes sam)"
 echo new >"$W/card.md"; rm "$W/gone.md"; push_main; stands "files that main has like the version" 0 "$(yes sam)"
 echo late >"$W/card.md"; echo late >"$W/new.md"; echo late >"$W/gone.md"; push_main
 stands "files that the version changes too" 1 "outdated	Garden/GRD-2 Rose/card.md	Garden/GRD-2 Rose/gone.md	Garden/GRD-2 Rose/new.md"
 scene; reviews "$(review sam APPROVED)"; sed -i 's/only an example/edited/' "$W/GRD-2 Rose - Tech Plan.md"; push_main
 stands "the plan, also where it quotes such a line" 1 "outdated	Garden/GRD-2 Rose/GRD-2 Rose - Tech Plan.md"
-git -C "$G/v" fetch -q; git -C "$G/v" merge -q -s ours -m merge origin/main; version; pull open
+git -C "$G/next" fetch -q; git -C "$G/next" merge -q -s ours -m merge origin/main; version; pull open
 stands "a version that was brought up to date has to be approved again" 1 "$(no "sam approved an older version")"
 reviews "$(review sam APPROVED)"; stands "and then counts" 0 "$(yes sam)"
-scene; git -C "$G/v" mv "Garden/GRD-2 Rose/other.md" "Garden/GRD-2 Rose/moved.md"; version; pull open; echo late >"$W/other.md"; push_main
+scene; git -C "$G/next" mv "Garden/GRD-2 Rose/other.md" "Garden/GRD-2 Rose/moved.md"; version; pull open; echo late >"$W/other.md"; push_main
 stands "a file that the version renames" 1 "outdated	Garden/GRD-2 Rose/other.md"
 
 # Merged by hand: with a merge commit, and squashed into one
 for how in --no-ff --squash; do
-	scene; git -C "$G/w" fetch -q origin refs/pull/5/head
-	git -C "$G/w" merge -q $how -X theirs -m merge FETCH_HEAD >/dev/null 2>&1; [ $how = --no-ff ] || git -C "$G/w" commit -qm squash
-	git -C "$G/w" push -q origin main 2>/dev/null; merge=$(git -C "$G/w" rev-parse HEAD); pull merged "$merge"
+	scene; git -C "$G/live" fetch -q origin refs/pull/5/head
+	git -C "$G/live" merge -q $how -X theirs -m merge FETCH_HEAD >/dev/null 2>&1; [ $how = --no-ff ] || git -C "$G/live" commit -qm squash
+	git -C "$G/live" push -q origin main 2>/dev/null; merge=$(git -C "$G/live" rev-parse HEAD); pull merged "$merge"
 	stands "merged by hand without an approval ($how)" 1 "merged	$merge"
 	reviews "$(review sam APPROVED "$merge")"; stands "with one of an older version" 1 "merged	$merge"
 	reviews "$(review sam APPROVED)"; stands "with one that counts" 0 "$(yes sam)"
@@ -1350,10 +1350,10 @@ for w in "pulls/5" "reviews" "page=2" "permission"; do echo "$w" >"$U/broken"; u
 sed -i '/^sam/d' "$U/access"; unread "an access that GitHub doesn't tell" "can't read what access sam has"; echo 'sam write' >>"$U/access"
 mv "$U/plans-5.json" "$U/x.json"; unread "a pull request that isn't there" "can't read pull request 5"; mv "$U/x.json" "$U/plans-5.json"
 right=$head; head=0123456789012345678901234567890123456789; pull open; unread "a commit that isn't there" "changed while it was read"; head=$right; pull open
-rose w "- **Waiting for approval:** soon"; push_main; unread "a waiting line without a pull request" "can't read the plan's line about its approval"
-rose w; push_main; expect "a plan that only quotes the line" 1 approval check "$W"; has "waits for nothing" "$T/out" "nothing waits for an approval"
-expect "a project folder" 2 approval check "$G/w/Garden"; expect "a folder that isn't on main" 2 approval check "$G/w/Garden/GRD-9 Weed"
-PLAN_OWNER='' rose w "$wait"; push_main; PLAN_OWNER='' rose v "$wait"; git -C "$G/v" fetch -q; git -C "$G/v" merge -q -s ours -m merge origin/main; version; pull open; reviews "$(review sam APPROVED)"
+rose live "- **Waiting for approval:** soon"; push_main; unread "a waiting line without a pull request" "can't read the plan's line about its approval"
+rose live; push_main; expect "a plan that only quotes the line" 1 approval check "$W"; has "waits for nothing" "$T/out" "nothing waits for an approval"
+expect "a project folder" 2 approval check "$G/live/Garden"; expect "a folder that isn't on main" 2 approval check "$G/live/Garden/GRD-9 Weed"
+PLAN_OWNER='' rose live "$wait"; push_main; PLAN_OWNER='' rose next "$wait"; git -C "$G/next" fetch -q; git -C "$G/next" merge -q -s ours -m merge origin/main; version; pull open; reviews "$(review sam APPROVED)"
 stands "a plan without an owner" 1 "$(no "robin opened the pull request, but the owner on main is missing	the owner in the pull request is missing, but on main it is missing")"
 
 echo
