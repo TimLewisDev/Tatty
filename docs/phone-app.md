@@ -1,13 +1,16 @@
 # The phone app
 
-Tatty for Android is the same app as the one for Windows, built a second time. It has
-the same screens and does the same things, so [The desktop app](desktop-app.md)
-describes both. This page has only what differs on a phone. The
-[README](../README.md#get-the-phone-app) says how to install it.
+Tatty for Android is the same app as the one for Windows, built a second time, so that
+what is new comes to both. It has the same screens and does the same things, so
+[The desktop app](desktop-app.md) describes both. This page has only what differs on a
+phone. The [README](../README.md#get-the-phone-app) says how to install it.
 
-It is for Android 7 and later, on phones with a 64-bit ARM processor. It has no
-automatic updates: a newer version is downloaded and installed over the older one.
-You stay signed in, and the plans stay on the phone.
+It gets everything from GitHub. It has no link to your PC, which can be off.
+
+It is for Android 7 and later, on phones with a 64-bit ARM processor. Nearly every
+phone of the last years has one, and an app for all processors would be several times
+larger. It has no automatic updates: a newer version is downloaded and installed over
+the older one. You stay signed in, and the plans stay on the phone.
 
 ## Using it
 
@@ -103,4 +106,5 @@ old one:
   In another file, or under another name, the number starts again at 1.
 
 The app isn't registered with Google, because the setting that the README describes is
-enough. It could be registered later, with the same key and identity.
+enough. It could be registered later, with the same key and identity. It isn't on
+Google Play, which needs a paid account, an identity check and a test period.
