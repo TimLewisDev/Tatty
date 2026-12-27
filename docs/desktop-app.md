@@ -74,8 +74,8 @@ the format changes and the app doesn't.
 
 The app changes no plan and doesn't contact GitHub. You bring the copy on your PC
 up to date yourself, for example with GitHub Desktop. The copy can be anywhere,
-such as inside an Obsidian vault. Because nothing is written there, opening the
-app twice does no harm: you get two windows.
+such as inside an Obsidian vault. Opening the app a second time brings the open
+window to the front, so there is only ever one.
 
 ## Building it
 
