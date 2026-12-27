@@ -861,6 +861,97 @@ expect "no project" 2 units "Big Map"
 PATH="$U/bin:$PATH" GH_DIR="$U" expect "the plans repository by default" 2 env -u TATTY_PLANS_REPO bash "$U/tatty/units.sh" "Acme/Big Map"
 has "belongs to this repository's owner" "$U/log" "repos/acme/tatty-plans/contents/Acme/Big%20Map/Big%20Map%20-%20Task%20Breakdown.md?ref=main"
 
+echo "# ship-plan.sh"
+SH="$S/ship-plan.sh"
+DL="$T/ship/Map"; mkdir -p "$DL"; DP="$DL/Map - Tech Plan.md" DD="$DL/Map - Decisions.md"
+cat >"$DP" <<'EOF'
+# Map: Tech Plan
+
+- **Status:** Signed off 2026-01-01 · **Revision:** 1 (see Change Log)
+
+## Requirements
+- **R1:** The map opens. It is never empty, whatever the
+  screen: a phone | a PC. ^r1
+- **R2:** It shows:
+  - roads; and
+  - rivers. ^r2
+- **R3 (removed 2026-01-02, rev 1):** It sings. ^r3
+- **R4:** ~~It dances.~~ (removed 2026-01-02, rev 1) ^r4
+- **R5:** It prints. A removed road is gone (removed 2025-01-01, rev 9). ^r5
+
+## Approach
+- **A1** One file.
+
+Some other text, not part of it (R1).
+
+## Scope
+- **S1:** Not a globe. ^s1
+  - Why: too round.
+- **C1:** Fast. ^c1
+
+## Decisions
+| # | Decision | Outcome | Proposal |
+|---|---|---|---|
+| CD1 | Where tiles live | On disk, as `a\|b` | |
+| CD2 | ~~Whether to cache~~ (removed 2026-01-02, rev 1) | ~~Yes~~ | |
+| NB1 | Colours | Green | Blue | |
+
+### §1. Step
+- Uses **T1** and R1.
+EOF
+expect "a first list" 0 bash "$SH" list "$DL/"
+cat >"$T/want" <<'EOF'
+# Map: Decisions
+
+- **Plan:** revision 1
+
+## For you to judge
+
+| Entry | What was decided | Where it lives now, or why it ended |
+|---|---|---|
+| R1 | The map opens. It is never empty, whatever the screen: a phone \| a PC. | |
+| R2 | It shows: · roads; and · rivers. | |
+| R5 | It prints. A removed road is gone (removed 2025-01-01, rev 9). | |
+| A1 | One file. | |
+| S1 | Not a globe. · Why: too round. | |
+| C1 | Fast. | |
+| CD1 | Where tiles live: On disk, as `a\|b` | |
+| NB1 | Colours: Green | |
+
+## Shown by the code, or ended with the plan
+
+| Entry | What was decided | Where it lives now, or why it ended |
+|---|---|---|
+EOF
+cmp -s "$DD" "$T/want" && ok "has every entry in whole, without the removed ones" || bad "has every entry in whole, without the removed ones" "$(diff "$DD" "$T/want")"
+expect "a list with nothing filled in" 1 bash "$SH" check "$DL"
+[ "$(wc -l <"$T/out" | tr -d ' ')" = 8 ] && ok "has a line for each entry" || bad "has a line for each entry" "$(cat "$T/out")"
+has "that names it" "$T/out" "R1 has no place yet: The map opens."
+# Fill every cell, and move two rows to the second table
+sed -i -E '/^\| [A-Z]+[0-9]+ /s/\| \|$/| docs\/map.md |/' "$DD"
+sed -i 's/^\(| R2 .*\) docs.map.md |$/\1 [Map \\| roads](docs\/map.md#a) and `x\\|y` |/' "$DD"
+{ grep -vE '^\| (C1|S1) ' "$DD"; grep -E '^\| S1 ' "$DD"; grep -E '^\| C1 ' "$DD"; } >"$T/list" && cp "$T/list" "$DD"
+expect "a filled list" 0 bash "$SH" check "$DL"
+bash "$SH" list "$DL" >/dev/null; sort "$DD" >"$T/sorted"; sort "$T/list" | cmp -s - "$T/sorted" && ok "a second run changes nothing" || bad "a second run changes nothing" "$(diff "$T/list" "$DD")"
+has "not a cell with a link and a bar" "$DD" '| [Map \| roads](docs/map.md#a) and `x\|y` |'
+[ "$(sed -n '/^## Shown/,$p' "$DD" | grep -cE '^\| (S1|C1) ')" = 2 ] && ok "nor where a row was moved to" || bad "nor where a row was moved to"
+sed -i 's/never empty/never blank/; s/too round/too big/' "$DP"; bash "$SH" list "$DL" >/dev/null
+has "an entry with new words loses its place" "$DD" "| R1 | The map opens. It is never blank, whatever the screen: a phone \\| a PC. | |"
+sed -n '/^## Shown/,$p' "$DD" >"$T/out"; has "and stays in its table" "$T/out" "| S1 | Not a globe. · Why: too big. | |"
+has "the others keep theirs" "$DD" "| A1 | One file. | docs/map.md |"
+expect "it is reported" 1 bash "$SH" check "$DL"; [ "$(cut -d: -f1 "$T/out" | tr '\n' ,)" = "R1 has no place yet,S1 has no place yet," ] && ok "and nothing else is" || bad "and nothing else is" "$(cat "$T/out")"
+sed -i -E '/^\| [A-Z]+[0-9]+ /s/\| \|$/| docs\/map.md |/' "$DD"
+sed -i 's/Revision:\*\* 1/Revision:** 2/; s/One file\./Two files./; s/^- \*\*C1:/- **C2:** Small.\n&/' "$DP"
+expect "a list older than the plan" 1 bash "$SH" check "$DL"
+has "says so" "$T/out" "made from revision 1, but the plan is at revision 2"; has "and names the new entry" "$T/out" "C2 has no row: Small."
+sed -i 's/^- \*\*C1:\*\* Fast\./- **C1:** ~~Fast.~~ (removed 2026-01-05, rev 2)/' "$DP"
+bash "$SH" list "$DL" >/dev/null; has "a new list has the new revision" "$DD" "- **Plan:** revision 2"
+hasnt "no row for a removed entry" "$DD" "| C1 |"; has "no place for a reworded one" "$DD" "| A1 | Two files. | |"; has "and the other places" "$DD" "| CD1 | Where tiles live: On disk, as \`a\\|b\` | docs/map.md |"
+sed 's/$/\r/' "$DP" >"$T/crlf"; cp "$DD" "$T/list"; cp "$T/crlf" "$DP"; bash "$SH" list "$DL" >/dev/null; cmp -s "$T/list" "$DD" && ok "the same list from a CRLF plan" || bad "the same list from a CRLF plan"
+rm "$DD"; expect "no list" 1 bash "$SH" check "$DL"; has "says so" "$T/out" "there is no list"
+sed -i 's/Signed off.*/Draft/' "$DP"; expect "a draft needs no list" 1 bash "$SH" list "$DL"
+expect "a folder without a plan" 2 bash "$SH" list "$T/empty"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
