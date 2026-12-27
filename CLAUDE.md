@@ -47,8 +47,8 @@ thread can't.
 - **This repository is public, and the plans are not.** No plan text and no
   private project's name goes into code, tests, commits or pull requests.
 - Keep planning codes, such as unit and task numbers, out of code and comments.
-- Scripts use bash, git, `jq`, `gh` and standard tools, and have to work with
-  `mawk`. Tests use made-up names.
+- Scripts use only bash, git, `gh` and standard tools, and have to work with
+  `mawk`. The tests also need `jq`, and use made-up names.
 - The app's pages are plain HTML, CSS and JavaScript, with no build step.
 - A change also corrects the documentation that it makes untrue.
 
