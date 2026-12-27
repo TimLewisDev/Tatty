@@ -24,10 +24,11 @@ If the plan stops, tell the engineer about it instead.
 ## Setup questions
 
 In the first list, recommend the project, the feature's name and the base branch
-as one question, and show the identifier the feature gets. For a project's first
-feature, recommend its abbreviation there too: two to five capital letters that
-start every identifier of the project. Run the protocol's **Setup** with your
-recommendations, so that the draft exists. If they choose another name or
+as one question, and show the identifier the feature gets and who owns the plan.
+The owner is a statement that they can correct, not a question
+(`<common>/owners.md`). For a project's first feature, recommend its abbreviation
+there too: two to five capital letters that start every identifier of the
+project. Run the protocol's **Setup** with your recommendations, so that the draft exists. If they choose another name or
 abbreviation, rename the feature with `save-plan.sh --rename`.
 
 ## Ask about

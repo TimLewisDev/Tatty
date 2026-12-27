@@ -7,6 +7,7 @@ Edit. While it is a draft, its Status line and **Stages** table read:
 ```markdown
 - **Status:** Draft (not signed off; not for breakdown) · **Stage:** <stage> · **Next:** <the next probe or step, in a few words>
 - **ID:** <identifier>
+- **Owner:** <login>
 
 **Stages** (draft only; removed at sign-off)
 
@@ -29,7 +30,8 @@ not a stage of its own here, so the Familiarisation row reads
 
 The ID line is in the draft from its first save, because the folder's name starts
 with the same identifier: `ABC-4 Big map/ABC-4 Big map - Tech Plan.md`.
-`save-plan.sh --next-id` gives the next free one.
+`save-plan.sh --next-id` gives the next free one. The Owner line is there from the
+first save too. `owners.md` has its exact form, also after a change of owner.
 
 The draft starts with the header, the Stages table, the Context paragraph and
 the section headings below, empty; **In short** holds only
@@ -48,6 +50,8 @@ Stages table is deleted and **In short** is written.
 
 - **Status:** Signed off <YYYY-MM-DD> · **Revision:** 1 (see Change Log)
 - **ID:** <identifier>
+- **Owner:** <login>
+- **Signed off by:** <login>, <YYYY-MM-DDTHH:MM:SSZ>
 - **Idea:** <the line taken off the ideas list; omit if there was none>
 - **Tech Proposals:** <link> · **Ideas left for later:** <link to the project's Ideas.md; omit if this plan added none>
 - **Familiarisation:** <link; omit if the stage was skipped> · **Challenges:** <link>

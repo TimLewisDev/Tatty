@@ -140,6 +140,8 @@ but 3 is B" answers the whole list.
 - **"Agree to all" accepts the recommendations**, and nothing more. A question
   the reply skips stays open: ask it again in the next list. Never treat
   silence as an answer.
+- **Only the plan's owner decides.** [`owners.md`](owners.md) says whose answer
+  counts, and what to do when someone else gives it.
 - **Record the answers in one pass**, then check them against each other and
   against what was agreed before. See [`question-lists.md`](question-lists.md).
 - **Do the step; don't dictate it.** After a yes, do the next step yourself

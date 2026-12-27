@@ -26,7 +26,7 @@ tatty-plans/
 
 | File | Holds |
 |---|---|
-| Tech Plan | What gets built and how, with its status, identifier and revision |
+| Tech Plan | What gets built and how, with its status, identifier, owner and revision |
 | Tech Proposals | The options that were weighed for each decision, and the choice |
 | Challenges | What the independent helper questioned, and what came of it |
 | Task Breakdown | The units, what each waits for, their checks, and the go-ahead |
@@ -50,6 +50,26 @@ start of the folder's name.
   one, and shipped and dropped features keep theirs.
   [`save-plan.sh`](../.claude/skills/tatty-common/scripts/save-plan.sh) refuses an
   identifier that is taken, and names the next free one.
+
+## The owner
+
+Two lines under the **ID** line say who decides about the plan and who approved
+it:
+
+```markdown
+- **Owner:** robin (before: sam until 2026-03-02)
+- **Signed off by:** robin, 2026-03-04T09:30:00Z
+```
+
+- **Owner** is a GitHub login, and is there from the first save. The part in
+  brackets appears once the plan has changed hands, and lists every earlier owner
+  with the day it ended. A change of owner doesn't undo the sign-off or raise the
+  revision.
+- **Signed off by** is added at sign-off, with the time in UTC.
+
+A plan from before there were owners gets its Owner line with the next decision on
+it. [What you decide](skills.md#what-you-decide) says what is the owner's to
+decide.
 
 ## The four statuses
 

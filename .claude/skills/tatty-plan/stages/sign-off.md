@@ -40,10 +40,11 @@ scrolling:
 - the request: "If you're happy with the whole plan, reply **sign off**. Or tell
   me what to change."
 
-**What counts.** Only clear words from the engineer about the whole plan, such as
+**What counts.** Only clear words from the plan's owner about the whole plan, such as
 "sign off", "signed off" or "I approve the plan". "Looks fine", "ok", "agree to
 all", a thumbs-up and silence do not. When the reply is warm but unclear, ask
 once: "Is that your sign-off for the whole plan?" A yes to that question counts.
+When someone other than the owner signs off, do as `<common>/owners.md` says.
 
 "Sign off, but change X" is a change first. Make it, show it, and ask again,
 unless X is exact and leaves nothing to decide. Then make it, sign off, and say
@@ -52,8 +53,11 @@ what you changed.
 ## 3. Complete the plan
 
 Do this after the sign-off, in the same turn if you can. Until step 5 the Status
-line stays `Draft`, with `Next: complete the plan (signed off by the engineer
-<date>)`, so that another thread can finish it without asking again.
+line stays `Draft`, with `Next: complete the plan (signed off by <login>,
+<time>)`, so that another thread can finish it without asking again. `<time>` is
+when the owner wrote the words that count, in UTC, such as
+`2026-03-04T09:30:00Z`. If you can't see when that was, use the time you read
+them.
 
 1. **Steps.** Turn each outline entry into the full step that
    `templates/tech-plan.md` shows, one per response: write
@@ -80,8 +84,9 @@ line stays `Draft`, with `Next: complete the plan (signed off by the engineer
    - no accepted challenge or decided proposal is still waiting to be applied
      (`challenges.sh status`, `proposals.sh status`)
 5. **Mark it.** Set the Status line to `Signed off <YYYY-MM-DD> · **Revision:** 1
-   (see Change Log)`, delete the draft-only Stages table, fix the header links,
-   and add the first Change Log row.
+   (see Change Log)`, add `- **Signed off by:** <login>, <time>` under the
+   Owner line, with the login and time from `Next`, delete the draft-only Stages
+   table, fix the header links, and add the first Change Log row.
 6. **Bring the ideas list up to date.** Not before this step, because any save
    takes the list along. In `<project>/Ideas.md`, made from `templates/ideas.md`
    if there is none:

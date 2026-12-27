@@ -16,8 +16,15 @@ installed.
 | The one being built, such as `acme/recipe-app` | Where the pull requests are opened |
 
 `Tatty` and `tatty-plans` must belong to the same GitHub account, because the
-skills look for the plans beside `Tatty`. If the `Tatty` you are reading belongs
-to someone else, fork it and use your fork.
+skills look for the plans beside `Tatty`.
+
+- **To start a Tatty of your own:** if the `Tatty` you are reading belongs to
+  someone else, fork it and use your fork.
+- **To join a team that already uses Tatty:** don't fork. Use the team's own
+  `Tatty` and `tatty-plans`, because a fork would look for the plans in your
+  account and never show you the team's. Ask for write access to `tatty-plans`,
+  which your threads save plans to. Then follow the steps below in a Claude
+  project of your own.
 
 Claude needs access to all three. Connect your GitHub account to Claude, and
 install the [Claude GitHub App](https://github.com/apps/claude) on them.
