@@ -13,7 +13,7 @@ is a new `CH` that names the earlier one.
 Outcomes: `Open` · `Accepted` (the plan changed; the resolution names the IDs,
 or reads `To apply: …` until the planner has changed the plan) · `Rebutted`
 (the plan stands; the resolution gives the engineer's reason) · `Deferred` (to
-Future Iterations) · `Dismissed` (minor, not taken up).
+the ideas list) · `Dismissed` (minor, not taken up).
 
 ```markdown
 <header or tag block matching sibling docs>

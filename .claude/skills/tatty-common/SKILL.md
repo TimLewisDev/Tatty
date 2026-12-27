@@ -19,6 +19,8 @@ later fixes there are not carried over automatically.
 
 - [`orchestration.md`](orchestration.md): output size, drafts on disk, helpers,
   Git, and how to ask the engineer. Read it before running a skill.
+- [`source-of-truth.md`](source-of-truth.md): what counts as true, and what an
+  old plan can be used for.
 - [`planning-rules.md`](planning-rules.md): the short, mandatory planning rules.
   [`planning-protocol.md`](planning-protocol.md) is the longer reference.
 - [`breakdown-rules-compact.md`](breakdown-rules-compact.md): the short,
@@ -35,7 +37,8 @@ later fixes there are not carried over automatically.
 | `templates/tech-plan.md` | The plan, from draft to signed off |
 | `templates/proposals.md` | The options weighed for each decision |
 | `templates/challenges.md` | What each stage's challenger attacked, and the outcome |
-| `templates/future-iterations.md` | Work that was deliberately left out |
+| `templates/ideas.md` | A project's list of ideas for later |
+| `templates/record.md` | What stays of a plan once its feature has shipped or been dropped |
 | `templates/skeleton.md` | The breakdown before its cards are written |
 | `templates/task-breakdown.md` | The breakdown's header, tables and coverage |
 | `templates/work-unit.md` | One unit's block |
@@ -63,7 +66,8 @@ with `-h`. They need only bash, git and standard tools;
 | `proposals.sh` | The only writer of a Tech Proposals document |
 | `questions.sh` | The only writer of a question list |
 | `run-checks.sh` | Run a unit's `checks` block and save the results |
-| `save-plan.sh` | Save one feature's folder to `main` of the plans repository; the only way a thread pushes there |
+| `save-plan.sh` | Save one feature's folder or a project's ideas list to `main` of the plans repository, rename a feature, or give the next free identifier; the only way a thread pushes there |
+| `ship-plan.sh` | List a finished plan's decisions, check that each has a place, and cut a shipped or dropped plan to its record |
 | `skeleton-check.sh` | Check a skeleton against its plan |
 | `skeleton-render.sh` | Write the manifest, the Work Units table and the Task Map from a skeleton |
 | `skeleton-tsv.sh` | Read a skeleton as tab-separated rows; used by the other scripts |

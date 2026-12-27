@@ -8,6 +8,11 @@ completes it. `SKILL.md` says how the challenge and saving work.
 Every earlier row must be `Closed`. If one isn't, finish it first. Run the
 challenge with `lenses/whole-plan.md`; its stage name is `Whole plan`.
 
+If the engineer skipped this challenge or an earlier one, check what it would
+have: go through the plan's sections and confirm that every statement about how
+things work today points to a line that says so at `BASE_SHA`, or says what was
+searched and at which commit.
+
 Record your view of every challenge. Then sort them:
 
 - **A real choice, or a change to something the engineer agreed:** put them all
@@ -62,9 +67,7 @@ line stays `Draft`, with `Next: complete the plan (signed off by the engineer
    get their sign-off on the change. Never settle it quietly.
    Small details that were filled in, such as the wording of a message, need no
    new sign-off, but list them in the next message so that they can be changed.
-3. **The rest.** Fill in **Affected Files** and **Open Items**. If `fi-notes.md`
-   has entries, write `<Prefix> - Future Iterations.md` from its template, using
-   only what the notes and the plan say. Write **In short**: three to five plain
+3. **The rest.** Fill in **Affected Files** and **Open Items**. Write **In short**: three to five plain
    sentences that add nothing, ending with the IDs they cover.
 4. **Check.** Fix every problem:
    - `verify-refs.sh --ref "$BASE_SHA" --only-problems "<plan>"`
@@ -79,7 +82,16 @@ line stays `Draft`, with `Next: complete the plan (signed off by the engineer
 5. **Mark it.** Set the Status line to `Signed off <YYYY-MM-DD> · **Revision:** 1
    (see Change Log)`, delete the draft-only Stages table, fix the header links,
    and add the first Change Log row.
-6. **Save** ("<Feature>: signed off at revision 1").
+6. **Bring the ideas list up to date.** Not before this step, because any save
+   takes the list along. In `<project>/Ideas.md`, made from `templates/ideas.md`
+   if there is none:
+   - add each idea in `fi-notes.md` that is worth doing later and isn't on the
+     list yet, as one line, using only what the notes and the plan say. Something
+     that was decided against for good is not an idea;
+   - if this feature came from an idea on the list, copy that line to the plan's
+     **Idea** line and take it off the list.
+7. **Save** ("<Feature>: signed off at revision 1"). The plan and the list go in
+   the same save.
 
 ## 4. Offer the breakdown
 

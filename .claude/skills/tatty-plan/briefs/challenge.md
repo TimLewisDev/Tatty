@@ -11,7 +11,8 @@ proposals and challenges documents (if they exist), what the engineer provided,
 the repository, `<common>` and your output file; `BASE_SHA`; and the first `CH`
 number to use.
 
-Read `<common>/subagent-rules.md` first, then the lens, then its target. Read
+Read `<common>/subagent-rules.md` and `<common>/source-of-truth.md` first, then the
+lens, then its target. Read
 only the sections you need (`md-section.sh get`). Read code at `BASE_SHA` only
 (`git --no-optional-locks show <sha>:<path>`,
 `git --no-optional-locks grep -n <term> <sha> -- <path>`). If the challenges
@@ -29,6 +30,14 @@ unless you have new evidence. Then say what is new.
 - **Concrete and evidenced, or not at all.** Name the target, the assumption, why
   it may be wrong, and the evidence: a `path:line` at the commit, or a quote. No
   general advice, no wording points unless the meaning changes, no redesigns.
+- **Every statement about today needs proof**, in whichever section it stands. It
+  points to a line, and that line says so at `BASE_SHA`. For something that
+  doesn't exist, the plan says what was searched and at which commit: search
+  again. A missing or wrong pointer is a challenge. So is a fact taken from the
+  ideas list or another plan.
+- **Outdated documentation counts.** Where the plan leans on a line of
+  documentation that the code contradicts, or leaves one uncorrected in the part
+  it changes, that is a challenge.
 - **Severity:** `blocking` when later work would build on something wrong, or the
   plan can't be carried out as written. `significant` when it is likely to cause
   rework or a wrong result. `minor` for a small gap.

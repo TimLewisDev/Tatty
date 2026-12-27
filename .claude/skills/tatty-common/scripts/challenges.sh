@@ -83,7 +83,7 @@ opt_detail() {
 	case $1 in
 	accept) echo "The plan changes to answer it, through the stage's own rules." ;;
 	rebut) echo "The plan stands. Your reason is recorded." ;;
-	defer) echo "Not now: noted for Future Iterations." ;;
+	defer) echo "Not now: noted for the ideas list." ;;
 	dismiss) echo "Minor: not taken up." ;;
 	esac
 }
@@ -276,7 +276,7 @@ decide)
 	case $opt in
 	accept) o=Accepted; rs="To apply${note:+: $note}" ;;
 	rebut) o=Rebutted; rs="$d: $note" ;;
-	defer) o=Deferred; rs="$d: deferred to Future Iterations${note:+: $note}" ;;
+	defer) o=Deferred; rs="$d: deferred to the ideas list${note:+: $note}" ;;
 	dismiss) o=Dismissed; rs="$d: minor, not taken up${note:+: $note}" ;;
 	esac
 	rewrite "$id" o "$o" r "$rs"

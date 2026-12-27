@@ -12,7 +12,8 @@ challenges looked at one stage at a time. Look for what only shows across them:
    (`ids.sh xref`).
 4. **Changes never made.** An accepted challenge or decided proposal that the
    plan does not reflect, or a deferred one that is recorded nowhere.
-5. **Stale facts** that a later decision made untrue.
+5. **Stale or unproved facts.** One that a later decision made untrue, or a
+   statement about today, in any section, with no line and no search behind it.
 6. **Failure in use.** Walk through the feature from start to finish as the
    person who uses it, then as the thread that builds it. Where does it break
    when something is late, repeated, missing or done by two at once?

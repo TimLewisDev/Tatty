@@ -6,15 +6,19 @@ description: >
   questions. Use when someone wants to plan, design or scope a feature before
   any code is written, wants to carry on with a saved plan, or needs a
   signed-off plan changed, including when a building thread has asked a
-  question that the plan does not settle.
-argument-hint: <a description, or project/feature>
+  question that the plan does not settle. Also use it to drop a feature: when
+  the engineer says to drop, cancel or give up one that is planned or partly
+  built.
+argument-hint: <a description, an identifier, or project/feature>
 ---
 
 # tatty-plan
 
 ```
 /tatty-plan <a description of the feature>     start a plan
-/tatty-plan <project>/<feature>                carry on with a saved one, or change it
+/tatty-plan <identifier>                       carry on with a saved one, or change it
+/tatty-plan <project>/<feature>                the same, by name
+/tatty-plan <identifier>, drop it              give a feature up
 ```
 
 With no input, ask one question: "What would you like to plan? A sentence or two
@@ -23,10 +27,10 @@ is enough."
 ## Before you start
 
 `<skill>` is this folder (`${CLAUDE_SKILL_DIR}`) and `<common>` is
-`<skill>/../tatty-common`. Read `<common>/orchestration.md` and
-`<common>/planning-rules.md` first, then only the stage file you need.
-`<common>/planning-protocol.md` has the detail; read one section at a time with
-`md-section.sh get`.
+`<skill>/../tatty-common`. Read `<common>/orchestration.md`,
+`<common>/source-of-truth.md` and `<common>/planning-rules.md` first, then only
+the stage file you need. `<common>/planning-protocol.md` has the detail; read one
+section at a time with `md-section.sh get`.
 
 **The plans checkout.** Plans live in the private `tatty-plans` repository, owned
 by the owner of the Tatty repository. Use the thread's checkout, or clone it.
@@ -39,21 +43,31 @@ of your first list, and offer this line for the project's instructions:
 "Threads may push plans to the `main` branch of `tatty-plans`." Until they say
 yes, keep the draft on disk and save nothing.
 
-**Names.** `<plan folder>` is `<plans checkout>/<project>/<feature>/`, `<Prefix>`
-is the feature's name, `<plan>` is `<plan folder>/<Prefix> - Tech Plan.md`, and
+**Names.** A feature has an identifier such as `ABC-4`, and its folder is named
+`<identifier> <feature>`, such as `ABC-4 Big map`. `<plan folder>` is
+`<plans checkout>/<project>/<identifier> <feature>/`, `<Prefix>` is that folder's
+whole name, `<plan>` is `<plan folder>/<Prefix> - Tech Plan.md`, and
 `<draft>` is `<plan folder>/.tt/<Prefix> - Plan/`.
 
 ## Where things stand
 
-- **A description:** look for a saved plan of the same feature. If there is one,
-  say so and carry on with it. Otherwise run the protocol's **Setup** and start
-  the first stage.
+Find the feature by its identifier, or by its name with or without one. A plain
+name means the feature that is not shipped or dropped.
+
+- **A description:** look for an unfinished plan of the same feature. If there is
+  one, say so and carry on with it. Otherwise run the protocol's **Setup** and
+  start the first stage.
 - **A saved draft:** read its Status line and Stages table, the open question
   lists, and the **At a glance** tables of its proposals and challenges. Say in
   two or three lines where it stands, then carry on from there. Don't ask again
   what was answered.
 - **A signed-off plan, or a question from a building thread:** follow
   [`stages/change.md`](stages/change.md). Nothing else edits a signed-off plan.
+- **The engineer wants a feature dropped, or its Status is `Dropped` but its full
+  plan is still there:** follow [`stages/drop.md`](stages/drop.md).
+- **Only a shipped or dropped record:** that is history, not a saved plan. Say
+  that it exists and when it was shipped or dropped, start a new feature, and
+  show its new identifier. The new one may have the same name.
 
 ## The stages
 
@@ -111,7 +125,13 @@ bash "<common>/scripts/save-plan.sh" "<plan folder>" "<Feature>: <what was settl
 - Save when a stage closes, and before you end a turn to wait for an answer. A
   thread's own disk does not last.
 - The Status line starts with `Draft` until sign-off, and with `Signed off`
-  after it. The script refuses anything else.
+  after it. `Shipped` and `Dropped` are the only other words the script takes.
+- The ideas list is saved along with the folder whenever it has changed. To save
+  only the list, name `<project>/Ideas.md` in place of the folder.
+- To rename a feature, use `save-plan.sh --rename`, never `mv`: it changes the
+  files and links too. For a new identifier, change the ID line first.
+- When the identifier is refused (exit `1`), the message names the next free one:
+  follow the protocol's **Setup**, step 3.
 - After a conflict (exit `1`), run `git rebase origin/main`, settle the files it
   names without dropping the other thread's changes, and save again. When GitHub
   can't be reached (exit `2`), run the same save again.
@@ -123,7 +143,8 @@ They read on a phone and have never seen the document's codes.
 - Lead with what you need from them, or with the result. Then the numbered list.
 - Use everyday words, and say what each option leads to for them. Leave codes
   such as `R3`, `CD1` or `CH4` out of messages: say the thing itself. If they use
-  a code, answer with its words (`ids.sh gloss`).
+  a code, answer with its words (`ids.sh gloss`). A feature's identifier is no such
+  code: name it with the feature.
 - Number everything in one run from 1, whether it is a question, a challenge or
   a proposal, and keep track of which number is which. Aim for at most eight,
   with the small ones grouped into one.

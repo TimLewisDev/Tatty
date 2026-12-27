@@ -37,11 +37,17 @@ with the engineer first.
 ## Design it
 
 - **Facts.** List what the plan will rely on: files, signatures, contracts and
-  existing behaviour. Check each one in the code at `BASE_SHA` and write it into
+  existing behaviour. They come from the code and its documentation, never from
+  another plan. Check each one in the code at `BASE_SHA` and write it into
   **Repo Facts Verified** with its `path:line`. Then run
   `verify-refs.sh --ref "$BASE_SHA" --only-problems "<plan>"`. For anything
   outside the repository, such as a platform or a library, check its current
   documentation and link it.
+- **Statements about today, anywhere in the plan.** Each one points to a line, or
+  says what was searched and at which commit. Fix or remove one that can't.
+- **Outdated documentation.** Each line noted in `<draft>/research/outdated-docs.md`,
+  or found now, is corrected by a step of this feature. Where it isn't clear
+  whether the code or the documentation is what was meant, ask.
 - **Decisions.** Go through the protocol's **Critical Decisions** list item by
   item. A blocking one gets an open proposal and a question. For a minor one,
   apply your recommendation, record it as an `NB`, and mention it in one line.
@@ -62,7 +68,8 @@ the proposals applied.
 
 ## Ready to challenge when
 
-No blocking proposal is open, every fact is checked, every requirement is proved
+No blocking proposal is open, every fact and every
+statement about today is checked, every requirement is proved
 by some step's **Done when**, and no step does something that was left out. The
 challenge's stage name is `Approach and design`.
 

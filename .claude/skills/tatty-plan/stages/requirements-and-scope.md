@@ -9,14 +9,26 @@ saved.
 - Everything the engineer gave you, in full: the description, issues, documents.
 - The repository's own instructions (`CLAUDE.md`, `AGENTS.md`, `README.md`), for
   rules the feature must follow.
-- How the parts it touches work today, at `BASE_SHA`. State what you found so
-  that it can be corrected. It is description, never agreement.
+- How the parts it touches work today: the code at `BASE_SHA`, then its
+  documentation. State what you found so that it can be corrected. It is
+  description, never agreement.
+- The unfinished plans that the engineer or this plan names, and no others. A
+  shipped or dropped plan is never a source.
+- The project's `Ideas.md`. A line there may be where this feature comes from.
+  Take the wish from it, never a fact about the code.
+
+A line of documentation that the code has made untrue becomes work for this
+feature's units: note it in `<draft>/research/outdated-docs.md` for the design.
+If the plan stops, tell the engineer about it instead.
 
 ## Setup questions
 
 In the first list, recommend the project, the feature's name and the base branch
-as one question. Run the protocol's **Setup** with your recommendations, so that
-the draft exists. If they choose another name, rename the folder and its files.
+as one question, and show the identifier the feature gets. For a project's first
+feature, recommend its abbreviation there too: two to five capital letters that
+start every identifier of the project. Run the protocol's **Setup** with your
+recommendations, so that the draft exists. If they choose another name or
+abbreviation, rename the feature with `save-plan.sh --rename`.
 
 ## Ask about
 
@@ -43,6 +55,9 @@ the list as `question-lists.md` says, in
 
 ## Write
 
+- Every statement about how things work today, in the Context paragraph as in any
+  entry, points to its line (`path:line`). For something that doesn't exist, say
+  what you searched for and at which commit.
 - One `R` for each agreed thing the feature does, worded so that someone could
   watch it and say yes or no. No design in it: "settings are kept between
   runs", not "settings are saved as JSON".
