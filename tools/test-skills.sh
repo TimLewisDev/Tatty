@@ -79,7 +79,27 @@ has "names the file" "$T/out" "shared	WU1	WU1 and WU2 both touch src/store.sh"
 cp "$T/skeleton.good" "$D/skeleton.md"
 sed -i 's/new `src\/greet.sh`/new `src\/greet.sh`; change `src\/store.sh`/' "$D/skeleton.md"
 expect "sharing is fine when one waits" 0 bash "$S/skeleton-check.sh" "$D"
+hasnt "one unit comes last" "$T/out" "last	"
 cp "$T/skeleton.good" "$D/skeleton.md"; cp "$PL" "$T/plan.good"
+# side_by_side <file>...: two units that don't wait for each other and both
+# change the files, and a third one after them
+side_by_side() {
+	local f files=
+	cp "$T/skeleton.good" "$D/skeleton.md"; cp "$T/plan.good" "$PL"
+	for f in "$@"; do files="$files; change \`$f\`"; sed -i "s#^| \`src/greet.sh\` .*#&\n| \`$f\` | changed | Shared |#" "$PL"; done
+	sed -i "s#new \`src/loader.sh\`#&$files#; s#new \`src/greet.sh\`#&$files#; s#^| WU2 .*#| WU2 | See a greeting | T03 | Agent | — | — |\n| WU3 | Check it | T04 | Engineer | WU1, WU2 | — |#" "$D/skeleton.md"
+}
+side_by_side README.md app/CLAUDE.md AGENTS.md docs/guide.md app/docs/img/map.svg docs/
+expect "units side by side may share documentation" 0 bash "$S/skeleton-check.sh" "$D"
+for f in src/both.sh skills/build/SKILL.md docs.md app/; do
+	side_by_side "$f"
+	expect "but not $f" 1 bash "$S/skeleton-check.sh" "$D"; has "  and it is named" "$T/out" "shared	WU1	WU1 and WU2 both touch $f"
+done
+side_by_side README.md; sed -i 's/| WU1, WU2 | — |$/| WU1 | — |/' "$D/skeleton.md"
+expect "two units that come last" 1 bash "$S/skeleton-check.sh" "$D"
+has "the second is reported" "$T/out" "last	WU3	no unit waits for it, and none waits for WU2	make one unit come last, or add a small closing one"
+[ "$(grep -c '^last' "$T/out")" = 1 ] && ok "and only that one" || bad "and only that one"
+cp "$T/skeleton.good" "$D/skeleton.md"; cp "$T/plan.good" "$PL"
 sed -i 's/^| `src\/greet.sh` .*/&\n| `LICENSE` | new | Top |/' "$PL"
 sed -i 's/new `src\/greet.sh`/new `src\/greet.sh`; new `LICENSE`/' "$D/skeleton.md"
 expect "a file with no extension at the top" 0 bash "$S/skeleton-check.sh" "$D"
