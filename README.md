@@ -11,7 +11,8 @@ gets built, and nothing is finished until you merge it.
   you decide.
 - [Plan files](docs/plan-files.md): what is in the private plans repository, and
   what each file may be used for.
-- [The desktop app](docs/desktop-app.md): how it gets and lists your plans.
+- [The desktop app](docs/desktop-app.md): how it gets your plans, lists them
+  and lets you read them.
 
 ## Get the desktop app
 
@@ -36,4 +37,4 @@ The first time, sign in to GitHub in Tatty:
    repository, and press **Install**.
 
 Your plans then appear by themselves. They are brought up to date each time you
-open Tatty or press **Refresh**.
+open Tatty or press **Refresh**. Click a feature to open its plan.
