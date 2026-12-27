@@ -12,7 +12,7 @@ The code is in [`app/`](../app), a Rust workspace with four packages:
 |---|---|
 | [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, and puts them in order |
 | [`plans-folder`](../app/plans-folder/src/lib.rs) | Decides whether a folder can be used, and remembers it |
-| [`github-plans`](../app/github-plans/src/lib.rs) | Will get the plans from GitHub and keep a copy. So far it can only keep the copy, and the app doesn't use it yet |
+| [`github-plans`](../app/github-plans/src/lib.rs) | Will get the plans from GitHub and keep a copy. So far it can sign in to GitHub, download from it and keep the copy, each on its own, and the app doesn't use it yet |
 | [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it |
 
 **The three libraries hold no window code.** Everything that can go wrong with
