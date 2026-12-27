@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# approval.sh: the second approval of a plan. Keeps a project's setting for it, and
-# checks on GitHub whether an approval counts.
+# approval.sh: the second approval of a plan. Keeps a project's setting for it,
+# checks on GitHub whether an approval counts, and puts an approved version into
+# effect.
 set -euo pipefail
 export LC_ALL=C
 
@@ -9,6 +10,7 @@ usage() {
 usage: approval.sh setting "<project folder>"
        approval.sh turn on|off "<project folder>"
        approval.sh check "<feature folder>"
+       approval.sh apply "<feature folder>" "<message>"
 
 The folder is <project>/ or <project>/<feature>/ in a checkout of the plans
 repository.
@@ -21,6 +23,8 @@ turn     writes the setting to <project>/Settings.md, with who changed it and
          approval yet.
 check    prints where the version of the plan stands that waits for its approval.
          It only reads.
+apply    puts that version into effect on main, if it is approved. The checkout has
+         to be on main, with nothing unsaved in the folder or the ideas list.
 
 The setting is this line of the file:
 "- **Second approval:** on · changed by <login>, <YYYY-MM-DDTHH:MM:SSZ>".
@@ -45,6 +49,18 @@ request has to go to main from a branch of the same repository, change only the
 feature's folder, and be opened by the owner. The version and main have to name
 the same owner. A remark is no review.
 
+apply also goes ahead without an approval, if the setting is off, the owner signed
+the version off after the setting was last changed, and the version is waiting or
+changes. It doesn't if someone merged it by hand. Otherwise it refuses, and prints
+the state. It takes the files that the version changes and leaves the others alone.
+In the plan's header it removes the waiting line, makes a draft signed off, and says
+under "Signed off by" who approved:
+"- **Approved by:** <login>, <time>, revision <N>, [#<n>](<link>) at `<commit>`".
+Then it carries out .tt/<feature> - Plan/ideas.md on the project's Ideas.md, saves
+with <message>, and closes the pull request. That file has one change on each line,
+"add: - <idea>" or "remove: - <idea>", and is deleted. If the save fails, everything
+is put back. If only the closing failed, the same command finishes it.
+
 The plans repository on GitHub is found as units.sh finds it: tatty-plans, owned
 by the owner of the repository this script is in, or
 TATTY_PLANS_REPO=<owner>/<name>.
@@ -64,6 +80,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 to=
 case "${1:-}" in
 	setting | check) [ $# -eq 2 ] || usage ;;
+	apply) [ $# -eq 3 ] && [ -n "$3" ] || usage ;;
 	turn)
 		[ $# -eq 3 ] || usage
 		case "$2" in on | off) to=$2 ;; *) usage ;; esac ;;
@@ -71,6 +88,7 @@ case "${1:-}" in
 esac
 cmd=$1
 arg=${!#}
+[ $cmd != apply ] || arg=$2
 [ -n "$arg" ] || usage
 
 # Where the folder is in the checkout. A project may be on GitHub only, so its
@@ -83,9 +101,9 @@ rel=$(git -C "$dir" rev-parse --show-prefix)$last
 rel=${rel%/}
 case "$cmd $rel" in
 	*" .git" | *" .git/"*) die "not a folder for plans: $rel" ;;
-	check\ */*/* | check\ */) die "not a <project>/<feature> folder: $rel" ;;
-	check\ */*) ;;
-	check\ *) die "not a <project>/<feature> folder: ${rel:-the top of the checkout}" ;;
+	check\ */*/* | check\ */ | apply\ */*/* | apply\ */) die "not a <project>/<feature> folder: $rel" ;;
+	check\ */* | apply\ */*) ;;
+	check\ * | apply\ *) die "not a <project>/<feature> folder: ${rel:-the top of the checkout}" ;;
 	*/* | *" ") die "not a <project> folder: ${rel:-the top of the checkout}" ;;
 esac
 # Folder names are taken literally, so a * or [ in one matches only itself.
@@ -117,15 +135,20 @@ TIME='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 
 g fetch -q origin '+refs/heads/main:refs/remotes/origin/main' || die "can't read main from origin"
 
-# check: print where the waiting version stands, and exit
-check() {
-	local plan="$rel/${rel#*/} - Tech Plan.md" waits n url
+# read_waiting: set plan to the plan's path, and n to the pull request that it waits
+# for. Fails if it waits for none.
+read_waiting() {
+	local waits
+	plan="$rel/${rel#*/} - Tech Plan.md"
 	from_main "$plan" "$T/plan" || die "there is no plan on main: $plan"
 	waits=$(field "Waiting for approval" "$T/plan")
-	[ -n "$waits" ] || refuse "nothing waits for an approval: $rel"
+	[ -n "$waits" ] || return 1
 	[[ $waits =~ ^\[#([1-9][0-9]*)\]\( ]] || die "can't read the plan's line about its approval: $waits"
 	n=${BASH_REMATCH[1]}
-
+}
+# find_plans: set plans to the plans repository on GitHub
+find_plans() {
+	local url
 	plans=${TATTY_PLANS_REPO:-}
 	if [ -z "$plans" ]; then
 		url=$(git -C "$here" remote get-url origin 2>/dev/null) ||
@@ -134,17 +157,27 @@ check() {
 		[ -n "$url" ] || die "can't tell who owns this repository; set TATTY_PLANS_REPO=<owner>/<name>"
 		plans="$url/tatty-plans"
 	fi
-
-	local state merged_as head target same_repo author
-	gh api "repos/$plans/pulls/$n" --jq '
+}
+# read_pull <n>: set state, merged_as, head, target, same_repo and author to what the
+# pull request says
+read_pull() {
+	gh api "repos/$plans/pulls/$1" --jq '
 		if (.state | IN("open", "closed")) and (.merged | type) == "boolean" and (.head.sha | type) == "string"
 			and (.base.ref | type) == "string" and (.base.repo.id | type) == "number" and (.user.login | type) == "string"
 			and ((.merged | not) or (.merge_commit_sha | type) == "string")
 		then [(if .merged then "merged" else .state end), (.merge_commit_sha // "-"), .head.sha, .base.ref,
 			(.head.repo.id == .base.repo.id), .user.login] | @tsv
 		else error("not a pull request") end' >"$T/pull" 2>"$T/err" ||
-		die "can't read pull request $n of $plans: $(cat "$T/err")"
-	IFS=$'\t' read -r state merged_as head target same_repo author <"$T/pull" || die "can't read pull request $n of $plans"
+		die "can't read pull request $1 of $plans: $(cat "$T/err")"
+	IFS=$'\t' read -r state merged_as head target same_repo author <"$T/pull" || die "can't read pull request $1 of $plans"
+}
+
+# check [anyway]: print where the waiting version stands, and exit. With anyway,
+# as if nobody asked for changes.
+check() {
+	read_waiting || refuse "nothing waits for an approval: $rel"
+	find_plans
+	read_pull "$n"
 	if [ "$state" = closed ]; then answer closed; fi
 
 	read_reviews "$n"
@@ -155,7 +188,7 @@ check() {
 		can_write "$login"
 		[ $writes = no ] || asks+=("$login")
 	done <"$T/latest"
-	[ ${#asks[@]} -eq 0 ] || answer changes "${asks[@]}"
+	[ ${#asks[@]} -eq 0 ] || [ -n "${1:-}" ] || answer changes "${asks[@]}"
 
 	# The version's files are those that differ between the head of the pull
 	# request and the point where it left main
@@ -276,20 +309,218 @@ without_line() {
 }
 if [ $cmd = check ]; then check; fi
 
-settings="$rel/Settings.md"
-if [ $cmd = setting ]; then
-	if ! from_main "$settings" "$T/settings"; then echo off; exit 0; fi
+project=${rel%%/*}
+settings="$project/Settings.md"
+# read_setting: set setting to on or off, and changed to when that was last
+# changed, which is empty for a project that never had the setting
+read_setting() {
+	local line
+	setting=off changed=
+	from_main "$settings" "$T/settings" || return 0
 	line=$(field "Second approval" "$T/settings")
-	[[ $line =~ ^(on|off)\ ·\ changed\ by\ $LOGIN,\ $TIME$ ]] ||
+	[[ $line =~ ^(on|off)\ ·\ changed\ by\ $LOGIN,\ ($TIME)$ ]] ||
 		die "can't read the setting in $settings on main: ${line:-it has no line for the second approval}"
-	echo "${BASH_REMATCH[1]}"
+	setting=${BASH_REMATCH[1]} changed=${BASH_REMATCH[2]}
+}
+if [ $cmd = setting ]; then
+	read_setting
+	echo "$setting"
 	exit 0
 fi
 
+# on_main <what is saved>: stop unless the checkout is on main
+on_main() {
+	local branch
+	branch=$(g symbolic-ref -q --short HEAD) || branch="no branch"
+	[ "$branch" = main ] || die "the plans checkout is on $branch; $1 saved from main"
+}
+
+# apply <message>: put the waiting version into effect, and exit
+apply() {
+	local rc f by= login time signed signer owner new_owner revision link has_plan=
+	on_main "plans are"
+	# Start from GitHub if this checkout is only behind
+	g merge -q --ff-only origin/main >/dev/null 2>&1 || true
+	read_waiting || finish
+
+	find_plans
+	run_check
+	case "$(cut -f 1 "$T/state")" in
+		approved)
+			IFS=$'\t' read -r _ login _ time <"$T/state"
+			[[ $time =~ ^$TIME$ ]] || die "can't read when $login approved: $time"
+			by="$login, $time" ;;
+		waiting | changes)
+			read_setting
+			[ $setting = off ] || not_yet "it is not approved"
+			[ -n "$changed" ] || not_yet "it is not approved, and $project never turned the second approval off"
+			# A request for changes doesn't stop it, but may hide what does
+			if grep -q '^changes' "$T/state"; then run_check anyway; fi
+			grep -qE '^(waiting|approved)' "$T/state" || not_yet "it is not approved" ;;
+		*) not_yet "it is not approved" ;;
+	esac
+	IFS=$'\t' read -r state _ head _ <"$T/pull"
+
+	touched=()
+	while IFS= read -r -d '' f; do
+		case "$f" in "$rel"/*) touched+=("$f") ;; *) not_yet "it changes a file outside the feature's folder: $f" ;; esac
+		[ "$f" != "$plan" ] || has_plan=1
+	done <"$T/files"
+	[ -n "$has_plan" ] || cp "$T/plan" "$T/version"
+	signed=$(field "Signed off by" "$T/version")
+	[[ $signed =~ ^($LOGIN),\ ($TIME)$ ]] || die "can't read who signed off the version: ${signed:-it has no line for it}"
+	signer=${BASH_REMATCH[1]} signed=${BASH_REMATCH[2]}
+	if [ -z "$by" ]; then
+		[ "$state" != merged ] || not_yet "it was merged by hand and is not approved"
+		[[ $signed > $changed ]] || not_yet "it is not approved, and was signed off before the second approval was turned off"
+		owner=$(field Owner "$T/plan") new_owner=$(field Owner "$T/version")
+		same "$signer" "${owner%%[[:space:]]*}" && same "$signer" "${new_owner%%[[:space:]]*}" ||
+			not_yet "it is not approved, and $signer, who signed it off, is not its owner"
+		by="nobody, because the second approval was turned off"
+	fi
+	f=$(field "Waiting for approval" "$T/version")
+	[[ $f =~ ^\[#$n\]\(([^()]+)\)\ ·\ revision\ ([1-9][0-9]*)(\ |$) ]] ||
+		die "can't read the version's line about its approval: ${f:-it has none}"
+	link=${BASH_REMATCH[1]} revision=${BASH_REMATCH[2]}
+
+	main=$(g rev-parse origin/main) before=$(g rev-parse HEAD)
+	ideas="$project/Ideas.md" notes="$rel/.tt/${rel#*/} - Plan/ideas.md"
+	g ls-files --others -- "$rel" "$ideas" >"$T/loose" || die "can't read what has changed in $rel"
+	g diff --name-only "$main" -- "$rel" "$ideas" >>"$T/loose" || die "can't compare $rel with main"
+	[ ! -s "$T/loose" ] || refuse "this checkout has changes that are not on GitHub. Save or remove them first:
+$(cat "$T/loose")"
+
+	touched+=("$plan" "$notes" "$ideas")
+	by="$by, revision $revision, [#$n]($link) at \`$(g rev-parse --short "$head")\`"
+	if ! take_version || ! mark_plan "$by" "${signed%%T*}" || ! carry_ideas; then
+		put_back || die "the version could not be written, and $rel could not be put back. main on GitHub is as it was"
+		die "the version could not be written. Nothing was saved, and $rel is as it was"
+	fi
+	rc=0
+	bash "$here/save-plan.sh" "$top/$rel" "$1" >"$T/save" 2>&1 || rc=$?
+	if [ $rc -ne 0 ]; then
+		cat "$T/save" >&2
+		put_back || die "the version was not saved, and $rel could not be put back. main on GitHub is as it was"
+		echo "approval.sh: the version was not saved, and $rel is as it was. Settle what is said above, then run the same command again" >&2
+		exit $rc
+	fi
+	cat "$T/save"
+	close_pull
+	echo "the version in pull request $n is in effect"
+	exit 0
+}
+# run_check [anyway]: run check, with what it prints in $T/state. An error ends the
+# script. The other files that check writes to $T stay for apply.
+run_check() {
+	local rc
+	set +e
+	(set -e; check "$@") >"$T/state"
+	rc=$?
+	set -e
+	[ $rc -le 1 ] && [ -s "$T/state" ] || exit $rc
+}
+# not_yet <why>: print the state, and refuse
+not_yet() {
+	cat "$T/state"
+	refuse "the version is not put into effect: $1"
+}
+# finish: nothing waits. If the plan names the pull request it came from, an earlier
+# run put it into effect, and may not have closed that one.
+finish() {
+	local approved
+	approved=$(field "Approved by" "$T/plan")
+	[[ $approved =~ ,\ \[#([1-9][0-9]*)\]\( ]] || refuse "nothing waits for an approval: $rel"
+	n=${BASH_REMATCH[1]}
+	find_plans
+	read_pull "$n"
+	close_pull
+	echo "the version in pull request $n is in effect already"
+	exit 0
+}
+close_pull() {
+	[ "$state" = open ] || return 0
+	gh api -X PATCH "repos/$plans/pulls/$n" -f state=closed --jq .state >"$T/closed" 2>"$T/err" && [ "$(cat "$T/closed")" = closed ] ||
+		die "the version is in effect, but pull request $n could not be closed: $(cat "$T/err")
+Run the same command again to close it"
+}
+# take_version: put the version's files in the checkout. What it removes goes first,
+# because a file may have become a folder.
+take_version() {
+	local f kind
+	while IFS= read -r -d '' f; do
+		kind=$(entry "$head" "$f") || return 1
+		[ -n "$kind" ] || g rm -q -f --ignore-unmatch -- "$f" || return 1
+	done <"$T/files"
+	while IFS= read -r -d '' f; do
+		kind=$(entry "$head" "$f") || return 1
+		[ -z "$kind" ] || g checkout -q "$head" -- "$f" || return 1
+	done <"$T/files"
+}
+# mark_plan <who approved> <date of the sign-off>: change the plan's header. The text
+# below it may quote the same lines.
+mark_plan() {
+	BY=$1 DAY=$2 awk '
+		function is(name) { return index($0, "- **" name ":**") == 1 }
+		/^## / { below = 1 }
+		below { print; next }
+		is("Waiting for approval") || is("Approved by") { next }
+		{ cr = /\r$/ ? "\r" : "" }
+		/^- \*\*Status:\*\*[ \t]*Draft/ {
+			print "- **Status:** Signed off " ENVIRON["DAY"] " · **Revision:** 1 (see Change Log)" cr; next }
+		{ print }
+		is("Signed off by") && !done { print "- **Approved by:** " ENVIRON["BY"] cr; done = 1 }' "$top/$plan" >"$T/marked" &&
+		cat "$T/marked" >"$top/$plan"
+}
+# carry_ideas: carry out the version's changes to the ideas list, and delete them
+carry_ideas() {
+	local list="$T/no-ideas"
+	[ -f "$top/$notes" ] || return 0
+	: >"$list"
+	[ ! -f "$top/$ideas" ] || list="$top/$ideas"
+	awk '
+		{ line = $0; sub(/[ \t\r]+$/, "", line) }
+		pass == 1 && line == "" { next }
+		pass == 1 && line ~ /^add: - ./ { add[++n] = substr(line, 6); next }
+		pass == 1 && line ~ /^remove: - ./ { gone[substr(line, 9)] = 1; next }
+		pass == 1 {
+			print "approval.sh: a change to the ideas list must start with \"add: - \" or \"remove: - \", but is: " line | "cat >&2"
+			bad = 1; exit
+		}
+		line in gone { next }
+		{ print; there[line] = 1 }
+		END {
+			if (bad) exit 1
+			for (i = 1; i <= n; i++) if (!(add[i] in there)) { print add[i]; there[add[i]] = 1 }
+		}' pass=1 "$top/$notes" pass=2 "$list" >"$T/list" || return 1
+	if [ -f "$top/$ideas" ]; then
+		cat "$T/list" >"$top/$ideas" || return 1
+	elif [ -s "$T/list" ]; then
+		{ printf '# %s: Ideas\n\nWishes for later, not facts about the code.\n\n' "$project"; cat "$T/list"; } >"$top/$ideas" || return 1
+		# Git then knows the new list, so that put_back can remove it
+		g add -- "$ideas" || return 1
+	fi
+	g rm -q -f --ignore-unmatch -- "$notes"
+}
+# put_back: undo what was written here, file by file, so that all others stay as
+# they are. The folder and the ideas list were as on main.
+put_back() {
+	local f kind
+	g reset -q --soft "$before" || return 1
+	for f in "${touched[@]}"; do
+		kind=$(entry "$main" "$f") || return 1
+		[ -n "$kind" ] || g rm -q -f --ignore-unmatch -- "$f" || return 1
+	done
+	for f in "${touched[@]}"; do
+		kind=$(entry "$main" "$f") || return 1
+		[ -z "$kind" ] || g checkout -q "$main" -- "$f" || return 1
+		g reset -q "$before" -- "$f" || return 1
+	done
+}
+if [ $cmd = apply ]; then apply "$3"; fi
+
 # turn
 [ $to = off ] || refuse "the skills can't ask for an approval yet"
-branch=$(g symbolic-ref -q --short HEAD) || branch="no branch"
-[ "$branch" = main ] || die "the plans checkout is on $branch; the setting is saved from main"
+on_main "the setting is"
 if [ ! -e "$top/$settings" ] && ! from_main "$settings" "$T/settings"; then
 	echo "the second approval is off already for $rel, which never turned it on"
 	exit 0
