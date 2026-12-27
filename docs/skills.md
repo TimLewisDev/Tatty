@@ -1,0 +1,127 @@
+# How Tatty's skills work
+
+Tatty takes a feature from an idea to merged code through three skills that run
+in [Claude Projects](https://code.claude.com/docs/en/claude-projects). This page
+says what each skill does, what stays with you, and why it works this way. To
+set up a project, see [Set up a Claude project for Tatty](project-setup.md).
+
+The skills are in [`.claude/skills/`](../.claude/skills). A cloud thread loads
+them from every repository in its project, so there is nothing to install.
+
+## From an idea to shipped
+
+| Step | Skill | What comes out |
+|---|---|---|
+| Plan | [`tatty-plan`](../.claude/skills/tatty-plan/SKILL.md) | A signed-off plan in the private `tatty-plans` repository |
+| Split | [`tatty-breakdown`](../.claude/skills/tatty-breakdown/SKILL.md) | A breakdown: units that are one pull request each, and what each waits for |
+| Build | [`tatty-build`](../.claude/skills/tatty-build/SKILL.md) | One pull request for each unit |
+| Ship | `tatty-build`, after the last merge | The plan cut to a short record |
+
+A feature can also be dropped until its last unit is merged. `tatty-plan` does
+that: open pull requests are closed, what was merged stays and is documented,
+and the plan is cut to a record too.
+
+A fourth folder, [`tatty-common`](../.claude/skills/tatty-common/SKILL.md), holds
+the rules, templates and scripts that the three share. It is never run by itself.
+[Plan files](plan-files.md) describes what the skills write.
+
+## What you decide
+
+| Decision | How you give it |
+|---|---|
+| What gets built | Answers to numbered lists of questions, each with a recommendation. One reply can answer a whole list |
+| That the plan is right | Clear words about the whole plan, such as "sign off". "Looks fine" doesn't count |
+| That building may start | One go-ahead for all units, after you have seen them in plain words |
+| That a unit is good | Merging its pull request. A check you leave unticked is recorded as not done |
+| That no decision was lost | Merging the last pull request, which approves the list of where each decision lives now |
+| That a feature is given up | A clear yes, after you have seen what is merged and what is open |
+
+Claude never merges a pull request or turns on automatic merging, because your
+merge is the approval. Another Claude's message never counts as your answer.
+
+Questions come as one list instead of one at a time because you may be on a
+phone and away for hours. For the same reason requirements and scope are asked
+together, and so are the approach and the design.
+
+## Planning
+
+- **A plan starts from the code.** The code comes first, then the documentation
+  beside it, and only then the signed-off plan of the feature being built. Every
+  statement in a plan about how things work today points to a line of code or
+  says what was searched. Old plans are never evidence, because they describe a
+  moment that has passed.
+  [`source-of-truth.md`](../.claude/skills/tatty-common/source-of-truth.md) has
+  the rules.
+- **A fresh helper challenges each stage.** It gets file paths and nothing from
+  the conversation, so it judges what is written and not what was meant. A thread
+  that checks its own plan tends to miss the assumptions it made itself. Every
+  challenge reaches you, and only you settle it.
+- **Every stage is saved to GitHub when it closes,** marked as a draft. A thread's
+  own disk doesn't last, and another thread can carry on from what is saved.
+
+## Building side by side
+
+- **One thread builds one unit,** and writes the code itself, task by task. It
+  claims the unit by opening a draft pull request before it writes anything. If
+  two threads claim the same unit, the lower-numbered pull request keeps it.
+- **Units that change the same file never run at the same time.** The breakdown
+  makes one wait for the other. Documentation pages are the exception: the unit
+  that is merged second settles a clash.
+- **The project's chat starts the threads.** When a unit is merged, its thread
+  reports which units are now ready. If a report is missed, "continue" finds them
+  again. There is no timed check, because it would use up your allowance even
+  when nothing had changed.
+- **A question stops only its own unit.** When the plan doesn't settle something
+  that matters, the thread asks and waits, and the other units carry on. Only the
+  planning thread changes the plan. It then raises the plan's revision, and every
+  unit that is affected and not yet merged has to take up the new revision before
+  it can be handed over. A merged unit is never reopened: what it lacks becomes a
+  new unit.
+- **Each unit corrects the documentation it makes untrue,** in the same pull
+  request, so that the documentation can be trusted when the next plan starts.
+
+## Why progress is read from pull requests
+
+No file records which units are done. A pull request names its unit on one line
+of its description:
+
+```text
+Tatty-Unit: ABC-4 <unit> r1
+```
+
+[`units.sh`](../.claude/skills/tatty-common/scripts/units.sh) reads these lines
+and the breakdown from GitHub, and works out where every unit stands. A separate
+progress file would be wrong whenever somebody forgot to update it. A pull
+request can't be, because it is the work itself. The number after `r` is the
+plan's revision that the unit was built from, which shows when a unit is out of
+date. The line uses the feature's identifier and not its name, because the
+repository being built may be public while the plans are private.
+
+`units.sh -h` explains each state.
+
+## What Tatty leaves to others
+
+- **Claude Projects** runs the work: the chat, the threads, their notifications
+  and following a pull request. Tatty has no chat or agent runner of its own. It
+  keeps what outlasts a conversation: the plans, the sign-off and the order of
+  the units.
+- **GitHub** holds everything that is shared. The skills work with github.com
+  only, because that is what cloud threads can reach.
+- **The earlier Tatty** stays as it is, in
+  [Tims-AI-Companion](https://github.com/TimLewisDev/Tims-AI-Companion) and
+  [Tims-AI-Toolbox](https://github.com/TimLewisDev/Tims-AI-Toolbox). Threads never
+  commit to those two. These skills began as copies from the toolbox and were cut
+  down to planning and building. They live here, beside the app, so that neither
+  version can break the other. The price is that a fix in one doesn't reach the
+  other by itself.
+
+## Changing the skills
+
+The scripts use only bash, git, standard tools and GitHub's `gh`, because a cloud
+thread has those by default. They have to work with `mawk`, the `awk` of a cloud
+thread, which is stricter than `gawk`.
+[`tools/test-skills.sh`](../tools/test-skills.sh) tests them, and GitHub runs it
+with `mawk` on every pull request.
+
+This repository is public and the plans are not. No plan text and no private
+project's name goes into the code, tests, examples or pull requests here.
