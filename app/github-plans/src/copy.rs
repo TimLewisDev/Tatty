@@ -3,11 +3,19 @@
 //! Everything is in one folder. Each version of the plans has a folder there,
 //! named after its commit, and `state.json` says which one is in use.
 
-use std::fs;
-use std::io;
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
 
+use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
+use tar::Archive;
+
+use crate::Problem;
+
+/// More than this in one archive can't be plans.
+const MOST_BYTES: u64 = 200_000_000;
 
 /// Whose plans the copy holds, and which version of them is in use.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +62,54 @@ impl Copy {
         folder.is_dir().then_some(folder)
     }
 
+    /// Unpacks a gzipped tar archive from GitHub and puts it in use.
+    ///
+    /// `state` names the archive's commit. The files left out are added to it.
+    /// Until the state is saved, the version before this one stays in use.
+    pub fn replace(&self, state: State, archive: impl Read) -> Result<(), Problem> {
+        self.replace_up_to(MOST_BYTES, state, archive)
+    }
+
+    fn replace_up_to(
+        &self,
+        most_bytes: u64,
+        mut state: State,
+        archive: impl Read,
+    ) -> Result<(), Problem> {
+        // It becomes a folder's name, so it must not lead anywhere else.
+        let commit = match &state.commit {
+            Some(commit)
+                if !commit.is_empty() && commit.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+            {
+                commit
+            }
+            other => return Err(Problem::GitHub(format!("not a commit: {other:?}"))),
+        };
+        let before = self.folder();
+        fs::create_dir_all(&self.root)?;
+        self.remove_folders_except(before.as_deref())?;
+
+        let new = self.root.join(format!("{commit}.new"));
+        fs::create_dir(&new)?;
+        state.left_out = unpack(archive, &new, most_bytes)?;
+        fs::rename(&new, self.root.join(commit))?;
+        self.save_state(&state)?;
+
+        // If this fails, the next update does it.
+        let _ = self.remove_folders_except(self.folder().as_deref());
+        Ok(())
+    }
+
+    fn remove_folders_except(&self, kept: Option<&Path>) -> io::Result<()> {
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() && Some(entry.path().as_path()) != kept {
+                fs::remove_dir_all(entry.path())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Deletes the plans and the state.
     pub fn clear(&self) -> io::Result<()> {
         match fs::remove_dir_all(&self.root) {
@@ -63,9 +119,130 @@ impl Copy {
     }
 }
 
+/// Unpacks the files into `folder`, and returns the paths of those left out
+/// because a device can't store their names.
+fn unpack(archive: impl Read, folder: &Path, most_bytes: u64) -> Result<Vec<String>, Problem> {
+    let mut left_out = Vec::new();
+    let mut stored = Stored::default();
+    let mut bytes_left = most_bytes;
+    let mut archive = Archive::new(GzDecoder::new(archive));
+
+    for entry in archive.entries().map_err(broken)? {
+        let mut entry = entry.map_err(broken)?;
+        let path = entry.path_bytes().into_owned();
+        // Split by hand, so that a backslash is a character on every system.
+        let parts: Vec<&[u8]> = path.split(|byte| *byte == b'/').collect();
+        if path.starts_with(b"/") || parts.contains(&b"..".as_slice()) {
+            let path = String::from_utf8_lossy(&path);
+            return Err(Problem::Archive(format!("unsafe path: {path}")));
+        }
+        // GitHub puts everything in one folder of its own.
+        let parts = &parts[1..];
+        // The folders are made for the files in them. This also passes over
+        // links, and the entry with details that GitHub puts first.
+        if !entry.header().entry_type().is_file()
+            || parts.is_empty()
+            || parts.iter().any(|part| part.starts_with(b"."))
+        {
+            continue;
+        }
+        let path = parts.join(&b'/');
+        let path = match String::from_utf8(path) {
+            Ok(path) if path.split('/').all(can_be_stored) && stored.add(&path) => path,
+            Ok(path) => {
+                left_out.push(path);
+                continue;
+            }
+            Err(error) => {
+                left_out.push(String::from_utf8_lossy(error.as_bytes()).into_owned());
+                continue;
+            }
+        };
+
+        let file = folder.join(path);
+        if let Some(parent) = file.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        write_file(&mut entry, &file, &mut bytes_left)?;
+    }
+
+    // The checksum comes last, so read on to the end to have it checked.
+    let mut rest = archive.into_inner().take(most_bytes);
+    io::copy(&mut rest, &mut io::sink()).map_err(broken)?;
+    Ok(left_out)
+}
+
+/// Copies by hand, because a failure to read means a broken archive and a
+/// failure to write means trouble on the device.
+fn write_file(from: &mut impl Read, to: &Path, bytes_left: &mut u64) -> Result<(), Problem> {
+    let mut file = File::create(to)?;
+    let mut buffer = [0; 16 * 1024];
+    loop {
+        let count = match from.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(broken(error)),
+        };
+        *bytes_left = bytes_left
+            .checked_sub(count as u64)
+            .ok_or_else(|| Problem::Archive("too large".into()))?;
+        file.write_all(&buffer[..count])?;
+    }
+}
+
+fn broken(error: io::Error) -> Problem {
+    Problem::Archive(error.to_string())
+}
+
+/// Whether Windows can store a file or folder with this name.
+///
+/// The same on every system, so that every device shows the same plans. Windows
+/// itself may lose such a file without an error.
+fn can_be_stored(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end();
+    let stem = stem.to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|device| {
+            stem.strip_prefix(device)
+                .is_some_and(|number| matches!(number.as_bytes(), [b'1'..=b'9']))
+        });
+    !(reserved
+        || name.ends_with([' ', '.'])
+        || name.contains(|c: char| c < ' ' || r#"<>:"\|?*"#.contains(c)))
+}
+
+/// The paths stored so far, in small letters, because Windows takes names that
+/// differ only in capitals for the same one.
+#[derive(Default)]
+struct Stored {
+    files: HashSet<String>,
+    folders: HashSet<String>,
+}
+
+impl Stored {
+    /// Adds a file, unless another file or folder is in its place already.
+    fn add(&mut self, path: &str) -> bool {
+        let path = path.to_lowercase();
+        let folders: Vec<&str> = path.match_indices('/').map(|(at, _)| &path[..at]).collect();
+        if self.files.contains(&path)
+            || self.folders.contains(&path)
+            || folders.iter().any(|folder| self.files.contains(*folder))
+        {
+            return false;
+        }
+        self.folders.extend(folders.into_iter().map(String::from));
+        self.files.insert(path);
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     /// A folder in the system's temporary place, removed when dropped.
@@ -104,6 +281,102 @@ mod tests {
             got: Some(1_700_000_000),
             left_out: Vec::new(),
         }
+    }
+
+    const OUTER: &str = "owner-tatty-plans-0123456/";
+
+    /// An archive like GitHub's, with paths exactly as given.
+    struct Packed(tar::Builder<GzEncoder<Vec<u8>>>);
+
+    impl Packed {
+        fn new() -> Self {
+            let encoder = GzEncoder::new(Vec::new(), Compression::default());
+            let mut packed = Self(tar::Builder::new(encoder));
+            let details = b"52 comment=0123456789012345678901234567890123456789\n";
+            packed.add(tar::EntryType::XGlobalHeader, b"pax_global_header", details);
+            packed.add(tar::EntryType::Directory, OUTER.as_bytes(), b"");
+            packed
+        }
+
+        /// Writes the path into the header itself, because `tar` refuses to
+        /// make unsafe ones.
+        fn add(&mut self, kind: tar::EntryType, path: &[u8], contents: &[u8]) {
+            let mut header = tar::Header::new_ustar();
+            header.as_old_mut().name[..path.len()].copy_from_slice(path);
+            header.set_entry_type(kind);
+            header.set_mode(0o644);
+            header.set_size(contents.len() as u64);
+            header.set_cksum();
+            self.0.append(&header, contents).unwrap();
+        }
+
+        /// Adds a file inside GitHub's outer folder.
+        fn file(mut self, path: &str, contents: &str) -> Self {
+            let path = format!("{OUTER}{path}");
+            self.add(
+                tar::EntryType::Regular,
+                path.as_bytes(),
+                contents.as_bytes(),
+            );
+            self
+        }
+
+        fn finish(self) -> Vec<u8> {
+            self.0.into_inner().unwrap().finish().unwrap()
+        }
+    }
+
+    /// Every file under a folder, with its contents. Folders end in a slash.
+    fn contents(folder: &Path) -> BTreeMap<String, String> {
+        let mut found = BTreeMap::new();
+        for entry in fs::read_dir(folder).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().into_string().unwrap();
+            if entry.path().is_dir() {
+                for (path, text) in contents(&entry.path()) {
+                    found.insert(format!("{name}/{path}"), text);
+                }
+                found.insert(format!("{name}/"), String::new());
+            } else {
+                found.insert(name, fs::read_to_string(entry.path()).unwrap());
+            }
+        }
+        found
+    }
+
+    /// The files in use, without the folders.
+    fn files_in_use(copy: &Copy) -> Vec<(String, String)> {
+        let mut found = contents(&copy.folder().unwrap());
+        found.retain(|path, _| !path.ends_with('/'));
+        found.into_iter().collect()
+    }
+
+    fn files(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+        let pair = |(path, text): &(&str, &str)| (path.to_string(), text.to_string());
+        expected.iter().map(pair).collect()
+    }
+
+    /// The names of the folders beside the state file.
+    fn versions(copy: &Copy) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(&copy.root)
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .filter(|entry| entry.path().is_dir())
+            .map(|entry| entry.file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// A copy that has the version `aaa` in use.
+    fn copy_in_use(temp: &TempFolder) -> Copy {
+        let copy = temp.copy();
+        let archive = Packed::new()
+            .file("Garden/Notes.md", "old")
+            .file("Garden/Gone.md", "old")
+            .finish();
+        copy.replace(state("aaa"), &archive[..]).unwrap();
+        copy
     }
 
     #[test]
@@ -155,5 +428,207 @@ mod tests {
         assert!(!copy.root.exists());
         assert_eq!(copy.state(), None);
         assert_eq!(copy.folder(), None);
+    }
+
+    #[test]
+    fn a_whole_archive_replaces_the_copy() {
+        let temp = TempFolder::new();
+        let copy = copy_in_use(&temp);
+        let old = [("Garden/Gone.md", "old"), ("Garden/Notes.md", "old")];
+        assert_eq!(files_in_use(&copy), files(&old));
+
+        let large = "0123456789".repeat(10_000);
+        let mut archive = Packed::new()
+            .file("Garden/Notes.md", "new")
+            .file("Garden/Watering/Large.md", &large)
+            .file("Garden/.drafts/Part.md", "hidden")
+            .file(".hidden.md", "hidden")
+            .file("Read me.md", "");
+        let link = format!("{OUTER}Garden/Link.md");
+        archive.add(tar::EntryType::Symlink, link.as_bytes(), b"");
+        copy.replace(state("bbb"), &archive.finish()[..]).unwrap();
+
+        assert_eq!(copy.state(), Some(state("bbb")));
+        assert_eq!(copy.folder(), Some(copy.root.join("bbb")));
+        let new = [
+            ("Garden/Notes.md", "new"),
+            ("Garden/Watering/Large.md", large.as_str()),
+            ("Read me.md", ""),
+        ];
+        assert_eq!(files_in_use(&copy), files(&new));
+    }
+
+    #[test]
+    fn a_bad_archive_leaves_the_copy() {
+        let temp = TempFolder::new();
+        let copy = copy_in_use(&temp);
+        let plans = contents(&copy.root.join("aaa"));
+        let saved = fs::read(copy.root.join("state.json")).unwrap();
+        let refused = |most_bytes: u64, archive: &[u8]| {
+            let result = copy.replace_up_to(most_bytes, state("bbb"), archive);
+            assert!(matches!(result, Err(Problem::Archive(_))), "{result:?}");
+            assert_eq!(fs::read(copy.root.join("state.json")).unwrap(), saved);
+            assert_eq!(copy.folder(), Some(copy.root.join("aaa")));
+            assert_eq!(contents(&copy.root.join("aaa")), plans);
+        };
+
+        // Cut off at every place, also in the checksum at the end.
+        let whole = Packed::new().file("Garden/Notes.md", "new").finish();
+        for length in 0..whole.len() {
+            refused(MOST_BYTES, &whole[..length]);
+        }
+        refused(MOST_BYTES, b"not an archive");
+
+        for path in [
+            "../outside.md",
+            "owner-tatty-plans-0123456/../../outside.md",
+            "owner-tatty-plans-0123456/.hidden/../outside.md",
+            "owner-tatty-plans-0123456/..",
+            "/outside.md",
+        ] {
+            for kind in [tar::EntryType::Regular, tar::EntryType::Symlink] {
+                let mut archive = Packed::new().file("Garden/Notes.md", "new");
+                archive.add(kind, path.as_bytes(), b"");
+                refused(MOST_BYTES, &archive.finish());
+            }
+        }
+        assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 1);
+
+        // The limit is on all files together.
+        let two = || {
+            Packed::new()
+                .file("One.md", "12345")
+                .file("Two.md", "12345")
+        };
+        refused(9, &two().finish());
+        copy.replace_up_to(10, state("bbb"), &two().finish()[..])
+            .unwrap();
+    }
+
+    #[test]
+    fn a_commit_that_is_no_folder_name_is_refused() {
+        let temp = TempFolder::new();
+        let copy = copy_in_use(&temp);
+        let archive = Packed::new().file("Garden/Notes.md", "new").finish();
+        for commit in [None, Some(""), Some("../bbb"), Some("bbb\n")] {
+            let mut new = state("aaa");
+            new.commit = commit.map(String::from);
+            assert!(copy.replace(new, &archive[..]).is_err());
+            assert_eq!(copy.state(), Some(state("aaa")));
+            assert_eq!(versions(&copy), ["aaa"]);
+        }
+    }
+
+    #[test]
+    fn an_update_works_after_an_interrupted_one() {
+        let archive = Packed::new().file("Garden/Notes.md", "new").finish();
+        // Interrupted while unpacking, and just before the state was saved.
+        for leftover in ["bbb.new", "bbb"] {
+            // During the first download, and during a later one.
+            for first in [true, false] {
+                let temp = TempFolder::new();
+                let copy = if first {
+                    temp.copy()
+                } else {
+                    copy_in_use(&temp)
+                };
+                let project = copy.root.join(leftover).join("Garden");
+                fs::create_dir_all(&project).unwrap();
+                fs::write(project.join("Notes.md"), "ha").unwrap();
+                fs::write(project.join("Leftover.md"), "half").unwrap();
+                fs::write(copy.root.join("state.json.new"), "{").unwrap();
+
+                copy.replace(state("bbb"), &archive[..]).unwrap();
+                assert_eq!(copy.state(), Some(state("bbb")));
+                assert_eq!(files_in_use(&copy), files(&[("Garden/Notes.md", "new")]));
+                assert_eq!(versions(&copy), ["bbb"]);
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_newest_version_stays() {
+        let temp = TempFolder::new();
+        let copy = copy_in_use(&temp);
+        assert_eq!(versions(&copy), ["aaa"]);
+        for commit in ["bbb", "ccc"] {
+            let archive = Packed::new().file("Garden/Notes.md", commit).finish();
+            copy.replace(state(commit), &archive[..]).unwrap();
+            assert_eq!(versions(&copy), [commit]);
+        }
+    }
+
+    #[test]
+    fn names_windows_cannot_store_are_left_out() {
+        let mut bad: Vec<String> = [
+            "a<b.md",
+            "a>b.md",
+            "a:b.md",
+            "a\"b.md",
+            "a\\b.md",
+            "a|b.md",
+            "a?b.md",
+            "a*b.md",
+            "a\tb.md",
+            "a\u{1f}b.md",
+            "space ",
+            "dot.",
+            "What?/Notes.md",
+            "Garden /Notes.md",
+            "nul/Notes.md",
+            "CON",
+            "con.md",
+            "Prn.md",
+            "AUX.old.md",
+            "NUL",
+            "nul .md",
+        ]
+        .map(String::from)
+        .to_vec();
+        for number in 1..=9 {
+            bad.push(format!("COM{number}"));
+            bad.push(format!("lpt{number}.md"));
+        }
+        let good = [
+            "COM0.md",
+            "COM10.md",
+            "Common.md",
+            "Console.md",
+            "Garden/Notes.md",
+            "Garden/a b.c.md",
+            "Garden/caf\u{e9}.md",
+        ];
+
+        let mut archive = Packed::new();
+        for path in &bad {
+            archive = archive.file(path, "bad");
+        }
+        for path in good {
+            archive = archive.file(path, "good");
+        }
+        // Each is in the place of a file or folder from before.
+        for path in [
+            "garden/NOTES.md",
+            "Garden/CAF\u{c9}.md",
+            "garden",
+            "common.md/x",
+        ] {
+            archive = archive.file(path, "second");
+            bad.push(path.into());
+        }
+        let path = [OUTER.as_bytes(), b"caf\xe9.md"].concat();
+        archive.add(tar::EntryType::Regular, &path, b"bad");
+        bad.push("caf\u{fffd}.md".into());
+
+        let temp = TempFolder::new();
+        let copy = temp.copy();
+        copy.replace(state("aaa"), &archive.finish()[..]).unwrap();
+        assert_eq!(copy.state().unwrap().left_out, bad);
+        assert_eq!(files_in_use(&copy), files(&good.map(|path| (path, "good"))));
+
+        // The next version has nothing to leave out.
+        let archive = Packed::new().file("Notes.md", "text").finish();
+        copy.replace(state("bbb"), &archive[..]).unwrap();
+        assert_eq!(copy.state(), Some(state("bbb")));
     }
 }
