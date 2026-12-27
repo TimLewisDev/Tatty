@@ -1033,6 +1033,11 @@ cant "a file that another thread saved since" "Acme/ACM-30 Fire & Ice/other.md" 
 resave() { bash "$SP" "$X" x >"$T/out" 2>&1 || bad "save again" "$(cat "$T/out")"; }
 sed -i 's/| docs |$/| |/' "$XD"; resave; cant "an entry without a place" "R1 has no place yet" "$X" "${OK[@]}"
 sed -i '/^| R1/d' "$XD"; resave; cant "an entry without a row" "R1 has no row" "$X" "${OK[@]}"
+sed -i 's/^- \*\*R1:/- **Waiting for approval:** [#9](https:\/\/example.test\/plans\/9) · revision 2\n&/' "$XP"
+rm "$XD"; bash "$SH" list "$X" >/dev/null; sed -i 's/^\(| R1 .*\)| |$/\1| docs |/' "$XD"; resave; pulls "$one" "$two" "$three"
+cant "a change that waits for its approval" "- a change to the plan still waits for its approval: https://example.test/plans/9" "$X" "${OK[@]}"
+[ "$(grep -c '^- ' "$T/out")" = 1 ] && ok "  as the only reason" || bad "  as the only reason" "$(cat "$T/out")"
+sed -i '/Waiting for approval/d' "$XP"
 rm "$XD"; resave; cant "no list at all" "there is no list" "$X" "${OK[@]}"
 bash "$SH" list "$X" >/dev/null; sed -i 's/^\(| R1 .*\)| |$/\1| docs |/' "$XD"; sed -i 's/Revision:\*\* 1/Revision:** 2/' "$XP"; resave
 cant "a list older than the plan" "made from revision 1" "$X" "${OK[@]}"
@@ -1102,7 +1107,7 @@ expect "the same command again" 0 ship cut "$C/Old Mill" "${OK[@]}" --name "ACM-
 
 # Dropped features
 feature "ACM-33 Barn" "$so"; B="$C/ACM-33 Barn"
-sed -i 's/Status:\*\*.*/Status:** Dropped 2026-02-03 · **Reason:** no cows/' "$B/ACM-33 Barn - Tech Plan.md"; rm "$B/ACM-33 Barn - Decisions.md"
+sed -i 's/Status:\*\*.*/Status:** Dropped 2026-02-03 · **Reason:** no cows\n- **Waiting for approval:** [#9](https:\/\/example.test\/plans\/9) · revision 2 · holds WU2/' "$B/ACM-33 Barn - Tech Plan.md"; rm "$B/ACM-33 Barn - Decisions.md"
 bash "$SP" "$B" dropped >/dev/null 2>&1
 one=$(pr 61 merged "Tatty-Unit: ACM-33 WU1 r1")
 for st in draft open; do
@@ -1111,7 +1116,7 @@ for st in draft open; do
 done
 pulls "$one" "$(pr 62 open "Tatty-Unit: ACM-33 WU2 r0")"; cant "or out of date" "WU2 is out-of-date" "$B" --what "The door."
 pulls "$one" "$(pr 62 closed "Tatty-Unit: ACM-33 WU2 r1")"
-expect "with merged and unbuilt units" 0 ship cut "$B" --what "The door."
+expect "with merged and unbuilt units, and a change that waited" 0 ship cut "$B" --what "The door."
 on_main "Acme/ACM-33 Barn/ACM-33 Barn - Tech Plan.md" >"$T/out"
 has "keeps its date and reason" "$T/out" "- **Status:** Dropped 2026-02-03 · **Reason:** no cows"; has "says what was merged" "$T/out" "- **What was merged:** The door."
 has "and links it" "$T/out" "- **Pull requests:** [#61](https://example.test/61)"; has "without documentation" "$T/out" "- **Documented in:** none"
