@@ -10,7 +10,7 @@
  * - `place` is what is at the top of the page: `{ at, below, under }`, or nothing
  *   for the start of the document. `at` is the name of a heading, an item or a row,
  *   and `below` is how far it is scrolled past. Without `at`, that is from the
- *   start. `under` is the same for the heading above an item or a row;
+ *   start. `under` is the name of the heading above it;
  * - `over` is what is open on top: "sections" for the list of sections, or else a
  *   code, which always starts with a capital or a sign;
  * - `beneath` is the `steps` of the document under that.
@@ -117,12 +117,21 @@ function wordsOf(piece) {
   return inside.map((held) => (held ? wordsOf(held) : "")).filter(Boolean).join(" ");
 }
 
-/** A button and not an `<a>`, so that the window itself never leaves its page. */
+/**
+ * A button in the text. Not an `<a>`, so that the window itself never leaves its
+ * page, and not a `<button>`, because that is a box that can't wrap with the text.
+ */
 function drawLink(children, act) {
-  const button = holding("button", children);
-  button.type = "button";
+  const button = holding("span", children);
   button.className = "link";
+  button.tabIndex = 0;
+  button.setAttribute("role", "button");
   button.addEventListener("click", act);
+  button.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    if (!event.repeat) act();
+  });
   return button;
 }
 
@@ -438,7 +447,7 @@ function goTo(place) {
   } else {
     const found = page.querySelector(`[data-place="${CSS.escape(place.at)}"]`);
     if (found) page.scrollTop += place.below - distanceTo(found);
-    else goTo(place.under);
+    else goTo(place.under === undefined ? null : { at: place.under, below: 0 });
   }
 }
 
@@ -450,10 +459,10 @@ function currentPlace() {
   );
   const last = above.at(-1);
   if (!last) return { below: page.scrollTop };
-  const placeOf = (part) => ({ at: part.dataset.place, below: distanceTo(part) });
+  const place = { at: last.dataset.place, below: distanceTo(last) };
   const heading = above.findLast((part) => part.matches("h1, h2, h3, h4, h5, h6"));
-  if (!heading || heading === last) return placeOf(last);
-  return { ...placeOf(last), under: placeOf(heading) };
+  if (heading && heading !== last) place.under = heading.dataset.place;
+  return place;
 }
 
 /** How far the top of the page is past something in the document. */
