@@ -4,11 +4,15 @@
  *
  * Where the reader has been is kept in the page's history, so that Back works
  * the same with the app's own button and with that of a phone. Each entry is
- * `{ steps, project, feature, document, place, over }`:
+ * `{ steps, project, feature, document, place, over, beneath }`:
  * - `steps` is how far it is from the list, which is the entry with 0;
  * - `document` is a title, and missing while the feature has no documents;
- * - `place` is how far the document is scrolled down;
- * - `over` is "sections" while the list of sections is open on top.
+ * - `place` is what is at the top of the page: `{ at, below }`, or nothing for the
+ *   start of the document. `at` is the name of a heading, an item or a row, and
+ *   `below` is how far it is scrolled past. Without `at`, that is from the start;
+ * - `over` is what is open on top: "sections" for the list of sections, or else a
+ *   code, which always starts with a capital or a sign;
+ * - `beneath` is the `steps` of the document under that.
  */
 
 const reader = byId("reader");
@@ -19,24 +23,31 @@ const readerMessage = byId("reader-message");
 const page = byId("page");
 const sections = byId("sections");
 const sectionButtons = byId("section-list");
+const panel = byId("panel");
+const panelTitle = byId("panel-title");
+const panelSays = byId("panel-says");
+const panelFrom = byId("panel-from");
 
 /** How long scrolling has to stop before the place is kept, in milliseconds. */
 const SCROLL_REST = 200;
 
 /**
- * The feature that was read last: `{ project, feature, documents, problem }`.
+ * The feature that was read last: `{ project, feature, documents, codes,
+ * problem }`.
  * `outdated` is set when it has to be read again before it is used.
  */
 let opened = null;
 /** What is on the page now, to see whether something else has to be drawn. */
 let drawn = null;
+/** The same for the panel. */
+let drawnPanel = null;
 /** The number of the newest reading. The answer of an older one is dropped. */
 let newestReading = 0;
 /** Starts the reading that is under way again. */
 let startOver = null;
 let placeTimer;
-/** The section that was chosen, until the list of sections has closed. */
-let chosenSection = null;
+/** What to do once the list of sections or the panel has closed. */
+let afterClosing = null;
 /** The button in the list that opened a feature. Gets the focus back. */
 let openedFrom = null;
 
@@ -44,7 +55,8 @@ let openedFrom = null;
 
 /** One function for each kind of block. */
 const PARTS = {
-  heading: ({ level, text }) => holding(`h${level}`, text.map(drawInline)),
+  heading: ({ level, anchor, text }) =>
+    named(holding(`h${level}`, text.map(drawInline)), anchor),
   paragraph: ({ text }) => holding("p", text.map(drawInline)),
   list: drawList,
   table: drawTable,
@@ -64,12 +76,19 @@ const INLINES = {
   strong: ({ of }) => holding("strong", of.map(drawInline)),
   emphasis: ({ of }) => holding("em", of.map(drawInline)),
   struck: ({ of }) => holding("s", of.map(drawInline)),
+  cite: drawCite,
   break: () => document.createElement("br"),
 };
 
 function holding(tag, children) {
   const made = document.createElement(tag);
   made.append(...children);
+  return made;
+}
+
+/** Gives something a name, so that the page can be scrolled to it. */
+function named(made, place) {
+  if (place !== null) made.dataset.place = place;
   return made;
 }
 
@@ -95,22 +114,32 @@ function wordsOf(piece) {
   return inside.map((held) => (held ? wordsOf(held) : "")).filter(Boolean).join(" ");
 }
 
+/** A code that something in the feature's documents explains. */
+function drawCite({ code, setAsCode }) {
+  const button = holding("button", [setAsCode ? element("code", code) : code]);
+  button.type = "button";
+  button.className = "link";
+  button.setAttribute("aria-haspopup", "dialog");
+  button.addEventListener("click", () => openOver(code));
+  return button;
+}
+
 function drawList({ first, items }) {
   const list = holding(first === null ? "ul" : "ol", items.map(drawItem));
   if (first !== null) list.start = first;
   return list;
 }
 
-function drawItem({ checked, parts }) {
+function drawItem({ checked, place, parts }) {
   const inside = parts.map(drawPart);
-  if (checked === null) return holding("li", inside);
+  if (checked === null) return named(holding("li", inside), place);
   const box = document.createElement("input");
   box.type = "checkbox";
   box.checked = checked;
   box.disabled = true;
   const item = holding("li", [box, holding("div", inside)]);
   item.className = "task";
-  return item;
+  return named(item, place);
 }
 
 /** A table sits in an element of its own, which scrolls sideways. */
@@ -122,7 +151,8 @@ function drawTable({ head, rows }) {
   if (head.some((cell) => cell.length)) {
     table.append(holding("thead", [drawRow("th", head)]));
   }
-  table.append(holding("tbody", rows.map(({ cells }) => drawRow("td", cells))));
+  const drawnRows = rows.map(({ place, cells }) => named(drawRow("td", cells), place));
+  table.append(holding("tbody", drawnRows));
   const wide = holding("div", [table]);
   wide.className = "wide";
   wide.tabIndex = 0;
@@ -142,10 +172,47 @@ function drawSectionButton(heading) {
   button.type = "button";
   button.style.paddingLeft = `${Number(heading.tagName[1]) - 1}em`;
   button.addEventListener("click", () => {
-    chosenSection = heading;
+    afterClosing = () => {
+      goTo({ at: heading.dataset.place, below: 0 });
+      page.focus();
+    };
     sections.close();
   });
   return holding("li", [button]);
+}
+
+/**
+ * Shows what a code says in the panel. The title of a section starts with its
+ * code, so it takes the place of the code.
+ */
+function drawPanel(code, feature, { document: title, place, says }) {
+  const next = JSON.stringify([code, feature, title, place, says]);
+  if (drawnPanel === next) return;
+  drawnPanel = next;
+  panelTitle.replaceChildren(
+    ...(says.kind === "section" ? says.title.map(drawInline) : [code]),
+  );
+  panelSays.replaceChildren(...drawSays(says));
+  panelFrom.textContent = `${feature} · ${title}`;
+  byId("go-to-it").onclick = () => {
+    afterClosing = () => openDocument(title, { at: place, below: 0 });
+    panel.close();
+  };
+  panel.scrollTop = 0;
+  // The code that was tapped in the panel is gone, and had the focus.
+  if (panel.open) byId("close-panel").focus();
+}
+
+function drawSays({ kind, text, cells }) {
+  if (kind === "text") return [holding("p", text.map(drawInline))];
+  if (kind !== "row") return [];
+  const list = document.createElement("dl");
+  for (const [heading, cell] of cells) {
+    if (!cell.length) continue;
+    if (heading) list.append(element("dt", heading));
+    list.append(holding("dd", cell.map(drawInline)));
+  }
+  return [list];
 }
 
 /** What to say instead of a document, or nothing. */
@@ -187,8 +254,8 @@ async function read(project, feature, show) {
     returnToList(`${feature} isn't in your plans any more.`);
     return;
   }
-  const documents = found?.documents ?? [];
-  opened = { project, feature, documents, problem, outdated: problem !== null };
+  const { documents = [], codes = {} } = found ?? {};
+  opened = { project, feature, documents, codes, problem, outdated: problem !== null };
   show();
 }
 
@@ -202,19 +269,39 @@ function openFeature(project, feature, from) {
   });
 }
 
-/** Opens another document of the feature that is open. */
-function openDocument(title) {
+/** Opens a document of the feature that is open, at `place` if there is one. */
+function openDocument(title, place) {
   const { project, feature } = history.state;
-  addEntry({ project, feature, document: title });
+  addEntry({ project, feature, document: title, place });
   showEntry();
   page.focus();
 }
 
-/** Adds a place to the history, unless it is the document that is open. */
-function addEntry(entry) {
+/**
+ * Adds an entry to the history, unless it is for the document that is open and
+ * names no place in it.
+ */
+function addEntry({ place, ...entry }) {
   keepPlace();
-  if (sameDocument(entry, history.state)) return;
-  history.pushState({ ...entry, steps: history.state.steps + 1, place: 0 }, "");
+  if (place === undefined && sameDocument(entry, history.state)) return;
+  const steps = history.state.steps + 1;
+  history.pushState({ ...entry, steps, place: place ?? null }, "");
+}
+
+/** Opens the list of sections, or what a code says, on top of the document. */
+function openOver(over) {
+  keepPlace();
+  const { state } = history;
+  if (state.over === over) return;
+  const beneath = state.over ? state.beneath : state.steps;
+  history.pushState({ ...state, steps: state.steps + 1, over, beneath }, "");
+  showEntry();
+}
+
+/** Goes back to the document, past everything that was opened on top of it. */
+function leaveOver() {
+  const { steps, over, beneath } = history.state ?? {};
+  if (over) history.go(beneath - steps);
 }
 
 /** Shows what the current entry of the history says. */
@@ -224,7 +311,8 @@ function showEntry() {
   newestReading++;
   startOver = null;
   const entry = history.state;
-  if (!entry?.over) sections.close();
+  if (entry?.over !== "sections") sections.close();
+  if (!entry?.over || entry.over === "sections") panel.close();
   if (!entry?.feature) {
     closeReader();
   } else if (
@@ -244,7 +332,7 @@ function showEntry() {
  * Without a place, a document that hasn't changed stays where it is.
  */
 function showOpened(place) {
-  const { project, feature, documents, problem } = opened;
+  const { project, feature, documents, codes, problem } = opened;
   let entry = history.state;
   if (entry.document === undefined && documents.length) {
     entry = { ...entry, document: documents[0].title };
@@ -280,27 +368,53 @@ function showOpened(place) {
     openSections.hidden = !headings.length;
   }
   drawn = next;
-  if (changed || place !== undefined) page.scrollTop = place ?? 0;
+  if (changed || place !== undefined) goTo(place ?? null);
 
-  if (entry.over && !sections.open) sections.showModal();
-  if (chosenSection) {
-    page.scrollTop +=
-      chosenSection.getBoundingClientRect().top - page.getBoundingClientRect().top;
-    chosenSection = null;
-    page.focus();
+  if (entry.over === "sections") {
+    if (!sections.open) sections.showModal();
+  } else if (entry.over) {
+    const definition = codes[entry.over];
+    // After an update, nothing may explain the code any more.
+    if (!definition) return leaveOver();
+    drawPanel(entry.over, feature, definition);
+    if (!panel.open) panel.showModal();
+  } else if (afterClosing) {
+    const next = afterClosing;
+    afterClosing = null;
+    next();
   }
+}
+
+/** Scrolls to a place, or to the start of the document if it isn't there. */
+function goTo(place) {
+  if (!place) {
+    page.scrollTop = 0;
+  } else if (place.at === undefined) {
+    page.scrollTop = place.below;
+  } else {
+    const found = page.querySelector(`[data-place="${CSS.escape(place.at)}"]`);
+    page.scrollTop = found ? page.scrollTop - distanceTo(found) + place.below : 0;
+  }
+}
+
+/** How far the top of the page is past something in the document. */
+function distanceTo(part) {
+  return page.getBoundingClientRect().top - part.getBoundingClientRect().top;
 }
 
 /** Leaves the list alone on the page, and no text of a plan behind. */
 function closeReader() {
   const hadFocus = reader.contains(document.activeElement);
   document.body.classList.remove("reading");
-  opened = drawn = null;
+  opened = drawn = drawnPanel = afterClosing = null;
   featureName.textContent = "";
   setText(readerMessage, "");
   documentButtons.replaceChildren();
   sectionButtons.replaceChildren();
   page.replaceChildren();
+  panelTitle.replaceChildren();
+  panelSays.replaceChildren();
+  panelFrom.textContent = "";
   if (hadFocus) openedFrom?.focus({ preventScroll: true });
 }
 
@@ -323,11 +437,11 @@ function readAgain() {
   }
 }
 
-/** Keeps how far the open document is scrolled down in its entry. */
+/** Keeps the place in the open document in its entry. */
 function keepPlace() {
   clearTimeout(placeTimer);
   if (drawn && sameDocument(drawn, history.state)) {
-    history.replaceState({ ...history.state, place: page.scrollTop }, "");
+    history.replaceState({ ...history.state, place: { below: page.scrollTop } }, "");
   }
 }
 
@@ -337,15 +451,10 @@ page.addEventListener("scroll", () => {
   placeTimer = setTimeout(keepPlace, SCROLL_REST);
 });
 byId("back").addEventListener("click", () => history.back());
-openSections.addEventListener("click", () => {
-  keepPlace();
-  const { steps } = history.state;
-  history.pushState({ ...history.state, steps: steps + 1, over: "sections" }, "");
-  showEntry();
-});
+openSections.addEventListener("click", () => openOver("sections"));
 byId("close-sections").addEventListener("click", () => sections.close());
-// Close, Escape and a chosen section end here. After Back, the entry of the list
-// of sections has been left already.
-sections.addEventListener("close", () => {
-  if (history.state?.over) history.back();
-});
+byId("close-panel").addEventListener("click", () => panel.close());
+// Close, Escape and a choice all end here. After Back, the entry of what was open
+// has been left already.
+sections.addEventListener("close", leaveOver);
+panel.addEventListener("close", leaveOver);
