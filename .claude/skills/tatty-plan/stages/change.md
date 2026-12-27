@@ -1,7 +1,7 @@
 # Changing a signed-off plan
 
 Turns one answer into a new revision of the plan and an updated breakdown. This
-is the only way a signed-off plan changes. A building thread never edits one: it
+is the only way a signed-off plan changes, apart from its Owner line. A building thread never edits one: it
 stops, asks, and waits for the new revision.
 
 Use it when a building thread meets something the plan does not settle, or when
@@ -27,9 +27,10 @@ updated or that no change is needed.
 
 ## 2. Get the answer
 
-The engineer's own words count wherever they wrote them, including in the
-building thread, when that message is attached or you can read it. If they have
-answered, don't ask again.
+The answer has to be the owner's. Their own words count wherever they wrote them,
+including in the building thread, when that message is attached or you can read
+it. If they have answered, don't ask again. If someone else answered, do as
+`<common>/owners.md` says.
 
 If they have not, ask once: what the building thread found, the options and what
 each leads to, your recommendation, and which units would wait or be added. If
@@ -64,7 +65,7 @@ statements and ask which one gives way.
 - When a merged unit built a step, leave that step as it is. Put what is now
   missing in a new step with the next number, and say where it comes in the order.
 - Raise **Revision** by one, once for each save, however many entries it changes.
-  Leave the sign-off date, and add `last amended <YYYY-MM-DD>` to the Status line.
+  Leave the sign-off date and the **Signed off by** line, and add `last amended <YYYY-MM-DD>` to the Status line.
 - Add a Change Log row that names the affected units: `| <N> | <date> | <what
   changed, and why>. Affects WU3, WU5 | <IDs> | <who asked, e.g. "question from
   WU3"> |`.
