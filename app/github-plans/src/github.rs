@@ -1,5 +1,6 @@
 //! Every request to GitHub.
 
+use std::io::Read;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::de::DeserializeOwned;
@@ -147,6 +148,105 @@ impl GitHub {
         Ok(account.id)
     }
 
+    /// Every repository named `tatty-plans` that Tatty may read, as "owner/name".
+    pub fn plans_repositories(&self, keys: &Keys) -> Result<Vec<String>, Problem> {
+        #[derive(Deserialize)]
+        struct Installations {
+            installations: Vec<Installation>,
+        }
+        #[derive(Deserialize)]
+        struct Installation {
+            id: u64,
+        }
+        #[derive(Deserialize)]
+        struct Repositories {
+            repositories: Vec<Repository>,
+        }
+        #[derive(Deserialize)]
+        struct Repository {
+            name: String,
+            full_name: String,
+        }
+
+        let mut found = Vec::new();
+        let installations =
+            self.every_page(keys, "/user/installations", |page: Installations| {
+                page.installations
+            })?;
+        for Installation { id } in installations {
+            let path = format!("/user/installations/{id}/repositories");
+            let repositories =
+                self.every_page(keys, &path, |page: Repositories| page.repositories)?;
+            found.extend(
+                repositories
+                    .into_iter()
+                    .filter(|repository| repository.name.eq_ignore_ascii_case("tatty-plans"))
+                    .map(|repository| repository.full_name),
+            );
+        }
+        found.sort();
+        found.dedup();
+        Ok(found)
+    }
+
+    /// The newest commit on `main`. `None` if there is none yet.
+    pub fn newest_commit(&self, keys: &Keys, repository: &str) -> Result<Option<String>, Problem> {
+        let path = format!("/repos/{repository}/commits/main");
+        let response = self.get(keys, &path, "application/vnd.github.sha")?;
+        if matches!(
+            response.status(),
+            StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY
+        ) {
+            return Ok(None);
+        }
+        let mut response = readable(response)?;
+        let body = read(&mut response)?;
+        // It becomes the name of a folder, so nothing else may pass.
+        match String::from_utf8(body) {
+            Ok(commit) if commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                Ok(Some(commit))
+            }
+            _ => Err(Problem::GitHub("unexpected name for a commit".into())),
+        }
+    }
+
+    /// The files of a commit, as a gzipped tar archive of any size.
+    ///
+    /// The download goes on while it is read, so reading fails when the
+    /// connection does.
+    pub fn archive(
+        &self,
+        keys: &Keys,
+        repository: &str,
+        commit: &str,
+    ) -> Result<impl Read, Problem> {
+        // GitHub redirects to another address, which has a short-lived key of
+        // its own. `ureq` doesn't send ours along.
+        let path = format!("/repos/{repository}/tarball/{commit}");
+        let response = readable(self.get(keys, &path, JSON)?)?;
+        Ok(response.into_body().into_reader())
+    }
+
+    fn every_page<P: DeserializeOwned, T>(
+        &self,
+        keys: &Keys,
+        path: &str,
+        items: impl Fn(P) -> Vec<T>,
+    ) -> Result<Vec<T>, Problem> {
+        const PER_PAGE: usize = 100;
+        let mut all = Vec::new();
+        for page in 1.. {
+            let path = format!("{path}?per_page={PER_PAGE}&page={page}");
+            let new = items(json(self.get(keys, &path, JSON)?)?);
+            let last = new.len() < PER_PAGE;
+            all.extend(new);
+            if last {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
     fn keys(&self, form: &[(&str, &str)]) -> Result<Result<Keys, Refusal>, Problem> {
         #[derive(Deserialize)]
         struct NewKeys {
@@ -242,6 +342,24 @@ fn json<T: DeserializeOwned>(mut response: Response<Body>) -> Result<T, Problem>
         }
     }
     Err(unexpected(response.status(), &body))
+}
+
+/// Passes on an answer about a repository if it is one that can be used.
+fn readable(mut response: Response<Body>) -> Result<Response<Body>, Problem> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    // GitHub also answers 403 when it has had too many requests.
+    let too_many = response
+        .headers()
+        .get("x-ratelimit-remaining")
+        .is_some_and(|left| left == "0");
+    match status {
+        StatusCode::NOT_FOUND => Err(Problem::NoAccess),
+        StatusCode::FORBIDDEN if !too_many => Err(Problem::NoAccess),
+        _ => Err(unexpected(status, &read(&mut response)?)),
+    }
 }
 
 /// GitHub's own message if there is one. Never the body itself, which can hold
@@ -632,5 +750,196 @@ mod tests {
         };
         let github = GitHub::new(addresses, "the-app");
         assert!(matches!(problem(github.code()), Problem::Unreachable));
+    }
+
+    /// A page of repositories, named by their full names.
+    fn repositories<'a>(names: impl IntoIterator<Item = &'a str>) -> Reply {
+        let repositories: Vec<_> = names
+            .into_iter()
+            .map(|full| {
+                let name = full.split_once('/').unwrap().1;
+                serde_json::json!({"name": name, "full_name": full})
+            })
+            .collect();
+        Reply::ok(serde_json::json!({"repositories": repositories}).to_string())
+    }
+
+    #[test]
+    fn repositories_are_found_on_every_page() {
+        let server = Server::start();
+        let github = github(&server);
+
+        server.prepare(Reply::ok(r#"{"installations": [{"id": 1}, {"id": 2}]}"#));
+        let mut full_page = vec!["someone/garden"; 99];
+        full_page.push("someone/my-tatty-plans");
+        server.prepare(repositories(full_page));
+        server.prepare(repositories(["someone/tatty-plans", "someone/kitchen"]));
+        server.prepare(repositories([
+            "a-club/Tatty-Plans",
+            "a-club/tatty-plans-old",
+            "someone/tatty-plans",
+        ]));
+        assert_eq!(
+            github.plans_repositories(&keys()).unwrap(),
+            ["a-club/Tatty-Plans", "someone/tatty-plans"]
+        );
+        let paths: Vec<_> = server.requests().into_iter().map(|r| r.path).collect();
+        assert_eq!(
+            paths,
+            [
+                "/user/installations?per_page=100&page=1",
+                "/user/installations/1/repositories?per_page=100&page=1",
+                "/user/installations/1/repositories?per_page=100&page=2",
+                "/user/installations/2/repositories?per_page=100&page=1",
+            ]
+        );
+
+        // The installations can take more than one page too.
+        let installations = vec![serde_json::json!({"id": 1}); 100];
+        let page = serde_json::json!({ "installations": installations });
+        server.prepare(Reply::ok(page.to_string()));
+        server.prepare(Reply::ok(r#"{"installations": []}"#));
+        for _ in 0..100 {
+            server.prepare(repositories([]));
+        }
+        assert!(github.plans_repositories(&keys()).unwrap().is_empty());
+        assert_eq!(
+            server.requests()[1].path,
+            "/user/installations?per_page=100&page=2"
+        );
+    }
+
+    #[test]
+    fn a_repository_can_be_closed_or_empty() {
+        const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+        let server = Server::start();
+        let github = github(&server);
+        let newest = |reply: Reply| {
+            server.prepare(reply);
+            github.newest_commit(&keys(), "someone/tatty-plans")
+        };
+
+        assert_eq!(newest(Reply::ok(COMMIT)).unwrap().as_deref(), Some(COMMIT));
+        let requests = server.requests();
+        assert_eq!(requests[0].path, "/repos/someone/tatty-plans/commits/main");
+        assert_eq!(
+            requests[0].header("accept"),
+            Some("application/vnd.github.sha")
+        );
+
+        for status in [409, 422] {
+            let reply = Reply::new(status, &[], r#"{"message": "No commit"}"#);
+            assert_eq!(newest(reply).unwrap(), None);
+        }
+        for status in [403, 404] {
+            let refusal = || Reply::new(status, &[("X-RateLimit-Remaining", "12")], "{}");
+            assert!(matches!(problem(newest(refusal())), Problem::NoAccess));
+            server.prepare(refusal());
+            let archive = github.archive(&keys(), "someone/tatty-plans", COMMIT);
+            assert!(matches!(problem(archive), Problem::NoAccess));
+        }
+        assert!(matches!(
+            problem(newest(Reply::new(401, &[], "{}"))),
+            Problem::SignInEnded
+        ));
+
+        // Too many requests say nothing about the repository.
+        let message = r#"{"message": "Slow down."}"#;
+        for (status, left) in [(403, "0"), (429, "12")] {
+            let reply = Reply::new(status, &[("X-RateLimit-Remaining", left)], message);
+            assert!(matches!(
+                problem(newest(reply)),
+                Problem::GitHub(text) if text == "Slow down."
+            ));
+        }
+
+        for odd in ["", "../../0123456789abcdef0123456789abcdef01", "0123456"] {
+            assert!(matches!(
+                problem(newest(Reply::ok(odd))),
+                Problem::GitHub(_)
+            ));
+        }
+    }
+
+    #[test]
+    fn the_key_does_not_follow_a_redirect() {
+        let server = Server::start();
+        let files = Server::start();
+        let github = github(&server);
+
+        let address = format!("{}/the-archive?token=short", files.other_address());
+        server.prepare(Reply::new(302, &[("Location", &address)], ""));
+        files.prepare(Reply::ok(b"\x1f\x8bplans"));
+        let mut archive = Vec::new();
+        github
+            .archive(&keys(), "someone/tatty-plans", "0123")
+            .ok()
+            .unwrap()
+            .read_to_end(&mut archive)
+            .unwrap();
+        assert_eq!(archive, b"\x1f\x8bplans");
+
+        let asked = server.requests();
+        assert_eq!(asked[0].path, "/repos/someone/tatty-plans/tarball/0123");
+        assert_eq!(asked[0].header("authorization"), Some("Bearer old-access"));
+        let sent = files.requests();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].path, "/the-archive?token=short");
+        assert_eq!(sent[0].header("authorization"), None);
+        assert!(!format!("{sent:?}").contains("old-access"));
+    }
+
+    #[test]
+    fn a_slow_download_goes_on_and_a_stuck_one_fails() {
+        let server = Server::start();
+        let limit = Duration::from_secs(1);
+        let github = github_with_limit(&server, limit);
+        let download = |reply: Reply| {
+            server.prepare(reply);
+            let mut text = String::new();
+            let archive = github.archive(&keys(), "someone/tatty-plans", "0123");
+            let mut archive = archive.ok().unwrap();
+            archive.read_to_string(&mut text).map(|_| text)
+        };
+
+        let started = Instant::now();
+        let slow = Reply::ok("the plans").slowly(limit / 5);
+        assert_eq!(download(slow).unwrap(), "the plans");
+        assert!(started.elapsed() > limit);
+
+        assert!(download(Reply::ok("the plans").stuck()).is_err());
+    }
+
+    #[test]
+    fn only_signing_in_posts() {
+        let server = Server::start();
+        let github = github(&server);
+
+        server.prepare(Reply::ok(CODE));
+        let code = github.code().unwrap();
+        server.prepare(Reply::ok(NEW_KEYS));
+        assert!(github.check(&code).is_ok());
+        server.prepare(Reply::ok(NEW_KEYS));
+        assert!(github.renew(&keys()).is_ok());
+        server.prepare(Reply::ok(r#"{"id": 42}"#));
+        assert!(github.account(&keys()).is_ok());
+        server.prepare(Reply::ok(r#"{"installations": [{"id": 1}]}"#));
+        server.prepare(repositories(["someone/tatty-plans"]));
+        assert!(github.plans_repositories(&keys()).is_ok());
+        server.prepare(Reply::ok("0".repeat(40)));
+        assert!(github.newest_commit(&keys(), "someone/tatty-plans").is_ok());
+        server.prepare(Reply::ok("the plans"));
+        assert!(github
+            .archive(&keys(), "someone/tatty-plans", "0123")
+            .is_ok());
+
+        let requests = server.requests();
+        assert_eq!(requests.len(), 8);
+        for request in requests {
+            let signs_in = ["/login/device/code", "/login/oauth/access_token"]
+                .contains(&request.path.as_str());
+            let expected = if signs_in { "POST" } else { "GET" };
+            assert_eq!(request.method, expected, "{}", request.path);
+        }
     }
 }
