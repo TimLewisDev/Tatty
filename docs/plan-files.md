@@ -15,6 +15,7 @@ The files are plain Markdown, so GitHub, Obsidian or any editor can show them.
 tatty-plans/
   Recipe app/                              a project
     Ideas.md                               its ideas for later
+    Settings.md                            whether its plans need a second approval
     RCP-4 Shopping list/                   a feature
       RCP-4 Shopping list - Tech Plan.md
       RCP-4 Shopping list - Tech Proposals.md
@@ -33,8 +34,9 @@ tatty-plans/
 | Decisions | Where each decision of the plan lives now. Written just before shipping |
 | `.tt/` | Unfinished parts, so that another thread can carry on |
 
-Everything is saved to `main`, so there is one current version for every thread
-to read. The formats are in
+What counts is on `main`, so there is one current version for every thread to read.
+Drafts are saved there too. Only a finished version that waits for a second approval
+is somewhere else: on a branch, in a pull request. The formats are in
 [`templates/`](../.claude/skills/tatty-common/templates).
 
 ## Identifiers
@@ -71,6 +73,40 @@ A plan from before there were owners gets its Owner line with the next decision 
 it. [What you decide](skills.md#what-you-decide) says what is the owner's to
 decide.
 
+## The second approval
+
+`Settings.md` is there only if the project's second approval was ever turned on. It
+says whether it is on, and who changed that last:
+
+```markdown
+- **Second approval:** on · changed by robin, 2026-03-01T08:00:00Z
+```
+
+[`approval.sh`](../.claude/skills/tatty-common/scripts/approval.sh) writes it. A
+project without the file has the second approval off. If the line can't be read, the
+scripts stop with an error and don't take it as off.
+
+While a version waits, the plan on `main` has a line that links its pull request:
+
+```markdown
+- **Waiting for approval:** [#12](https://github.com/acme/tatty-plans/pull/12) · revision 2 · holds WU3, WU5
+```
+
+- **A new plan** stays a `Draft` on `main`, and its Status says that it waits for
+  approval. The line has no `holds`.
+- **A change** leaves the signed-off plan on `main` in force. The units after `holds`
+  can't be handed over until the change is in effect or given up.
+
+Once it is approved, the version replaces the plan on `main`, and a new line under
+**Signed off by** takes the place of the waiting one. It names the approver, the
+time, the revision, the pull request and the commit that was approved:
+
+```markdown
+- **Approved by:** kim, 2026-03-05T10:15:00Z, revision 2, [#12](https://github.com/acme/tatty-plans/pull/12) at `1a2b3c4`
+```
+
+[How the second approval works](skills.md#the-second-approval) has the reasons.
+
 ## The four statuses
 
 The plan's **Status** line starts with one of four words.
@@ -99,13 +135,15 @@ reason. Nothing is lost: the full plan stays in Git history.
 
 Before a feature ships, the Decisions file lists every decision with a link to
 the code or documentation where it lives now, or the reason it ended. The plan
-can't be cut while an entry is missing. A dropped feature needs no such list.
+can't be cut while an entry is missing, or while a change to it waits for approval.
+A dropped feature needs no such list.
 
 ## The ideas list
 
 Each project has one `Ideas.md`, with one idea on each line. Ideas are wishes,
 never facts about the code. An idea leaves the list when a plan made from it is
-signed off, so giving up a draft loses nothing. If a signed-off feature is
+signed off, or with a second approval, when the approved plan takes effect. So
+giving up a draft loses nothing. If a signed-off feature is
 dropped, its idea goes back on the list unless you say otherwise.
 
 One idea is one line, however long, so that two threads can add ideas at the same
@@ -119,11 +157,11 @@ itself with `-h`.
 
 | Script | Writes |
 |---|---|
-| `save-plan.sh` | Commits one feature's folder and the ideas list, and pushes them to `main`. It also renames features and gives out identifiers |
+| `save-plan.sh` | Commits one feature's folder and the ideas list, or a project's settings, and pushes them to `main`. It also renames features and gives out identifiers. It refuses a first sign-off that lacks the second approval its project asks for |
 | `ship-plan.sh` | The Decisions file, and the record. It saves through `save-plan.sh` |
 | `proposals.sh`, `challenges.sh`, `questions.sh` | The proposals, the challenges and the question lists, including your answers |
 | `assemble.sh` | Puts a long document together from its parts in `.tt/` |
-| `approval.sh` | A version of a plan that was approved on GitHub, with a line in its header on who approved it. It checks the approval first, and saves through `save-plan.sh` |
+| `approval.sh` | A project's `Settings.md`, and a version of a plan that was approved on GitHub, with a line in its header on who approved it. It checks the approval first, and saves through `save-plan.sh` |
 | `units.sh` | Nothing. It reads the breakdown and the pull requests from GitHub, and prints where each unit stands |
 
 `save-plan.sh` is the only way a thread pushes to `main`. It never forces a push:
