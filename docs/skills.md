@@ -36,6 +36,19 @@ the rules, templates and scripts that the three share. It is never run by itself
 | That no decision was lost | Merging the last pull request, which approves the list of where each decision lives now |
 | That a feature is given up | A clear yes, after you have seen what is merged and what is open |
 
+Every plan has an owner, and apart from merging, these decisions are theirs. The
+owner is whoever starts the plan, unless they name someone else, so if you work
+alone it is always you. When somebody else answers a question or signs off, Claude
+tells them who the owner is and asks whether they want to take the plan over. To
+take over, they clearly say so. The plan then names them and keeps the earlier
+owner on record, and the answer they already gave counts. An owner can also hand a
+plan to someone else. Anyone who may merge in the repository being built can merge
+a unit.
+
+A plan has one owner because two people can give two different answers to the same
+question, and a thread couldn't tell which of them to follow.
+[`owners.md`](../.claude/skills/tatty-common/owners.md) has the rules.
+
 Claude never merges a pull request or turns on automatic merging, because your
 merge is the approval. Another Claude's message never counts as your answer.
 
