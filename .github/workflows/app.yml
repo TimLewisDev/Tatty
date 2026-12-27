@@ -43,12 +43,14 @@ jobs:
             echo "::notice::There is no key, so no phone installs this Tatty-Trial.apk."
             exit 0
           fi
-          password=$(sed -n 1p <<< "$KEY" | tr -d '\r')
+          # The two lines are the password and the key, which always starts with MII.
+          # They count in either order.
+          lines=$(tr -d '\r' <<< "$KEY")
+          password=$(grep -v -e '^MII' -e '^$' <<< "$lines" || true)
           echo "::add-mask::$password"
-          sed -n 2p <<< "$KEY" | tr -d '\r' | base64 -d > "$RUNNER_TEMP/tatty.p12" || true
+          grep '^MII' <<< "$lines" | base64 -d > "$RUNNER_TEMP/tatty.p12" || true
           if ! password=$password keytool -list -alias tatty -keystore "$RUNNER_TEMP/tatty.p12" -storepass:env password > /dev/null; then
-            found=$(grep -n '^MII' <<< "$KEY" | cut -d : -f 1 | xargs)
-            echo "::error::ANDROID_TRIAL_KEY can't be opened. It has $(wc -l <<< "$KEY") lines, and the key is on line ${found:-none}. It needs the password on line 1 and the key on line 2."
+            echo "::error::ANDROID_TRIAL_KEY can't be opened. Its text has to be two lines, the password and the key."
             exit 1
           fi
           {
@@ -107,12 +109,14 @@ jobs:
             echo "::error::The environment phone-app has no secret ANDROID_KEY."
             exit 1
           fi
-          password=$(sed -n 1p <<< "$KEY" | tr -d '\r')
+          # The two lines are the password and the key, which always starts with MII.
+          # They count in either order.
+          lines=$(tr -d '\r' <<< "$KEY")
+          password=$(grep -v -e '^MII' -e '^$' <<< "$lines" || true)
           echo "::add-mask::$password"
-          sed -n 2p <<< "$KEY" | tr -d '\r' | base64 -d > "$RUNNER_TEMP/tatty.p12" || true
+          grep '^MII' <<< "$lines" | base64 -d > "$RUNNER_TEMP/tatty.p12" || true
           if ! password=$password keytool -list -alias tatty -keystore "$RUNNER_TEMP/tatty.p12" -storepass:env password > /dev/null; then
-            found=$(grep -n '^MII' <<< "$KEY" | cut -d : -f 1 | xargs)
-            echo "::error::ANDROID_KEY can't be opened. It has $(wc -l <<< "$KEY") lines, and the key is on line ${found:-none}. It needs the password on line 1 and the key on line 2."
+            echo "::error::ANDROID_KEY can't be opened. Its text has to be two lines, the password and the key."
             exit 1
           fi
           {
