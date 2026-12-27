@@ -44,8 +44,9 @@ implementation approach; minimise system churn; avoid speculative abstractions
 or extensibility work; and avoid introducing new frameworks, dependencies,
 infrastructure or architectural patterns unless explicitly required.
 
-**The existing codebase is the primary architectural constraint and source of
-truth.** When the intake or the engineer's wishes conflict with an established
+**The existing codebase is the primary architectural constraint.** What counts
+as true, and what other plans can be used for, is in
+[`source-of-truth.md`](source-of-truth.md). When the intake or the engineer's wishes conflict with an established
 pattern, the pattern wins until the engineer decides otherwise through a
 Critical Decision.
 
@@ -68,9 +69,14 @@ a vault, relative Markdown links elsewhere).
 **Saving.** A thread's own disk does not last, so the plans repository is where
 a plan lives. End every stage with `save-plan.sh "<feature folder>"
 "<message>"`, one commit per stage, which saves that folder to the repository's
-`main`. Save as well before ending a turn that waits for an answer. The Status
-line says `Draft` until sign-off. Plans are private: nothing from them is
-copied into a public repository.
+`main`. Save as well before ending a turn that waits for an answer. Plans are
+private: nothing from them is copied into a public repository.
+
+**Status.** The Status line starts with one of four words: `Draft` until
+sign-off, `Signed off` after it, `Shipped` once everything is merged and
+documented, or `Dropped` when the engineer gives the feature up. A shipped or
+dropped plan is cut to a short record (`templates/record.md`).
+`source-of-truth.md` says what each can be used for.
 
 **IDs.** Every agreed item gets a stable ID when it's agreed. IDs are never
 renumbered or reused.

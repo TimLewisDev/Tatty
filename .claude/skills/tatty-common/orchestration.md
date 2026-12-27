@@ -87,8 +87,11 @@ A thread **may**, without asking:
 
 - create its own branch, commit to it and push it;
 - open pull requests from that branch, edit them and mark them ready;
-- save a feature's folder to `main` of the plans repository, with
-  `save-plan.sh "<feature folder>" "<message>"` and in no other way.
+- save a feature's folder, or a project's ideas list, to `main` of the plans
+  repository, with `save-plan.sh` and in no other way. Cutting a finished or
+  dropped plan with `ship-plan.sh` saves through it too;
+- when the engineer has dropped a feature: close its open pull requests, and open
+  one with only documentation, from its own branch, for what was already merged.
 
 A thread **never**:
 
@@ -108,6 +111,8 @@ private project, into it: not in code, comments, tests, examples or commit
 messages, and not in a pull request's title, description or comments. Describe
 the change in your own words and use made-up names in examples. The one
 exception is the `Tatty-Unit:` line that says which unit a pull request builds.
+It names the feature by its identifier, such as `ABC-4`, so that no feature name
+appears there.
 
 ## 6. Scripts
 

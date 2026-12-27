@@ -21,6 +21,9 @@ longer reference.
 
 ## Authority and contradictions
 
+- `source-of-truth.md` says what counts as true: the code, then its
+  documentation. A `Draft`, `Signed off`, `Shipped` or `Dropped` plan is never
+  evidence of how things work.
 - The existing codebase is the primary architectural constraint.
 - Never invent agreement. Unknowns become questions.
 - When a reply comes in, check its answers together against everything agreed.
@@ -49,8 +52,8 @@ longer reference.
 ## Safety
 
 - A planning thread writes no production code.
-- It saves the feature's folder to the plans repository's `main` with
-  `save-plan.sh`. It never merges a pull request and never pushes to another
+- It saves the feature's folder and the project's ideas list to the plans
+  repository's `main` with `save-plan.sh`. It never merges a pull request and never pushes to another
   thread's branch.
 - Never copy plan text or a private project's name into a public repository.
 - Do not silently change a closed stage.

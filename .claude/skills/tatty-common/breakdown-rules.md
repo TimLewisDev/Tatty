@@ -8,9 +8,14 @@ the `tatty-common` folder.
 ## Authority order
 
 1. Existing codebase, on the plan's base branch
-2. Explicit engineer instructions
-3. The Tech Plan
-4. The Task Breakdown
+2. The documentation in its repository
+3. Explicit engineer instructions
+4. The Tech Plan
+5. The Task Breakdown
+
+The first two only say how things are today. What gets built is the engineer's
+decision, as the plan records it. [`source-of-truth.md`](source-of-truth.md) has
+the rules, and what to do when the code and its documentation disagree.
 
 A card never overrides the plan. If a card and the plan disagree, the plan
 wins. If the plan and the codebase disagree, escalate a Critical Decision. Only
@@ -28,7 +33,10 @@ No document records progress. Each unit is built in one pull request, whose
 description names the unit and the plan revision it was built from, on a line of
 its own:
 
-`Tatty-Unit: <project>/<feature> <unit> r<revision>`
+`Tatty-Unit: <identifier> <unit> r<revision>`
+
+The identifier is the feature's own, such as `ABC-4`. Only a feature whose folder
+name has none is named as `<project>/<folder>` instead.
 
 | State | Meaning |
 |---|---|
@@ -100,7 +108,16 @@ observed through a later task belongs in the same work unit as that later task.
   belongs to exactly one unit.
 - **No shared files with a unit built at the same time.** If two units change
   the same file, make one depend on the other. Otherwise prefer units that can
-  be built side by side.
+  be built side by side. Documentation is the exception (`README.md`,
+  `CLAUDE.md`, `AGENTS.md` and anything in a `docs/` folder): units may share a
+  page, and the one merged second settles a clash.
+- **Documents what it changes.** A unit's pull request also updates the
+  documentation that the unit makes untrue.
+
+**A feature has exactly one last unit**, which every other unit comes before,
+directly or through others. Add a small closing unit if there is none. The last
+one also accounts for every decision in the plan, so that the plan can be cut
+once it is merged.
 
 Draw unit boundaries where the engineer would naturally stop to test. Group
 checks that need the same engineer action into the same unit.
