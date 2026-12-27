@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# ship-plan.sh: account for every decision of a finished plan.
+# ship-plan.sh: account for every decision of a finished plan, and cut the plan
+# of a shipped or dropped feature to a short record.
 set -euo pipefail
 export LC_ALL=C
 
@@ -7,6 +8,8 @@ usage() {
 	cat >&2 <<'EOF'
 usage: ship-plan.sh list "<feature folder>"
        ship-plan.sh check "<feature folder>"
+       ship-plan.sh cut "<feature folder>" --what "<one sentence>"
+                    [--docs "<link>"]... [--name "<new folder name>"]
 
 The folder is <project>/<feature>/ in a checkout of the plans repository. It
 holds "<feature> - Tech Plan.md".
@@ -20,10 +23,22 @@ list   writes "<feature> - Decisions.md" beside the plan: a row for every
        words have changed. Any other text in the file is not kept.
 check  prints a line for every entry that has no row or an empty last cell, and
        one if the list was made from another revision of the plan.
+cut    replaces the plan with its record, removes every other file in the
+       folder, and pushes that to main with save-plan.sh. The record links to
+       the full plan in Git history. --name also gives the folder a new name.
+       A plan that is cut already is left alone. Refused unless the folder is
+       the same as on GitHub, and
+         - a signed-off feature has every unit merged, a clean check and at
+           least one --docs;
+         - a dropped feature has no open pull request for a unit.
+       If the save fails, the folder is put back as it was.
 
-Exit: 0 written, or clean
-      1 check found something, or the plan needs no list
-      2 usage or environment error
+The plans repository is found as units.sh finds it: tatty-plans, owned by the
+owner of the repository this script is in, or TATTY_PLANS_REPO=<owner>/<name>.
+
+Exit: 0 written, clean, cut, or cut before
+      1 check found something, or the cut is refused; every reason is printed
+      2 usage or environment error, including a cut that could not be saved
 EOF
 	exit 2
 }
@@ -32,11 +47,26 @@ die() { echo "ship-plan.sh: $*" >&2; exit 2; }
 refuse() { echo "ship-plan.sh: $*" >&2; exit 1; }
 
 here=$(cd "$(dirname "$0")" && pwd)
-case "${1:-}" in list | check) cmd=$1 ;; *) usage ;; esac
+case "${1:-}" in list | check | cut) cmd=$1 ;; *) usage ;; esac
 shift
 [ $# -ge 1 ] && [ -n "$1" ] || usage
 arg=$1
 shift
+what= newname= docs=()
+if [ $cmd = cut ]; then
+	while [ $# -gt 0 ]; do
+		[ $# -ge 2 ] && [ -n "$2" ] || usage
+		case "$2" in *$'\n'*) die "$1 must be one line" ;; esac
+		case "$1" in
+			--what) what=$2 ;;
+			--docs) docs+=("$2") ;;
+			--name) newname=$2 ;;
+			*) usage ;;
+		esac
+		shift 2
+	done
+	[ -n "$what" ] || usage
+fi
 [ $# -eq 0 ] || usage
 
 T=$(mktemp -d)
@@ -203,3 +233,193 @@ case $cmd in
 	list) open_folder; write_list; exit 0 ;;
 	check) open_folder; check_list || exit 1; echo "every entry has a place"; exit 0 ;;
 esac
+
+# From here on: cut
+
+plans=${TATTY_PLANS_REPO:-}
+if [ -z "$plans" ]; then
+	url=$(git -C "$here" remote get-url origin 2>/dev/null) ||
+		die "can't tell who owns this repository; set TATTY_PLANS_REPO=<owner>/<name>"
+	owner=$(printf '%s\n' "$url" | sed 's#/*$##; s#/[^/]*$##; s#.*[/:]##')
+	[ -n "$owner" ] || die "can't tell who owns this repository; set TATTY_PLANS_REPO=<owner>/<name>"
+	plans="$owner/tatty-plans"
+fi
+
+# url_path <path>: percent-encoded, slashes kept
+url_path() {
+	local s=$1 i c
+	for ((i = 0; i < ${#s}; i++)); do
+		c=${s:i:1}
+		case "$c" in
+			[a-zA-Z0-9._~/-]) printf '%s' "$c" ;;
+			*) printf '%%%02X' "$(($(printf '%d' "'$c") & 255))" ;;
+		esac
+	done
+}
+
+# The folder is gone once it was cut under a new name, so find it from its parent
+if [ -d "$arg" ]; then dir=$arg last=; else dir=$(dirname "$arg") last=$(basename "$arg"); fi
+[ -d "$dir" ] || die "no such folder: $dir"
+top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || die "not in a Git checkout: $arg"
+rel=$(git -C "$dir" rev-parse --show-prefix)$last
+rel=${rel%/}
+case "$rel" in
+	.git | .git/* | */*/* | /*) die "not a <project>/<feature> folder: $rel" ;;
+	*/*) ;;
+	*) die "not a <project>/<feature> folder: ${rel:-the top of the checkout}" ;;
+esac
+case "$newname" in */* | . | .. | .git) die "not a folder name: $newname" ;; esac
+project=${rel%%/*} name=${rel#*/}
+[ "$newname" != "$name" ] || newname=
+new="$project/${newname:-$name}"
+# Folder names are taken literally, so a * or [ in one matches only itself.
+g() { git --literal-pathspecs -C "$top" "$@"; }
+
+g fetch -q origin '+refs/heads/main:refs/remotes/origin/main' || die "can't read main from origin"
+commit=$(g rev-parse origin/main)
+# main_plan <project>/<folder>: put its plan, as it is on main, in $T/plan
+main_plan() { g show "$commit:$1/${1#*/} - Tech Plan.md" >"$T/plan" 2>/dev/null; }
+
+for f in "$new" "$rel"; do
+	main_plan "$f" || continue
+	status=$(field Status "$T/plan")
+	case "$status" in
+		Shipped | Shipped[!a-zA-Z0-9]*) ;;
+		Dropped | Dropped[!a-zA-Z0-9]*)
+			[ "$(g ls-tree -r --name-only "$commit" -- "$f" | wc -l)" -eq 1 ] && [ -n "$(field "Full plan" "$T/plan")" ] || continue ;;
+		*) continue ;;
+	esac
+	echo "$f is cut already: $status"
+	exit 0
+done
+main_plan "$rel" || refuse "there is no plan for $rel on GitHub"
+[ -d "$top/$rel" ] || refuse "$rel is on GitHub but not in this checkout. Bring the checkout up to date first"
+
+: >"$T/reasons"
+reason() { printf -- '- %s\n' "$1" >>"$T/reasons"; }
+# more <file>: the lines that belong to the last reason
+more() { sed 's/^/    /' "$1" >>"$T/reasons"; }
+
+# Compare the files themselves with GitHub, in an index of their own. The commit
+# that is checked out may be behind, and ignored files would be lost as well.
+export GIT_INDEX_FILE="$T/index"
+g read-tree "$commit" && g add -A -f -- "$rel" || die "can't compare $rel with GitHub"
+g -c core.quotePath=false diff --cached --no-renames --name-only "$commit" -- "$rel" >"$T/changed" || die "can't compare $rel with GitHub"
+unset GIT_INDEX_FILE
+if [ -s "$T/changed" ]; then
+	reason "these files are not the same as on GitHub. Save them, or bring the checkout up to date:"
+	more "$T/changed"
+fi
+
+id=
+if [ -n "$newname" ]; then
+	if [ -e "$top/$new" ] || g cat-file -e "$commit:$new" 2>/dev/null; then reason "$new already exists"; fi
+	id=${newname%% *}
+	{ [[ $id =~ ^[A-Z]{2,5}-[1-9][0-9]*$ ]] && [ "$id" != "$newname" ]; } ||
+		reason "the new name must start with an identifier such as ABC-4 and a space: $newname"
+else
+	id=$(field ID "$T/plan")
+	[ -n "$id" ] || reason "the plan has no identifier. Give the folder a name that starts with one, with --name"
+fi
+
+# units_in <state>...: the units that units.sh gives one of these states
+units_in() { S=" $* " awk -F '\t' '/^#/ { next } index(ENVIRON["S"], " " $2 " ") { print $1 " is " $2 ($3 == "-" ? "" : ": " $3) }' "$T/units"; }
+: >"$T/units"
+case "$status" in
+	"Signed off"*)
+		form=shipped
+		if ! bash "$here/units.sh" "$rel" >"$T/units" 2>"$T/err"; then
+			reason "the units can't be read:"; more "$T/err"
+		elif ! grep -qv '^#' "$T/units"; then
+			reason "the feature has no units"
+		else
+			units_in waiting ready building in-review out-of-date >"$T/open"
+			if [ -s "$T/open" ]; then reason "not every unit is merged:"; more "$T/open"; fi
+		fi
+		plan="$top/$rel/$name - Tech Plan.md" list="$top/$rel/$name - Decisions.md"
+		if [ -f "$plan" ] && ! check_list >"$T/check"; then reason "the list of decisions is not finished:"; more "$T/check"; fi
+		[ ${#docs[@]} -gt 0 ] || reason "nothing says where the feature is documented: give at least one --docs" ;;
+	Dropped*)
+		form=dropped
+		if ! bash "$here/units.sh" "$rel" >"$T/units" 2>"$T/err"; then
+			reason "the units can't be read:"; more "$T/err"
+		else
+			units_in building in-review out-of-date >"$T/open"
+			if [ -s "$T/open" ]; then reason "a unit still has an open pull request:"; more "$T/open"; fi
+		fi ;;
+	*) reason "only a signed-off or dropped plan can be cut, but its Status is: ${status:-missing}" ;;
+esac
+[ ! -s "$T/reasons" ] || refuse "$rel can't be cut:
+$(cat "$T/reasons")"
+
+# joined <separator>: the lines read, on one line, or "none"
+joined() { SEP=$1 awk '!seen[$0]++ { out = out (n++ ? ENVIRON["SEP"] : "") $0 } END { print n ? out : "none" }'; }
+prs=$(awk -F '\t' '!/^#/ && $3 != "-" { n = $3; sub(/.*\//, "", n); print "[#" n "](" $3 ")" }' "$T/units" | joined ", ")
+unticked=$(awk -F '\t' '!/^#/ { for (i = 4; i <= NF; i++) print $i }' "$T/units" | joined "; ")
+documented=$(printf '%s\n' ${docs[@]+"${docs[@]}"} | sed '/^$/d' | joined ", ")
+full="https://github.com/$plans/tree/$commit/$(url_path "$rel")"
+[ $form = dropped ] || status="Shipped $(date +%F)"
+title=${newname:-$name}
+if [[ $title =~ ^[A-Z]{2,5}-[1-9][0-9]*\ (.+)$ ]]; then title=${BASH_REMATCH[1]}; fi
+
+# The record, from its template: the first form is the shipped one, the second
+# the dropped one
+FORM=$form TITLE=$title STATUS=$status ID=$id WHAT=$what DOCS=$documented PRS=$prs LEFT=$unticked FULL=$full awk '
+	BEGIN {
+		v["Status"] = ENVIRON["STATUS"]; v["ID"] = ENVIRON["ID"]; v["What shipped"] = v["What was merged"] = ENVIRON["WHAT"]
+		v["Documented in"] = ENVIRON["DOCS"]; v["Pull requests"] = ENVIRON["PRS"]; v["Left unticked"] = ENVIRON["LEFT"]
+		v["Full plan"] = ENVIRON["FULL"]; want = ENVIRON["FORM"] == "shipped" ? 1 : 2
+	}
+	{ sub(/\r$/, "") }
+	/^```markdown$/ { inside = ++form == want; next }
+	/^```$/ { inside = 0; next }
+	!inside { next }
+	/^# / { print "# " ENVIRON["TITLE"]; next }
+	match($0, /^- \*\*[^*]*:\*\*/) {
+		f = substr($0, 5, RLENGTH - 7)
+		if (!(f in v)) { print "ship-plan.sh: the record has a line that is not known here: " f | "cat >&2"; bad = 1; exit }
+		print "- **" f ":** " v[f]; n++; next
+	}
+	{ print }
+	END { exit bad || n != 7 }' "$here/../templates/record.md" >"$T/record" || die "can't fill in templates/record.md"
+
+before=$(g rev-parse HEAD)
+# put_back: undo a cut that was not saved. What is removed here is on GitHub, in
+# the commit that the folder was compared with.
+put_back() {
+	g reset -q --soft "$before" || return 1
+	if [ -n "$newname" ]; then
+		g rm -r -q --cached --ignore-unmatch -- "$new" && rm -rf -- "${top:?}/$new" || return 1
+	fi
+	rm -rf -- "${top:?}/$rel"
+	g checkout -q "$commit" -- "$rel" || return 1
+	# save-plan.sh commits the ideas list with the folder; it stays as a change
+	g reset -q -- "$project/Ideas.md" 2>/dev/null || true
+}
+(
+	shopt -s dotglob nullglob
+	for f in "$top/$rel"/*; do
+		[ "${f##*/}" = "$name - Tech Plan.md" ] || rm -rf -- "$f"
+	done
+	cat "$T/record" >"$top/$rel/$name - Tech Plan.md"
+) || { put_back || true; die "can't write the record in $rel"; }
+
+msg="$id $title: $form, plan cut to its record"
+rc=0
+if [ -n "$newname" ]; then
+	bash "$here/save-plan.sh" --rename "$top/$rel" "$newname" "$msg" >"$T/save" 2>&1 || rc=$?
+else
+	bash "$here/save-plan.sh" "$top/$rel" "$msg" >"$T/save" 2>&1 || rc=$?
+fi
+if [ $rc -ne 0 ]; then
+	cat "$T/save" >&2
+	put_back || die "the cut was not saved, and $rel could not be put back. The full plan is safe on GitHub. To get it back here:
+git checkout $commit -- '$rel'"
+	echo "ship-plan.sh: the cut was not saved. Nothing has reached GitHub, and $rel is here as it was. Settle what is said above, then run the same cut again" >&2
+	exit $rc
+fi
+
+cat "$T/save"
+grep '^# .* also named by ' "$T/units" || true
+echo "record: https://github.com/$plans/blob/main/$(url_path "$new/${new#*/} - Tech Plan.md")"
+echo "full plan: $full"
