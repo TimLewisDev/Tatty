@@ -1,14 +1,50 @@
 :root {
   color-scheme: light dark;
   font-family: "Segoe UI", system-ui, sans-serif;
+  --line: color-mix(in srgb, currentColor 20%, transparent);
+  --shade: color-mix(in srgb, currentColor 8%, transparent);
 }
 
-/* The list scrolls on its own, so that the buttons stay in view. */
 body {
   display: flex;
-  flex-direction: column;
   height: 100vh;
   margin: 0;
+}
+
+/* The list, and the document beside it. Each scrolls on its own, so that the
+   buttons above them stay in view. */
+#list,
+#reader {
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+#list {
+  display: flex;
+}
+
+#reader {
+  display: none;
+}
+
+.reading #reader {
+  display: flex;
+}
+
+/* Without enough room, the document takes the place of the list. */
+.reading #list {
+  display: none;
+}
+
+@media (min-width: 760px) {
+  .reading #list {
+    display: flex;
+    flex: none;
+    width: 300px;
+    border-right: 1px solid var(--line);
+    box-sizing: border-box;
+  }
 }
 
 header {
@@ -35,25 +71,6 @@ h2 {
   overflow-wrap: anywhere;
 }
 
-ul {
-  margin: 0 0 24px;
-  padding: 0;
-  list-style: none;
-}
-
-li {
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 8px 0;
-  border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-  overflow-wrap: anywhere;
-}
-
-.status {
-  text-align: right;
-}
-
 p {
   margin: 16px 0 0;
   overflow-wrap: anywhere;
@@ -64,9 +81,12 @@ p:empty {
 }
 
 button {
-  margin-top: 16px;
   padding: 6px 14px;
   font: inherit;
+}
+
+header button {
+  margin-top: 16px;
 }
 
 /* Large, because it is typed over. One click selects all of it. */
@@ -81,4 +101,217 @@ button {
   display: flex;
   flex-wrap: wrap;
   gap: 0 4px;
+}
+
+/* The features: a list of buttons that look like lines of text. */
+#projects ul {
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+
+#projects li {
+  border-top: 1px solid var(--line);
+}
+
+#projects button {
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+#projects button {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 24px;
+}
+
+#projects button:hover {
+  background: var(--shade);
+}
+
+.status {
+  opacity: 0.75;
+}
+
+#bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+#feature-name {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+}
+
+#documents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+#documents button {
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+#documents button[aria-current] {
+  background: var(--shade);
+  border-color: currentColor;
+  font-weight: 600;
+}
+
+#reader-message {
+  padding: 0 16px;
+}
+
+#page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+#page:focus-visible {
+  outline-offset: -2px;
+}
+
+/* What a document is made of. */
+#page > * {
+  max-width: 48em;
+}
+
+#page > :first-child {
+  margin-top: 0;
+}
+
+#page :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.5em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+#page h1 {
+  font-size: 24px;
+}
+
+#page h2 {
+  font-size: 20px;
+}
+
+#page h3 {
+  font-size: 17px;
+}
+
+#page :is(h4, h5, h6) {
+  font-size: 1em;
+}
+
+#page :is(p, ul, ol, pre, blockquote),
+#page .wide {
+  margin: 0 0 12px;
+}
+
+#page :is(ul, ol) {
+  padding-left: 1.6em;
+}
+
+#page li {
+  margin-bottom: 4px;
+}
+
+#page li :is(p, ul, ol) {
+  margin-bottom: 4px;
+}
+
+#page .task {
+  display: flex;
+  gap: 8px;
+  margin-left: -1.6em;
+}
+
+#page .task > input {
+  flex: none;
+  height: 1.5em;
+  margin: 0;
+}
+
+#page .task > div {
+  min-width: 0;
+}
+
+#page blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--line);
+}
+
+#page code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--shade);
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 0.9em;
+}
+
+/* What is too wide scrolls sideways by itself. */
+#page pre,
+#page .wide {
+  overflow-x: auto;
+}
+
+#page pre {
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--shade);
+}
+
+#page pre code {
+  padding: 0;
+  background: none;
+}
+
+#page > .wide {
+  max-width: 100%;
+}
+
+/* Words stay whole here, or the columns would shrink instead of scrolling. */
+#page table {
+  border-collapse: collapse;
+  overflow-wrap: break-word;
+}
+
+#page :is(th, td) {
+  min-width: 8em;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+#page :is(th, td):first-child {
+  min-width: 0;
+}
+
+#page hr {
+  margin: 24px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
 }

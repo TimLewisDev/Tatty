@@ -41,9 +41,13 @@ function drawProject(project) {
   const features = document.createElement("ul");
   for (const feature of project.features) {
     const item = document.createElement("li");
+    const button = document.createElement("button");
     const status = element("span", feature.status);
     status.className = "status";
-    item.append(element("span", feature.name), status);
+    button.type = "button";
+    button.append(element("span", feature.name), status);
+    button.addEventListener("click", () => openFeature(project.name, feature.name));
+    item.append(button);
     features.append(item);
   }
   section.append(element("h2", project.name), features);
@@ -62,14 +66,25 @@ function drawRepository(name) {
   return button;
 }
 
-/** Draws the whole window, without a sign-in or a wait that is under way. */
+/** The projects in the list, to see whether they have changed. */
+let drawnProjects;
+
+/** Makes the list anew only if it changed, so that no button goes while it is used. */
+function drawProjects(found) {
+  const next = JSON.stringify(found);
+  if (next === drawnProjects) return;
+  drawnProjects = next;
+  projects.replaceChildren(...found.map(drawProject));
+}
+
+/** Draws the header and the list, without a sign-in or a wait that is under way. */
 function draw(view) {
   setText(message, view.message ?? "");
   setText(code, "");
   setText(leftOut, view.leftOut ?? "");
   setText(got, view.got === null ? "" : `Last updated ${new Date(view.got).toLocaleString()}`);
   repositories.replaceChildren(...view.repositories.map(drawRepository));
-  projects.replaceChildren(...view.projects.map(drawProject));
+  drawProjects(view.projects);
 
   openCode.hidden = cancel.hidden = openAuthorizations.hidden = true;
   openAccess.hidden = checkAgain.hidden = !view.noAccess;
@@ -78,9 +93,9 @@ function draw(view) {
   signOut.hidden = !view.signedIn;
 }
 
-/** Turns every button off or on, apart from Cancel. */
+/** Turns the buttons of the header off or on, apart from Cancel. */
 function setBusy(busy) {
-  for (const button of document.querySelectorAll("button")) {
+  for (const button of document.querySelectorAll("header button")) {
     button.disabled = busy && button !== cancel;
   }
 }
@@ -90,9 +105,10 @@ let newest = 0;
 let timer;
 
 /**
- * Runs one action at a time, with the buttons off until it is done. It takes the
- * place of one that is still waiting. `action` gets a function that says whether
- * something else has taken its own place.
+ * Runs one action at a time, with the header's buttons off until it is done. It
+ * takes the place of one that is still waiting. `action` gets a function that says
+ * whether something else has taken its own place. Reading a plan isn't such an
+ * action, so it works meanwhile.
  */
 async function run(action) {
   const number = ++newest;
@@ -205,4 +221,8 @@ cancel.addEventListener("click", stopWaiting);
 signIn.addEventListener("click", () => run(startSignIn));
 refresh.addEventListener("click", () => run(update));
 signOut.addEventListener("click", () => run(endOnThisPc));
-run(showPlans);
+
+// By then the reader is loaded too.
+document.addEventListener("DOMContentLoaded", () => {
+  run(showPlans);
+});
