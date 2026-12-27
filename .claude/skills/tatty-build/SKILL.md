@@ -18,8 +18,8 @@ One thread builds one unit and opens one pull request. The engineer's merge is
 their approval, so this skill never merges.
 
 `<common>` is `${CLAUDE_SKILL_DIR}/../tatty-common`. Before building, read
-`<common>/orchestration.md`, `<common>/source-of-truth.md` and
-`<common>/breakdown-rules-compact.md`.
+`<common>/orchestration.md`, `<common>/source-of-truth.md`,
+`<common>/owners.md` and `<common>/breakdown-rules-compact.md`.
 
 A feature is named by its identifier, such as `ABC-4`, or as
 `<project>/<feature>`. If the request names it loosely, find its folder in the
@@ -140,9 +140,14 @@ the answer looks obvious.
    your recommendation. Other units carry on.
 4. End the turn. Work on another task of the unit only if no answer could
    change it.
-5. When the engineer answers here, attach their own message and ask the project
-   to pass it to the planning thread, so that they are not asked again. Only
-   the planning thread changes the plan. Never edit the plan or the breakdown.
+5. An answer counts only when it is the plan owner's (`<common>/owners.md`). When
+   the owner answers here, attach their own message and ask the project to pass it
+   to the planning thread, so that they are not asked again. If this thread's
+   engineer isn't the owner, tell them who is, and that they can take the plan
+   over. If they do, pass that on in the same way, with their message and the
+   answer they gave. If the plan has no owner, pass the answer on and say that
+   its writer becomes the owner. Only the planning thread changes the plan. Never
+   edit the plan or the breakdown.
 6. Carry on once the plans repository has the answer. If the unit's **Needs
    revision** is now newer than the label, go to step 6. If the planning thread
    says that the plan needs no change, carry on from where you stopped.
