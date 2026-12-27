@@ -25,6 +25,10 @@ A plan also names its owner, by GitHub login, on the line "- **Owner:** <login>"
 under the ID line. Anything after the login is left alone. A new folder must have
 the line. A folder that is on main without one can still be saved and renamed.
 
+If the project's Settings.md on main turns the second approval on, a plan can only
+become Signed off with a line "- **Approved by:** ..." in its header, which
+approval.sh writes. A plan that is signed off on main already is saved without it.
+
 Commits only that folder, and the project's Ideas.md if it changed, and pushes
 the commit to main. Settings.md is only saved by itself. Other changed files stay
 as they are. If another thread saved first, the commit is moved on top of theirs
@@ -39,8 +43,8 @@ line by line. Never forces a push.
 
 Exit: 0 saved, or nothing to save
       1 the plan's status, identifier or owner is missing or wrong, the
-        identifier is taken, the save conflicts with another one, or commits
-        from elsewhere are waiting to be pushed
+        identifier is taken, a second approval is missing, the save conflicts
+        with another one, or commits from elsewhere are waiting to be pushed
       2 usage or environment error, including a push that keeps failing
 EOF
 	exit 2
@@ -158,25 +162,26 @@ fi
 branch=$(g symbolic-ref -q --short HEAD) || branch="no branch"
 [ "$branch" = main ] || die "the plans checkout is on $branch; plans are saved from main"
 
+# field <name> <file>: the text of the first line for that field in the file's
+# header. The text below the first "## " heading may quote such a line.
+field() {
+	F="- **$1:**" awk '
+		{ sub(/\r$/, "") }
+		/^## / { below = 1 }
+		index($0, ENVIRON["F"]) == 1 && !found && !below {
+			$0 = substr($0, length(ENVIRON["F"]) + 1); gsub(/^[ \t]+|[ \t]+$/, ""); print; found = 1 }' "$2"
+}
 id= owner=
 if [ $mode != file ]; then
 	plan="$top/$rel/${rel#*/} - Tech Plan.md"
 	[ -f "$plan" ] || refuse "no plan to save: $plan"
-	# field <name>: the text of the first line for that field in the plan's
-	# header. The text below the first "## " heading may quote such a line.
-	field() {
-		F="- **$1:**" awk '
-			{ sub(/\r$/, "") }
-			/^## / { below = 1 }
-			index($0, ENVIRON["F"]) == 1 && !found && !below {
-				$0 = substr($0, length(ENVIRON["F"]) + 1); gsub(/^[ \t]+|[ \t]+$/, ""); print; found = 1 }' "$plan"
-	}
-	status=$(field Status)
+	status=$(field Status "$plan")
 	printf '%s\n' "$status" | grep -qE '^(Draft|Signed off|Shipped|Dropped)([^[:alnum:]]|$)' ||
 		refuse "the plan's Status must start with Draft, Signed off, Shipped or Dropped, but is: ${status:-missing}"
-	id=$(field ID)
+	id=$(field ID "$plan")
 	[ -z "$id" ] || [[ $id =~ ^$ID$ ]] || refuse "the plan's ID must look like ABC-4, but is: $id"
-	owner=$(field Owner)
+	approved=$(field "Approved by" "$plan")
+	owner=$(field Owner "$plan")
 	[ -z "$owner" ] || [[ ${owner%%[[:space:]]*} =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] ||
 		refuse "the plan's Owner must be a GitHub login, but is: $owner"
 fi
@@ -236,6 +241,26 @@ refuse_id() {
 	fi
 	refuse "$1. Choose another abbreviation, for the plan's ID line and the start of the folder's name"
 }
+# check_approval: refuse a plan that would become signed off without the second
+# approval that the project asks for
+check_approval() {
+	local f setting settings="$project/Settings.md"
+	case "$status" in "Signed off"*) ;; *) return 0 ;; esac
+	[ -z "$approved" ] || return 0
+	has_path origin/main "$settings" || return 0
+	for f in "$rel" "$old"; do
+		[ -n "$f" ] && has_path origin/main "$f/${f#*/} - Tech Plan.md" || continue
+		g show "origin/main:$f/${f#*/} - Tech Plan.md" >"$T/before" || die "can't read the plan on main"
+		case "$(field Status "$T/before")" in "Signed off"*) return 0 ;; esac
+	done
+	g show "origin/main:$settings" >"$T/settings" || die "can't read $settings on main"
+	setting=$(field "Second approval" "$T/settings")
+	case "$setting" in
+		"on · changed by "*) refuse "this project needs a second approval before a plan counts as signed off" ;;
+		"off · changed by "*) ;;
+		*) die "can't read the setting in $settings on main: ${setting:-it has no line for the second approval}" ;;
+	esac
+}
 # check_main: refuse if main, as last fetched, has no place for this feature
 check_main() {
 	local f name=${rel#*/} name_id= clash
@@ -260,6 +285,7 @@ check_main() {
 	if [ -z "$owner" ] && ! has_path origin/main "$rel" && { [ -z "$old" ] || ! has_path origin/main "$old"; }; then
 		refuse "a new plan needs an owner. Add this line under the ID line: - **Owner:** <GitHub login>"
 	fi
+	check_approval
 	[ -n "$id" ] || return 0
 	clash=$(ID=$id X=$rel Y=$old awk -F '\t' '
 		$3 == ENVIRON["ID"] && $1 "/" $2 != ENVIRON["X"] && $1 "/" $2 != ENVIRON["Y"] {

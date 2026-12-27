@@ -1480,6 +1480,26 @@ reviews "$(review sam APPROVED)" "$(review lee CHANGES_REQUESTED)"; held "or whi
 reviews "$(review sam APPROVED)"; expect "with an approval" 0 apply
 in_effect "is finished" "Signed off 2026-01-03 · **Revision:** 1 (see Change Log)" "$sams"
 
+# save-plan.sh refuses a first sign-off without an approval. The text quotes the line.
+push_setting "- **Second approval:** on · $by"; git -C "$G/x" pull -q origin main 2>/dev/null
+so="Signed off 2026-01-03 · **Revision:** 1"; quoted="## Steps
+
+- **Approved by:** sam, only an example"
+plan x "Garden/GRD-1 Pond" "$so" "$quoted"; refused "a first sign-off with the setting on" x "Garden/GRD-1 Pond" "this project needs a second approval before a plan counts as signed off"
+expect "also under a new name" 1 bash "$SP" --rename "$G/x/Garden/GRD-1 Pond" "GRD-1 Lake" x; has "  and says why" "$T/out" "needs a second approval"
+plan x "Garden/GRD-3 Fern" "$so" "$quoted"; refused "a new plan that is signed off already" x "Garden/GRD-3 Fern" "needs a second approval"
+plan x "Garden/GRD-1 Pond" "Draft" "$quoted"; expect "a draft" 0 bash "$SP" "$G/x/Garden/GRD-1 Pond" x
+plan x "Garden/GRD-1 Pond" "$so" "- **Approved by:** sam, 2026-01-05T06:07:08Z"; expect "a first sign-off with the line" 0 bash "$SP" "$G/x/Garden/GRD-1 Pond" x
+plan x "Garden/GRD-1 Pond" "Signed off 2026-01-03 · **Revision:** 2" "$quoted"; expect "a later revision without it" 0 bash "$SP" "$G/x/Garden/GRD-1 Pond" x
+expect "and a new name for it" 0 bash "$SP" --rename "$G/x/Garden/GRD-1 Pond" "GRD-1 Lake" x
+push_setting "Text."; refused_by=$(now_main); expect "a setting that can't be read" 2 bash "$SP" "$G/x/Garden/GRD-3 Fern" x; has "  says so" "$T/out" "can't read the setting"
+[ "$(now_main)" = "$refused_by" ] && ok "  and saves nothing" || bad "  and saves nothing"
+push_setting "- **Second approval:** off · $by"; expect "a first sign-off with the setting off" 0 bash "$SP" "$G/x/Garden/GRD-3 Fern" x
+plan x "Shed/SHD-1 Door" "$so"; expect "and in a project without a setting" 0 bash "$SP" "$G/x/Shed/SHD-1 Door" x
+plan live "Shed/SHD-2 Lock" "$so" "- **Waiting for approval:** [#5](https://example.test/plans/5) · revision 1"
+git -C "$G/live" pull -q origin main 2>/dev/null; push_main; pull open; reviews
+expect "a version that waits in such a project" 1 approval apply "$G/live/Shed/SHD-2 Lock" x; has "still needs an approval" "$T/out" "Shed never turned the second approval off"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
