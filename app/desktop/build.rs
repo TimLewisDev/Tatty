@@ -10,6 +10,7 @@ fn main() {
         "choose_repository",
         "sign_out",
         "open_page",
+        "open_link",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("the app could not be prepared");

@@ -176,8 +176,8 @@ async fn sign_out(app: AppHandle) -> View {
     .await
 }
 
-/// Opens one of GitHub's pages in the browser. The page in the window can only
-/// name one, so it can't open any other address.
+/// Opens one of GitHub's pages in the browser. The page in the window only names
+/// one. For the addresses in a document there is [`open_link`].
 #[tauri::command]
 async fn open_page(app: AppHandle, page: String) -> Result<(), String> {
     let address = match page.as_str() {
@@ -189,6 +189,17 @@ async fn open_page(app: AppHandle, page: String) -> Result<(), String> {
     let address = address
         .filter(|address| address.starts_with("https://github.com/"))
         .ok_or("Tatty can't open that page.")?;
+    app.opener()
+        .open_url(address, None::<&str>)
+        .map_err(|reason| format!("Tatty couldn't open your browser: {reason}."))
+}
+
+/// Opens a link from a document in the browser. Only `https` addresses.
+#[tauri::command]
+async fn open_link(app: AppHandle, address: String) -> Result<(), String> {
+    if !plan_reader::is_web_address(&address) {
+        return Err("Tatty can't open that link.".into());
+    }
     app.opener()
         .open_url(address, None::<&str>)
         .map_err(|reason| format!("Tatty couldn't open your browser: {reason}."))
@@ -376,7 +387,8 @@ fn main() {
             cancel_sign_in,
             choose_repository,
             sign_out,
-            open_page
+            open_page,
+            open_link
         ])
         .run(tauri::generate_context!())
         .expect("Tatty could not start");

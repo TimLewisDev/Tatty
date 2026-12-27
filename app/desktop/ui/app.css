@@ -267,12 +267,18 @@ header button {
   border-left: 3px solid var(--line);
 }
 
-#page code {
+:is(#page, dialog) code {
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--shade);
   font-family: Consolas, ui-monospace, monospace;
   font-size: 0.9em;
+}
+
+.link {
+  color: LinkText;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /* What is too wide scrolls sideways by itself. */
@@ -320,7 +326,7 @@ header button {
   border-top: 1px solid var(--line);
 }
 
-#sections {
+dialog {
   box-sizing: border-box;
   width: min(480px, 100vw - 32px);
   max-height: calc(100vh - 32px);
@@ -329,20 +335,57 @@ header button {
   border-radius: 8px;
 }
 
-#sections-head {
+.dialog-head {
   position: sticky;
   top: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 12px 0;
   background: Canvas;
 }
 
-#sections-title {
+.dialog-head h2 {
   margin: 0;
+}
+
+.dialog-head button {
+  flex: none;
 }
 
 #section-list {
   margin-bottom: 12px;
+}
+
+#panel {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+#panel :is(p, dl, dd) {
+  margin: 0 0 12px;
+}
+
+#panel dt {
+  font-weight: 600;
+}
+
+#panel-from {
+  opacity: 0.75;
+}
+
+#go-to-it {
+  margin-bottom: 16px;
+}
+
+/* Close to the thumb. */
+@media (max-width: 759px) {
+  #panel {
+    width: 100%;
+    max-width: none;
+    margin-bottom: 0;
+    border-width: 1px 0 0;
+    border-radius: 8px 8px 0 0;
+  }
 }

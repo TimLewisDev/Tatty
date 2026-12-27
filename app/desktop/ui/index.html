@@ -39,11 +39,21 @@
       <div id="page" tabindex="0"></div>
     </article>
     <dialog id="sections" aria-labelledby="sections-title">
-      <div id="sections-head">
+      <div class="dialog-head">
         <h2 id="sections-title">Sections</h2>
         <button id="close-sections" type="button">Close</button>
       </div>
       <ul id="section-list"></ul>
+    </dialog>
+    <dialog id="panel" aria-labelledby="panel-title">
+      <div class="dialog-head">
+        <h2 id="panel-title"></h2>
+        <button id="close-panel" type="button">Close</button>
+      </div>
+      <div id="panel-says"></div>
+      <p id="panel-from"></p>
+      <p id="panel-message" role="status"></p>
+      <button id="go-to-it" type="button">Go to it</button>
     </dialog>
   </body>
 </html>
