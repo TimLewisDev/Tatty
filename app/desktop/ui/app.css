@@ -76,3 +76,9 @@ button {
   letter-spacing: 2px;
   user-select: all;
 }
+
+#repositories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+}

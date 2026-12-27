@@ -1,53 +1,133 @@
 # The desktop app
 
 A small Windows app that lists your features by project, each with the status of
-its plan. It reads a copy of `tatty-plans` on your PC. The
-[README](../README.md#get-the-desktop-app) says how to download it.
+its plan. You sign in to GitHub, and it gets the plans from `tatty-plans` by
+itself. The [README](../README.md#get-the-desktop-app) says how to download it and
+how to sign in the first time.
 
 ## The parts
 
-The code is in [`app/`](../app), a Rust workspace with four packages:
+The code is in [`app/`](../app), a Rust workspace with three packages:
 
 | Package | Does |
 |---|---|
 | [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, and puts them in order |
-| [`plans-folder`](../app/plans-folder/src/lib.rs) | Decides whether a folder can be used, and remembers it |
-| [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans from there and keeps a copy that survives a failed update. The app doesn't use it yet |
+| [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans from there and keeps a copy that survives a failed update |
 | [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it |
 
-**The three libraries hold no window code.** Everything that can go wrong with
-files is in them, so it can be tested without opening a window, also in a cloud
-thread, which runs Linux. It also leaves the libraries free for another app to
-use, such as one for the phone.
+**The two libraries hold no window code.** Everything that can go wrong with
+files or with GitHub is in them, so it can be tested without opening a window,
+also in a cloud thread, which runs Linux. It also leaves them free for another
+app to use, such as one for the phone.
+
+**`github-plans` has one interface for the apps,** `Plans`, in
+[`plans.rs`](../app/github-plans/src/plans.rs). Behind it,
+[`github.rs`](../app/github-plans/src/github.rs) makes every request to GitHub,
+and [`copy.rs`](../app/github-plans/src/copy.rs) keeps the copy on the device.
+
+**The app keeps the sign-in, not the library,** because each system has its own
+protected place for it. An app gives the library a `SignInStore`. The one for
+Windows is in [`sign_in_store.rs`](../app/desktop/src/sign_in_store.rs). A phone
+app brings its own store and a folder for the copy, and nothing else.
 
 **The window's pages are plain HTML, CSS and JavaScript,** in
 [`desktop/ui`](../app/desktop/ui), loaded as they are. There is no framework and
 no Node build step, because one list doesn't need them.
 
-**Names from the plans folder are only ever set as text,** never as HTML, so a
-folder's name can't run anything in the window. The content security policy in
+**Names from the plans are only ever set as text,** never as HTML, so a
+name can't run anything in the window. The content security policy in
 [`tauri.conf.json`](../app/desktop/tauri.conf.json) allows only the app's own
-files, and the page can call only the three commands named in
-[`capabilities/default.json`](../app/desktop/capabilities/default.json).
+files, and the page can call only the commands named in
+[`capabilities/default.json`](../app/desktop/capabilities/default.json). To open
+one of GitHub's pages in the browser, it names the page and never gives an address.
 
-## Finding the plans
+## Signing in
 
-On the first start, the app asks for the folder that holds your copy of
-`tatty-plans`. It accepts a folder when at least one feature in it has a plan
-file, `<project>/<feature>/<feature> - Tech Plan.md`. Otherwise it says that there
-are no plans there and keeps the folder it had. Cancelling keeps it too.
+**Sign in** shows a short code. You enter it on GitHub, which the button beside it
+opens, and approve it there. The app keeps checking for that for 15 minutes, which
+is how long a code lasts. **Cancel** stops it, and an approval that arrives later
+is thrown away.
 
-The choice is saved in `settings.json`, in the folder that Windows gives the app
-for its settings. That folder is named after the app's identity,
-`dev.timlewis.tatty.desktop`, so the identity must never change: the app would
-forget the chosen folder. Settings that can't be read count as a first start. If
-the folder is gone, or no longer holds plans, a message and the button to choose
-again take the place of the list.
+**Then you give Tatty access.** Signing in says who you are. Which repositories
+Tatty may read is a separate choice on GitHub, and `tatty-plans` is the only one it
+needs. Until it can see a repository with that name, the app offers the page for
+it, and checks every 10 seconds for 15 minutes. You stay signed in after that, and
+**Check again** starts over. If Tatty can see more than one `tatty-plans`, it asks
+which to use, and remembers that until you sign out.
+
+**Tatty can only read,** and only the repositories you chose. That is set in its
+registration on GitHub.
+
+**The sign-in is kept in the Windows Credential Manager,** never in an ordinary
+file. It stays on that PC: without that setting, Windows may copy it to your other
+PCs in a company network.
+
+**The app renews the sign-in by itself.** GitHub's key lasts eight hours and comes
+with a second one, which gets the next pair and works once. A stolen key is
+therefore soon useless. If a new pair is lost on the way, you have to sign in
+again.
+
+**On Windows, the app trusts the certificates that Windows trusts.** Some antivirus
+programs and company networks inspect connections with a certificate that they add
+there, and the app couldn't reach GitHub otherwise. Elsewhere the library uses the
+list that comes with its web library, because Android's own list needs setup in the
+phone app.
+
+**Sign out** deletes the sign-in, the copy of the plans and the chosen repository
+from the PC. It doesn't end the sign-in on GitHub, because that needs a secret, and
+a program that anyone can download can't keep one. The app offers the page on
+GitHub where you can end it yourself. When a different account signs in, the copy
+of the one before is deleted first.
+
+## Getting the plans
+
+When it opens, the app lists the plans it got last, and then gets the current ones.
+**Refresh** gets them again. It doesn't update by itself while it is open.
+
+- It asks GitHub for the newest commit on `main`, and downloads the plans only if
+  that isn't the one it has. It then gets all of them, as one archive, because
+  they are small and a built-in Git would be a lot for a list that only reads.
+- "Last updated" is when the app last asked with success, also when nothing had
+  changed.
+- The copy is in `%LOCALAPPDATA%\dev.timlewis.tatty.desktop\plans`. That folder is
+  named after the app's identity, and so is the entry in the Credential Manager.
+  The identity must therefore never change: everybody would have to sign in again.
+- A new version is unpacked beside the old one and takes its place only when it is
+  whole. An update that fails or is interrupted leaves the plans as they were.
+- Names that start with a dot are left out, because the list never shows them.
+- A file whose name Windows can't store is left out too, and a message names it.
+
+**When something goes wrong,** the last plans stay in the list, with their time and
+a message:
+
+| What happened | What you can do |
+|---|---|
+| GitHub can't be reached, or hasn't answered for 30 seconds | **Refresh** when you are online again |
+| GitHub has ended the sign-in | **Sign in** again |
+| Tatty can't read the repository any more | Give it access again. **Refresh** looks for the repository once more |
+
+If no feature in the repository has a plan file,
+`<project>/<feature>/<feature> - Tech Plan.md`, the app says that there are no plans
+yet.
+
+## Tatty's registration on GitHub
+
+Tatty is registered as a [GitHub App](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/about-creating-github-apps),
+[`tatty-plans`](https://github.com/apps/tatty-plans). Anybody can give it access to
+their own repositories, and each person sees only what they can read already. Two of
+its details are in [`lib.rs`](../app/github-plans/src/lib.rs), and both are public:
+the client ID, and the short name at the end of its link. There is no secret.
+
+With your own copy of Tatty, you can
+[register your own](https://github.com/settings/apps/new) and put its two details
+there. It needs:
+
+- **Enable Device Flow** on, and the webhook off;
+- expiring user authorization tokens on, because the app renews them;
+- **Contents** under the repository permissions as **Read-only**, and nothing else;
+- **Any account**, if other people should be able to use it.
 
 ## The list
-
-The app reads the plans when it opens, when you choose a folder, and when you
-press **Refresh**.
 
 - A feature is a folder inside a project's folder. Names that start with a dot are
   skipped, and a project without features isn't shown.
@@ -72,10 +152,9 @@ the format changes and the app doesn't.
 
 ## It only reads
 
-The app changes no plan and doesn't contact GitHub. You bring the copy on your PC
-up to date yourself, for example with GitHub Desktop. The copy can be anywhere,
-such as inside an Obsidian vault. Opening the app a second time brings the open
-window to the front, so there is only ever one.
+The app changes no plan, on GitHub or on your PC, and shows no plan's text. A copy
+of `tatty-plans` that you keep yourself is neither read nor changed. Opening the app
+a second time brings the open window to the front, so there is only ever one.
 
 ## Building it
 
@@ -84,10 +163,9 @@ every merge:
 
 - on Linux, it checks the formatting, and runs the linter and the tests of the
   libraries;
-- for Android, it builds `plan-reader` and `github-plans`, the libraries that a
-  phone app would share. This shows that they compile for a phone, not that they
+- for Android, it builds the libraries, which a phone app would share. This shows that they compile for a phone, not that they
   have run on one;
-- on Windows, it runs the tests of those two libraries. Then it builds
+- on Windows, it runs the tests of the libraries. Then it builds
   `Tatty.exe`, with the pages and Microsoft's C++ runtime inside it, and offers
   it as a download.
 
@@ -95,7 +173,7 @@ GitHub builds the app because cloud threads can't make a Windows program. No tes
 opens the window, so a change that can be seen has to be looked at on a Windows PC
 before it is merged. The pull request's own download is there for that.
 
-To run the tests of the three libraries yourself:
+To run the tests of the libraries yourself:
 
 ```bash
 cd app && cargo test --locked
