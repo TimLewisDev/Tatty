@@ -34,13 +34,6 @@ jobs:
       - run: rustup target add aarch64-linux-android
       # Gradle fetches the platform it needs, but only with the licences accepted.
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-      - uses: actions/cache@v6
-        id: tauri
-        with:
-          path: ~/.cargo/bin/cargo-tauri
-          key: tauri-cli-2.13.1-${{ runner.os }}
-      - if: steps.tauri.outputs.cache-hit != 'true'
-        run: cargo install tauri-cli --version 2.13.1 --locked
       # A fork gets no key. Its app is built all the same, but stays unsigned.
       - name: Unpack the key
         env:
@@ -52,11 +45,23 @@ jobs:
           fi
           password=$(sed -n 1p <<< "$KEY" | tr -d '\r')
           echo "::add-mask::$password"
-          sed -n 2p <<< "$KEY" | tr -d '\r' | base64 -d > "$RUNNER_TEMP/tatty.p12"
+          sed -n 2p <<< "$KEY" | tr -d '\r' | base64 -d > "$RUNNER_TEMP/tatty.p12" || true
+          if ! password=$password keytool -list -alias tatty -keystore "$RUNNER_TEMP/tatty.p12" -storepass:env password > /dev/null; then
+            found=$(grep -n '^MII' <<< "$KEY" | cut -d : -f 1 | xargs)
+            echo "::error::ANDROID_TRIAL_KEY can't be opened. It has $(wc -l <<< "$KEY") lines, and the key is on line ${found:-none}. It needs the password on line 1 and the key on line 2."
+            exit 1
+          fi
           {
             echo "ANDROID_KEYSTORE=$RUNNER_TEMP/tatty.p12"
             echo "ANDROID_KEYSTORE_PASSWORD=$password"
           } >> "$GITHUB_ENV"
+      - uses: actions/cache@v6
+        id: tauri
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: tauri-cli-2.13.1-${{ runner.os }}
+      - if: steps.tauri.outputs.cache-hit != 'true'
+        run: cargo install tauri-cli --version 2.13.1 --locked
       # Always the same number, so that any trial installs over any other.
       - name: Build Tatty Trial
         env:
@@ -94,13 +99,6 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup target add aarch64-linux-android
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-      - uses: actions/cache@v6
-        id: tauri
-        with:
-          path: ~/.cargo/bin/cargo-tauri
-          key: tauri-cli-2.13.1-${{ runner.os }}
-      - if: steps.tauri.outputs.cache-hit != 'true'
-        run: cargo install tauri-cli --version 2.13.1 --locked
       - name: Unpack the key
         env:
           KEY: ${{ secrets.ANDROID_KEY }}
@@ -111,11 +109,23 @@ jobs:
           fi
           password=$(sed -n 1p <<< "$KEY" | tr -d '\r')
           echo "::add-mask::$password"
-          sed -n 2p <<< "$KEY" | tr -d '\r' | base64 -d > "$RUNNER_TEMP/tatty.p12"
+          sed -n 2p <<< "$KEY" | tr -d '\r' | base64 -d > "$RUNNER_TEMP/tatty.p12" || true
+          if ! password=$password keytool -list -alias tatty -keystore "$RUNNER_TEMP/tatty.p12" -storepass:env password > /dev/null; then
+            found=$(grep -n '^MII' <<< "$KEY" | cut -d : -f 1 | xargs)
+            echo "::error::ANDROID_KEY can't be opened. It has $(wc -l <<< "$KEY") lines, and the key is on line ${found:-none}. It needs the password on line 1 and the key on line 2."
+            exit 1
+          fi
           {
             echo "ANDROID_KEYSTORE=$RUNNER_TEMP/tatty.p12"
             echo "ANDROID_KEYSTORE_PASSWORD=$password"
           } >> "$GITHUB_ENV"
+      - uses: actions/cache@v6
+        id: tauri
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: tauri-cli-2.13.1-${{ runner.os }}
+      - if: steps.tauri.outputs.cache-hit != 'true'
+        run: cargo install tauri-cli --version 2.13.1 --locked
       # The number of this run is the app's version. Keep the file and the name of
       # this workflow: in a new one, the number starts again at 1, and Android
       # refuses a lower number than the one it has.
