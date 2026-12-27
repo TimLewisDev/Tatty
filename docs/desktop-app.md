@@ -11,7 +11,7 @@ The code is in [`app/`](../app), a Rust workspace with three packages:
 
 | Package | Does |
 |---|---|
-| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, and puts them in order |
+| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, and puts them in order. Reads a feature's documents into parts and works out where their links lead, which the window doesn't use yet |
 | [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans from there and keeps a copy that survives a failed update |
 | [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it |
 

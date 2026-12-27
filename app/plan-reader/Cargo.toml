@@ -1,7 +1,11 @@
 [package]
 name = "plan-reader"
-description = "Finds the features in a plans folder"
+description = "Finds the features in a plans folder and reads their documents"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
+
+[dependencies]
+pulldown-cmark = { version = "0.13", default-features = false }
+serde = { version = "1", features = ["derive"] }

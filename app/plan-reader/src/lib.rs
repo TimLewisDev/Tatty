@@ -1,10 +1,18 @@
-//! Finds the features in a plans folder and reads each plan's status. The
-//! folder is laid out as `<project>/<feature>/<feature> - Tech Plan.md`.
+//! Finds the features in a plans folder, and reads each plan's status and each
+//! feature's documents. The folder is laid out as
+//! `<project>/<feature>/<feature> - Tech Plan.md`.
+
+mod documents;
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+pub use documents::{
+    is_web_address, read_feature, Content, Document, FeatureDocuments, Inline, Item, Part, Row,
+    Target,
+};
 
 /// A folder inside a project folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,10 +218,10 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     /// A folder in the system's temporary place, removed when dropped.
-    struct TempFolder(PathBuf);
+    pub(crate) struct TempFolder(pub(crate) PathBuf);
 
     impl TempFolder {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             static NEXT: AtomicU32 = AtomicU32::new(0);
             let name = format!(
                 "plan-reader-{}-{}",
@@ -225,7 +233,7 @@ mod tests {
             Self(path)
         }
 
-        fn folder(&self, path: &str) {
+        pub(crate) fn folder(&self, path: &str) {
             fs::create_dir_all(self.0.join(path)).unwrap();
         }
 
@@ -233,7 +241,7 @@ mod tests {
             self.write(path, b"text");
         }
 
-        fn write(&self, path: &str, contents: &[u8]) {
+        pub(crate) fn write(&self, path: &str, contents: &[u8]) {
             let path = self.0.join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, contents).unwrap();
