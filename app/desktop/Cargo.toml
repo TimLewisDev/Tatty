@@ -18,9 +18,12 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build = "2.8.1"
 
 [dependencies]
+github-plans = { path = "../github-plans" }
+keyring-core = "1"
 plan-reader = { path = "../plan-reader" }
 plans-folder = { path = "../plans-folder" }
 serde = { version = "1", features = ["derive"] }
 tauri = "2.13.1"
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-single-instance = "2"
+windows-native-keyring-store = { version = "1", default-features = false }
