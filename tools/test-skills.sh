@@ -762,21 +762,30 @@ U="$T/units"; mkdir -p "$U/bin" "$U/plans"
 # fail, and a file truncated cuts the list short. The account is robin, or what the
 # file login says. Pull request N of the plans is plans-N.json, page P of its reviews
 # is reviews-N-P.json, and access holds "<login> <permission>" lines. A file broken
-# holds a part of the requests that get an answer without sense. Every request is
-# logged.
+# holds a part of the requests that get an answer without sense. Closing a pull
+# request of the plans fails while there is a file no-close. Every request is logged.
 cat >"$U/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-filter=
+filter= method=GET sent=
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--jq) filter=$2; shift ;;
 		-H) shift ;;
+		-X) method=$2; shift ;;
+		-f) sent=$2; shift ;;
 		user | repos/*) url=$1 ;;
 	esac
 	shift
 done
 echo "$url" >>"$GH_DIR/log"
 if [ -f "$GH_DIR/broken" ] && [[ $url == *"$(cat "$GH_DIR/broken")"* ]]; then echo '{"message": "Oops"}' | jq -r "$filter"; exit; fi
+if [ $method != GET ]; then
+	f="$GH_DIR/plans-${url##*/}.json"
+	if [ "$method $url $sent" = "PATCH repos/acme/plans/pulls/${url##*/} state=closed" ] && [ -f "$f" ] && [ ! -e "$GH_DIR/no-close" ]; then
+		jq '.state = "closed"' "$f" >"$f.new" && mv "$f.new" "$f"; exec jq -r "$filter" "$f"
+	fi
+	echo "gh: Server Error (HTTP 502)" >&2; exit 1
+fi
 decode() { local s; while IFS= read -r s; do printf '%b\n' "${s//%/\\x}"; done; }
 case "$url" in
 	user)
@@ -1243,11 +1252,19 @@ echo x >"$G/x/Settings.md"; expect "settings outside a project" 2 bash "$SP" "$G
 # which the waiting version is made.
 clone live; clone next; W="$G/live/Garden/GRD-2 Rose"; wait="- **Waiting for approval:** [#5](https://example.test/plans/5) · revision 2 · holds WU3"
 printf '%s\n' 'sam write' 'kim admin' 'lee write' 'ann read' 'bob none' 'robin admin' >"$U/access"
-rose() { plan "$1" "Garden/GRD-2 Rose" "Signed off 2026-01-01 · **Revision:** ${3:-1}" "${2:+$2
-}
+# rose <checkout> [<waiting line>] [<revision>]: write the plan. SIGNED is the line
+# about its sign-off, and STATUS its status, if they aren't the usual ones. The
+# steps quote lines of the header.
+rose() { plan "$1" "Garden/GRD-2 Rose" "${STATUS:-Signed off 2026-01-01 · **Revision:** ${3:-1}}" "${SIGNED-- **Signed off by:** robin, 2026-01-03T00:00:00Z}
+${2:+$2
+}$steps"; }
+steps="
 ## Steps
 
-$wait · only an example"; }
+- **Status:** Draft
+- **Signed off by:** kim, 2020-01-01T00:00:00Z
+- **Approved by:** kim, 2020-01-01T00:00:00Z
+$wait · only an example"
 # scene: a signed-off plan on main, and a version of it that waits in pull request
 # 5, opened by robin. It changes the plan and one file, removes another and adds one.
 scene() {
@@ -1355,6 +1372,113 @@ rose live; push_main; expect "a plan that only quotes the line" 1 approval check
 expect "a project folder" 2 approval check "$G/live/Garden"; expect "a folder that isn't on main" 2 approval check "$G/live/Garden/GRD-9 Weed"
 PLAN_OWNER='' rose live "$wait"; push_main; PLAN_OWNER='' rose next "$wait"; git -C "$G/next" fetch -q; git -C "$G/next" merge -q -s ours -m merge origin/main; version; pull open; reviews "$(review sam APPROVED)"
 stands "a plan without an owner" 1 "$(no "robin opened the pull request, but the owner on main is missing	the owner in the pull request is missing, but on main it is missing")"
+
+# Putting a version into effect
+notes=".tt/GRD-2 Rose - Plan/ideas.md"; tp="Garden/GRD-2 Rose/GRD-2 Rose - Tech Plan.md"
+apply() { approval apply "$W" "Rose: approved"; }
+now_main() { git -C "$G/origin.git" rev-parse main; }
+is_open() { [ "$(jq -r .state "$U/plans-5.json")" = open ]; }
+# in_effect <name> <status> <who approved> [<revision>]: the plan on main is exactly
+# what it has to be, with its files, the checkout is clean, and the page is closed
+in_effect() {
+	printf '# GRD-2 Rose\n\n- **Status:** %s\n- **ID:** GRD-2\n- **Owner:** robin\n- **Signed off by:** robin, 2026-01-03T00:00:00Z\n- **Approved by:** %s, revision %s, [#5](https://example.test/plans/5) at `%s`\n%s\n' \
+		"$2" "$3" "${4:-2}" "$(git -C "$G/live" rev-parse --short "$head")" "$steps" >"$T/want"
+	on_main "$tp" >"$T/got"; cmp -s "$T/want" "$T/got" && ok "$1" || bad "$1" "$(diff "$T/want" "$T/got")"
+	[ "$(on_main "Garden/GRD-2 Rose/card.md")$(on_main "Garden/GRD-2 Rose/new.md")$(on_main "Garden/GRD-2 Rose/gone.md")" = newnew ] && ok "  with the version's files" || bad "  with the version's files"
+	[ -z "$(git -C "$G/live" status --porcelain)" ] && [ "$(git -C "$G/live" rev-parse HEAD)" = "$(now_main)" ] && ok "  and nothing left over here" || bad "  and nothing left over here" "$(git -C "$G/live" status --porcelain)"
+	is_open && bad "  and the page closed" || ok "  and the page closed"
+}
+# held <name> <exit code> <words>...: apply refuses, says so, and changes nothing
+held() {
+	local n=$1 rc=$2 w main before
+	shift 2; main=$(now_main); before=$(git -C "$G/live" status --porcelain)
+	expect "$n" "$rc" apply
+	for w in "$@"; do has "  says: ${w//	/ }" "$T/out" "$w"; done
+	[ "$(now_main)" = "$main" ] && [ "$(git -C "$G/live" status --porcelain)" = "$before" ] && ok "  and changes nothing" || bad "  and changes nothing" "$(git -C "$G/live" status --porcelain)"
+}
+r2="Signed off 2026-01-01 · **Revision:** 2"; sams="sam, 2026-01-05T06:07:08Z"
+push_setting "- **Second approval:** on · $by"
+git -C "$G/live" pull -q origin main 2>/dev/null; echo '- Bees' >"$G/live/Garden/Ideas.md"; push_main
+scene; held "a version that nobody approved" 1 "waiting	nobody has approved it yet" "is not approved"
+reviews "$(review sam APPROVED)" "$(review lee CHANGES_REQUESTED)"; held "one with a request for changes" 1 "changes	lee"
+pull closed; held "one that was closed" 1 closed; pull open
+reviews "$(review sam APPROVED)"; echo loose >"$W/card.md"; held "an edit here that isn't saved" 1 "card.md"; git -C "$G/live" checkout -q -- .
+echo loose >"$W/loose.md"; held "a new file here" 1 "loose.md"; rm "$W/loose.md"
+echo '- Loose' >>"$G/live/Garden/Ideas.md"; held "an unsaved idea" 1 "Garden/Ideas.md"; git -C "$G/live" checkout -q -- .
+git -C "$G/live" checkout -q -b other; held "another branch" 2 "plans are saved from main"; git -C "$G/live" checkout -q main
+expect "no message" 2 approval apply "$W"
+echo reviews >"$U/broken"; held "reviews that can't be read" 2 "can't read"; rm "$U/broken"
+
+# A save that fails, and then a page that can't be closed
+printf '#!/bin/sh\nexit 1\n' >"$G/live/.git/hooks/pre-push"; chmod +x "$G/live/.git/hooks/pre-push"
+echo mine >"$G/live/Garden/else.md"; before=$(git -C "$G/live" rev-parse HEAD)
+held "a save that fails" 2 "is as it was"; is_open && ok "  and leaves the page open" || bad "  and leaves the page open"
+[ "$(git -C "$G/live" rev-parse HEAD)" = "$before" ] && [ ! -e "$W/new.md" ] && [ "$(cat "$W/gone.md" "$W/card.md" "$G/live/Garden/else.md")" = "old
+old
+mine" ] && ok "  and every file as it was" || bad "  and every file as it was"
+rm "$G/live/.git/hooks/pre-push"; git -C "$G/live" checkout -q -- .
+echo late >"$W/other.md"; echo late >"$G/live/Garden/else.md"; push_main; git -C "$G/live" reset -q --hard HEAD~1
+: >"$U/no-close"; expect "a page that can't be closed" 2 apply; has "  says that the version is in effect" "$T/out" "is in effect, but pull request 5 could not be closed"
+rm "$U/no-close"; main=$(now_main)
+expect "running it again" 0 apply; has "  says so" "$T/out" "in effect already"; [ "$(now_main)" = "$main" ] && ok "  saves nothing" || bad "  saves nothing"
+in_effect "an approved version, in a checkout that was behind" "$r2" "$sams"
+[ "$(on_main "Garden/GRD-2 Rose/other.md")$(on_main Garden/else.md)" = latelate ] && ok "other files stay as they were saved meanwhile" || bad "other files stay as they were saved meanwhile"
+expect "and once more" 0 apply; has "is in effect already" "$T/out" "in effect already"
+
+# A new plan, with an earlier approval on it and CRLF, and the ideas list
+new="Draft (waiting for approval; not for breakdown) · **Stage:** Second approval"
+# ideas <change>...: a scene in which the version has these changes to the list, which
+# another thread adds an idea to meanwhile
+ideas() {
+	printf '# Garden: Ideas\n\n- Bees\n- Bees and roses\n- Roses\n' >"$G/live/Garden/Ideas.md"; push_main
+	scene; mkdir -p "$V/.tt/GRD-2 Rose - Plan"; printf '%s\n' "$@" >"$V/$notes"; version; pull open; reviews "$(review sam APPROVED)"
+	echo '- Meanwhile' >>"$G/live/Garden/Ideas.md"; push_main
+}
+listed() { [ "$(on_main Garden/Ideas.md | grep '^- ' | paste -sd, -)" = "$2" ] && ok "$1" || bad "$1" "$(on_main Garden/Ideas.md)"; }
+STATUS=$new ideas "add: - A pond" "" "remove: - Roses" "add: - Bees"
+main=$(now_main); expect "a new plan" 0 apply; in_effect "is signed off on the day of the sign-off" "Signed off 2026-01-03 · **Revision:** 1 (see Change Log)" "$sams"
+listed "the plan's idea is gone, and the one added meanwhile is there" "- Bees,- Bees and roses,- Meanwhile,- A pond"
+[ -z "$(on_main "Garden/GRD-2 Rose/$notes")" ] && ok "the changes to the list are not kept" || bad "the changes to the list are not kept"
+[ "$(git -C "$G/origin.git" log --format=%s "$main..main")" = "Rose: approved" ] && ok "all in one save, with the message" || bad "all in one save, with the message"
+ideas "add: - A pond" "A wall"; held "a change to the list that isn't one" 2 "but is: A wall" "Nothing was saved"
+[ ! -e "$W/new.md" ] && [ ! -e "$W/.tt" ] && ok "  and leaves no file behind" || bad "  and leaves no file behind"
+scene; git -C "$G/live" rm -q Garden/Ideas.md; push_main; mkdir -p "$V/.tt/GRD-2 Rose - Plan"; echo "add: - First" >"$V/$notes"
+SIGNED="- **Signed off by:** robin, 2026-01-03T00:00:00Z
+- **Approved by:** lee, 2025-01-01T00:00:00Z, revision 1, [#4](https://example.test/plans/4) at \`1234567\`" rose next "$wait" 2
+sed -i 's/$/\r/' "$V/GRD-2 Rose - Tech Plan.md"; version; pull open; reviews "$(review sam APPROVED)"
+printf '#!/bin/sh\nexit 1\n' >"$G/live/.git/hooks/pre-push"; chmod +x "$G/live/.git/hooks/pre-push"
+held "a failed save in a project without a list" 2 "is as it was"; [ ! -e "$G/live/Garden/Ideas.md" ] && ok "  leaves no list behind" || bad "  leaves no list behind"
+rm "$G/live/.git/hooks/pre-push"
+expect "the next change to a plan that was approved before, with CRLF" 0 apply; listed "starts the list" "- First"
+[ "$(on_main "$tp" | grep -c $'\r$')" = "$(on_main "$tp" | wc -l)" ] && ok "keeps the line ends" || bad "keeps the line ends"
+[ "$(on_main "$tp" | sed '/^## /,$d' | grep -c 'Approved by')" = 1 ] && ok "has one line about the approval" || bad "has one line about the approval"
+on_main "$tp" >"$T/out"; has "the new one" "$T/out" "- **Approved by:** $sams, revision 2, [#5]"
+
+# Without an approval: only when the setting is off, and the owner signed off later
+nobody="nobody, because the second approval was turned off"
+push_setting "- **Second approval:** off · changed by kim, 2026-01-03T00:00:00Z"
+scene; held "the setting off, and a sign-off that isn't later" 1 "waiting	nobody" "signed off before the second approval was turned off"
+push_setting "- **Second approval:** off · $by"
+scene; expect "a sign-off after it was turned off" 0 apply; in_effect "says that nobody approved" "$r2" "$nobody"
+scene; reviews "$(review sam APPROVED)"; expect "an approval with the setting off" 0 apply; in_effect "still names who approved" "$r2" "$sams"
+scene; reviews "$(review lee CHANGES_REQUESTED)"; echo late >"$W/card.md"; push_main
+held "a request for changes, and a file edited since" 1 "outdated	Garden/GRD-2 Rose/card.md"
+git -C "$G/live" revert --no-edit HEAD >/dev/null; git -C "$G/live" push -q origin main 2>/dev/null; expect "a request for changes alone" 0 apply; in_effect "doesn't hold it up" "$r2" "$nobody"
+SIGNED="- **Signed off by:** kim, 2026-01-03T00:00:00Z" scene; held "a sign-off by someone else" 1 "kim, who signed it off, is not its owner"
+SIGNED= scene; reviews "$(review sam APPROVED)"; held "a version that nobody signed off" 2 "can't read who signed off"
+scene; echo x >"$G/next/Garden/else.md"; version; pull open; held "a file outside the feature's folder, also with the setting off" 1 "outside the feature's folder: Garden/else.md"
+
+# Merged by hand
+# by_hand: merge pull request 5 on main
+by_hand() {
+	git -C "$G/live" fetch -q origin refs/pull/5/head; git -C "$G/live" merge -q --no-ff -X theirs -m merge FETCH_HEAD >/dev/null 2>&1
+	git -C "$G/live" push -q origin main 2>/dev/null; pull merged "$(git -C "$G/live" rev-parse HEAD)"
+}
+STATUS=$new scene; by_hand; held "merged by hand without an approval" 1 "merged	" "is not approved"
+on_main "$tp" >"$T/out"; has "  so the plan is still a draft" "$T/out" "- **Status:** Draft (waiting"; has "  that waits" "$T/out" "$wait"
+reviews "$(review sam APPROVED)" "$(review lee CHANGES_REQUESTED)"; held "or while someone asks for changes" 1 "merged by hand and is not approved"
+reviews "$(review sam APPROVED)"; expect "with an approval" 0 apply
+in_effect "is finished" "Signed off 2026-01-03 · **Revision:** 1 (see Change Log)" "$sams"
 
 echo
 echo "$pass passed, $fail failed"

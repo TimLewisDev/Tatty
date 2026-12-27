@@ -123,7 +123,7 @@ itself with `-h`.
 | `ship-plan.sh` | The Decisions file, and the record. It saves through `save-plan.sh` |
 | `proposals.sh`, `challenges.sh`, `questions.sh` | The proposals, the challenges and the question lists, including your answers |
 | `assemble.sh` | Puts a long document together from its parts in `.tt/` |
-| `approval.sh` | Nothing in a plan. It checks on GitHub whether an approval of a plan counts |
+| `approval.sh` | A version of a plan that was approved on GitHub, with a line in its header on who approved it. It checks the approval first, and saves through `save-plan.sh` |
 | `units.sh` | Nothing. It reads the breakdown and the pull requests from GitHub, and prints where each unit stands |
 
 `save-plan.sh` is the only way a thread pushes to `main`. It never forces a push:
