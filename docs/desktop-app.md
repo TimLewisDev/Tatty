@@ -41,6 +41,17 @@ Android loads an app as one. On Windows, a small program,
   on Android. The one for Android is in
   [`tauri.android.conf.json`](../app/desktop/tauri.android.conf.json).
 
+**What only Android needs is in [`gen/android`](../app/desktop/gen/android),** the
+project that Tauri generated, with our changes to it:
+
+- [the manifest](../app/desktop/gen/android/app/src/main/AndroidManifest.xml) and
+  the rules it names keep the sign-in and the copy of the plans out of the phone's
+  backups and out of a move to a new phone;
+- [the activity](../app/desktop/gen/android/app/src/main/java/dev/timlewis/tatty/MainActivity.kt)
+  pads the pages, so that nothing is behind the system bars or the camera. It
+  doesn't pad for the keyboard, because the pages have no field to type in;
+- the icon is the face from `icon.ico`, drawn as a vector.
+
 **The window's pages are plain HTML, CSS and JavaScript,** in
 [`desktop/ui`](../app/desktop/ui), loaded as they are. There is no framework and
 no Node build step, because a list and a reader don't need them.
@@ -108,6 +119,9 @@ When it opens, the app lists the plans it got last, and then gets the current on
 - The copy is in `%LOCALAPPDATA%\dev.timlewis.tatty.desktop\plans`. That folder is
   named after the app's identity, and so is the entry in the Credential Manager.
   The identity must therefore never change: everybody would have to sign in again.
+- On Android, the copy is in the app's own storage, which other apps can't read. The
+  identity must never change there either, because Android would install the app
+  as a second one.
 - A new version is unpacked beside the old one and takes its place only when it is
   whole. An update that fails or is interrupted leaves the plans as they were.
 - Names that start with a dot are left out, because the app never shows them.
