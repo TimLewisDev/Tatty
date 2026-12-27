@@ -30,11 +30,20 @@
     </div>
     <article id="reader">
       <div id="bar">
+        <button id="back" type="button">Back</button>
         <h2 id="feature-name"></h2>
+        <button id="open-sections" type="button">Sections</button>
         <nav id="documents" aria-label="Documents"></nav>
       </div>
       <p id="reader-message" role="status"></p>
       <div id="page" tabindex="0"></div>
     </article>
+    <dialog id="sections" aria-labelledby="sections-title">
+      <div id="sections-head">
+        <h2 id="sections-title">Sections</h2>
+        <button id="close-sections" type="button">Close</button>
+      </div>
+      <ul id="section-list"></ul>
+    </dialog>
   </body>
 </html>

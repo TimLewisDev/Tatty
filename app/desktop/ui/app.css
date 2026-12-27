@@ -103,18 +103,21 @@ header button {
   gap: 0 4px;
 }
 
-/* The features: a list of buttons that look like lines of text. */
-#projects ul {
+/* Features and sections: a list of buttons that look like lines of text. */
+#projects ul,
+#section-list {
   margin: 0 0 24px;
   padding: 0;
   list-style: none;
 }
 
-#projects li {
+#projects li,
+#section-list li {
   border-top: 1px solid var(--line);
 }
 
-#projects button {
+#projects button,
+#section-list button {
   width: 100%;
   padding: 10px 0;
   border: 0;
@@ -132,7 +135,8 @@ header button {
   gap: 2px 24px;
 }
 
-#projects button:hover {
+#projects button:hover,
+#section-list button:hover {
   background: var(--shade);
 }
 
@@ -314,4 +318,31 @@ header button {
   margin: 24px 0;
   border: 0;
   border-top: 1px solid var(--line);
+}
+
+#sections {
+  box-sizing: border-box;
+  width: min(480px, 100vw - 32px);
+  max-height: calc(100vh - 32px);
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+#sections-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0;
+  background: Canvas;
+}
+
+#sections-title {
+  margin: 0;
+}
+
+#section-list {
+  margin-bottom: 12px;
 }

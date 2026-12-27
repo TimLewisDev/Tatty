@@ -46,7 +46,7 @@ function drawProject(project) {
     status.className = "status";
     button.type = "button";
     button.append(element("span", feature.name), status);
-    button.addEventListener("click", () => openFeature(project.name, feature.name));
+    button.addEventListener("click", () => openFeature(project.name, feature.name, button));
     item.append(button);
     features.append(item);
   }
@@ -224,5 +224,8 @@ signOut.addEventListener("click", () => run(endOnThisPc));
 
 // By then the reader is loaded too.
 document.addEventListener("DOMContentLoaded", () => {
+  // A page that was loaded again can be in the middle of its old history.
+  if (history.state?.steps) history.go(-history.state.steps);
+  else history.replaceState({ steps: 0 }, "");
   run(showPlans);
 });
