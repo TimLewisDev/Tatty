@@ -43,7 +43,10 @@ Decision.
 - Stop on anything unsettled that changes scope, contracts, task boundaries,
   order, checks or design. Ask in the thread, with a recommendation. Other
   units carry on.
-- Only the planning thread changes a signed-off plan or its breakdown.
+- Only the planning thread changes a signed-off plan or its breakdown. There are
+  two exceptions: a thread that plans or splits the feature may write the plan's
+  Owner line, and any thread may put an approved version into effect with
+  `approval.sh apply` (`owners.md`).
 - Do not delete or renumber recorded IDs, and never reopen a merged unit.
 
 ## Safety
@@ -53,7 +56,7 @@ Decision.
 - A thread commits to its own branch, pushes it and opens its pull request. It
   never merges one and never pushes to another branch, except to save a
   feature's folder or the ideas list to the plans repository with
-  `save-plan.sh`.
+  `save-plan.sh`, or to put an approved version of a plan into effect.
 - Never copy plan text or a private project's name into a public repository or
   its pull requests.
 - Do not start building before the breakdown has a dated go-ahead.
