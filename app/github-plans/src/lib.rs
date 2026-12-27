@@ -4,14 +4,11 @@
 
 use std::io;
 
-// Nothing uses these two until the library has its interface for the apps.
-#[allow(dead_code)]
 mod copy;
-#[allow(dead_code)]
 mod github;
 mod plans;
 
-pub use plans::{CodeToEnter, Plans, Shown, SignIn};
+pub use plans::{CodeToEnter, Plans, Shown, SignIn, Updated};
 
 // Tatty's registration on GitHub. Both values are public. These are made up, so
 // signing in doesn't work until the real ones are here.
