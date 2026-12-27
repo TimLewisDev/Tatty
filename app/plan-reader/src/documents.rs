@@ -1,7 +1,7 @@
 //! Reads the documents of a feature into parts that an app can draw, so that no
 //! app has to understand Markdown.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::Serialize;
 
+use crate::codes::{find_codes, Definition};
 use crate::{feature_folders, name_order};
 
 /// The documents that come first, in this order.
@@ -32,6 +33,8 @@ const HTTPS: &str = "https://";
 pub struct FeatureDocuments {
     /// The plan first, then the others in the order they are shown.
     pub documents: Vec<Document>,
+    /// What each code says that the documents define, such as R12.
+    pub codes: BTreeMap<String, Definition>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -88,11 +91,15 @@ pub enum Part {
 pub struct Item {
     /// Whether its checkbox is ticked, if it has one.
     pub checked: Option<bool>,
+    /// The code that this item defines, if any.
+    pub place: Option<String>,
     pub parts: Vec<Part>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Row {
+    /// The code that this row defines, if any.
+    pub place: Option<String>,
     pub cells: Vec<Vec<Inline>>,
 }
 
@@ -100,12 +107,31 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Inline {
-    Text { text: String },
-    Code { text: String },
-    Strong { of: Vec<Inline> },
-    Emphasis { of: Vec<Inline> },
-    Struck { of: Vec<Inline> },
-    Link { to: Target, of: Vec<Inline> },
+    Text {
+        text: String,
+    },
+    Code {
+        text: String,
+    },
+    Strong {
+        of: Vec<Inline>,
+    },
+    Emphasis {
+        of: Vec<Inline>,
+    },
+    Struck {
+        of: Vec<Inline>,
+    },
+    Link {
+        to: Target,
+        of: Vec<Inline>,
+    },
+    /// A code that is defined in [`FeatureDocuments::codes`].
+    #[serde(rename_all = "camelCase")]
+    Cite {
+        code: String,
+        set_as_code: bool,
+    },
     Break,
 }
 
@@ -172,7 +198,9 @@ pub fn read_feature(
             for_each_link(parts, &mut |to| settle(to, place, &places));
         }
     }
-    Ok(Some(FeatureDocuments { documents }))
+    // After the links, because what a code says can hold some.
+    let codes = find_codes(&mut documents);
+    Ok(Some(FeatureDocuments { documents, codes }))
 }
 
 /// Whether an app may open this address in the browser. Only `https` is safe
@@ -228,7 +256,7 @@ fn for_each_link_in_line(line: &mut [Inline], change: &mut dyn FnMut(&mut Target
             Inline::Strong { of } | Inline::Emphasis { of } | Inline::Struck { of } => {
                 for_each_link_in_line(of, change);
             }
-            Inline::Text { .. } | Inline::Code { .. } | Inline::Break => {}
+            Inline::Text { .. } | Inline::Code { .. } | Inline::Cite { .. } | Inline::Break => {}
         }
     }
 }
@@ -666,7 +694,11 @@ impl Builder {
             Open::List { first, items } => around.parts.push(Part::List { first, items }),
             Open::Item { checked } => {
                 if let Open::List { items, .. } = &mut around.open {
-                    items.push(Item { checked, parts });
+                    items.push(Item {
+                        checked,
+                        place: None,
+                        parts,
+                    });
                 }
             }
             Open::Heading { level } => around.parts.push(Part::Heading {
@@ -695,7 +727,7 @@ impl Builder {
                 let only_mark = had_mark && cells.iter().all(Vec::is_empty);
                 if let Open::Table { rows, .. } = &mut around.open {
                     if !only_mark {
-                        rows.push(Row { cells });
+                        rows.push(Row { place: None, cells });
                     }
                 }
             }
@@ -811,7 +843,7 @@ fn without_punctuation(address: &str) -> &str {
 }
 
 /// The words of a text, without how they look.
-fn plain(line: &[Inline]) -> String {
+pub(crate) fn plain(line: &[Inline]) -> String {
     line.iter()
         .map(|inline| match inline {
             Inline::Text { text } | Inline::Code { text } => text.clone(),
@@ -819,6 +851,7 @@ fn plain(line: &[Inline]) -> String {
             | Inline::Emphasis { of }
             | Inline::Struck { of }
             | Inline::Link { of, .. } => plain(of),
+            Inline::Cite { code, .. } => code.clone(),
             Inline::Break => " ".into(),
         })
         .collect()
@@ -855,6 +888,7 @@ mod tests {
     fn item(parts: Vec<Part>) -> Item {
         Item {
             checked: None,
+            place: None,
             parts,
         }
     }
@@ -1077,10 +1111,12 @@ mod tests {
             items: vec![
                 Item {
                     checked: Some(true),
+                    place: None,
                     parts: vec![paragraph("dig")],
                 },
                 Item {
                     checked: Some(false),
+                    place: None,
                     parts: vec![paragraph("plant")],
                 },
                 item(vec![paragraph("rest")]),
@@ -1098,9 +1134,11 @@ mod tests {
                 head: vec![vec![text("Bed")], vec![text("Water")]],
                 rows: vec![
                     Row {
+                        place: None,
                         cells: vec![vec![strong("1")], vec![text("a | b")]]
                     },
                     Row {
+                        place: None,
                         cells: vec![vec![text("2")], vec![]]
                     },
                 ]
