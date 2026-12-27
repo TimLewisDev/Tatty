@@ -12,7 +12,7 @@ The code is in [`app/`](../app), a Rust workspace with four packages:
 |---|---|
 | [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, and puts them in order |
 | [`plans-folder`](../app/plans-folder/src/lib.rs) | Decides whether a folder can be used, and remembers it |
-| [`github-plans`](../app/github-plans/src/lib.rs) | Will get the plans from GitHub and keep a copy. So far it can sign in to GitHub and download from it, and the app doesn't use it yet |
+| [`github-plans`](../app/github-plans/src/lib.rs) | Will get the plans from GitHub and keep a copy. So far it can sign in to GitHub, download from it and keep the copy, each on its own, and the app doesn't use it yet |
 | [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it |
 
 **The three libraries hold no window code.** Everything that can go wrong with
@@ -74,8 +74,8 @@ the format changes and the app doesn't.
 
 The app changes no plan and doesn't contact GitHub. You bring the copy on your PC
 up to date yourself, for example with GitHub Desktop. The copy can be anywhere,
-such as inside an Obsidian vault. Because nothing is written there, opening the
-app twice does no harm: you get two windows.
+such as inside an Obsidian vault. Opening the app a second time brings the open
+window to the front, so there is only ever one.
 
 ## Building it
 

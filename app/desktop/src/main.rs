@@ -176,6 +176,16 @@ fn no_plans(folder: &Path) -> String {
 
 fn main() {
     tauri::Builder::default()
+        // First, because plugins start in this order and a second Tatty should
+        // stop before it does anything else.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _folder| {
+            if let Some(window) = app.get_webview_window("main") {
+                // A window that is going away can't be brought to the front.
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let settings = app.path().app_config_dir()?.join("settings.json");

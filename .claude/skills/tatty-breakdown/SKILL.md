@@ -30,8 +30,8 @@ checkout, and `<draft>` is `<folder>/.tt/<feature> - Task Breakdown`.
 
 ## 1. Set up
 
-1. Read `<common>/orchestration.md`, `<common>/source-of-truth.md` and
-   `<common>/breakdown-rules-compact.md`.
+1. Read `<common>/orchestration.md`, `<common>/source-of-truth.md`,
+   `<common>/owners.md` and `<common>/breakdown-rules-compact.md`.
    Everything below follows them. Read "Tasks and work units", "Executors" and
    "The plain-English summary" in `<common>/breakdown-rules.md` before slicing.
 2. In the `tatty-plans` checkout, run `git switch main` and
@@ -199,16 +199,20 @@ merged without them. End the turn.
 
 ## 8. Record it and start
 
-When the engineer says yes to the whole build:
+Only the yes of the plan's owner counts. When someone else says it, do as
+`<common>/owners.md` says, and record no go-ahead until that is settled.
+
+When the owner says yes to the whole build:
 
 1. Pull `tatty-plans` again. If the plan's revision is no longer the one the
    breakdown was made from, don't record the go-ahead. Say what changed, bring
    the breakdown up to date from step 3, and ask again.
 2. Set the skeleton's `Approved:` line to today's date. In
-   `parts/00-header.md`, replace `not yet` with the date and their exact words:
+   `parts/00-header.md`, replace `not yet` with the date, their login and
+   their exact words:
 
    ```
-   - **Go-ahead:** <YYYY-MM-DD>, <name>: "<their words>"
+   - **Go-ahead:** <YYYY-MM-DD>, <login>: "<their words>"
    ```
 
    Keep it on one line that starts with the date, or `units.sh` won't count it.
@@ -218,7 +222,7 @@ When the engineer says yes to the whole build:
    units that wait for nothing must be `ready`. If not, find out why before
    going on.
 5. Tell the project's main chat to start one thread for each `ready` unit, and
-   attach the engineer's own go-ahead message. Name the feature, each unit's ID
+   attach the owner's own go-ahead message. Name the feature, each unit's ID
    and its outcome, and say that each thread runs
    `/tatty-build <identifier> <unit>`. Name the units that are waiting
    and what they wait for. Don't build a unit in this thread.

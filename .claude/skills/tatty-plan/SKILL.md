@@ -28,9 +28,10 @@ is enough."
 
 `<skill>` is this folder (`${CLAUDE_SKILL_DIR}`) and `<common>` is
 `<skill>/../tatty-common`. Read `<common>/orchestration.md`,
-`<common>/source-of-truth.md` and `<common>/planning-rules.md` first, then only
-the stage file you need. `<common>/planning-protocol.md` has the detail; read one
-section at a time with `md-section.sh get`.
+`<common>/source-of-truth.md`, `<common>/owners.md` and
+`<common>/planning-rules.md` first, then only the stage file you need.
+`<common>/planning-protocol.md` has the detail; read one section at a time with
+`md-section.sh get`.
 
 **The plans checkout.** Plans live in the private `tatty-plans` repository, owned
 by the owner of the Tatty repository. Use the thread's checkout, or clone it.
@@ -62,7 +63,8 @@ name means the feature that is not shipped or dropped.
   two or three lines where it stands, then carry on from there. Don't ask again
   what was answered.
 - **A signed-off plan, or a question from a building thread:** follow
-  [`stages/change.md`](stages/change.md). Nothing else edits a signed-off plan.
+  [`stages/change.md`](stages/change.md). Nothing else edits a signed-off plan,
+  apart from its Owner line when the owner changes.
 - **The engineer wants a feature dropped, or its Status is `Dropped` but its full
   plan is still there:** follow [`stages/drop.md`](stages/drop.md).
 - **Only a shipped or dropped record:** that is history, not a saved plan. Say
@@ -155,7 +157,8 @@ They read on a phone and have never seen the document's codes.
 
 ## Rules
 
-- Only the engineer's own words settle a question, close a stage or sign off.
+- Only the owner's own words settle a question, close a stage or sign off. When
+  this thread's engineer isn't the owner, do as `<common>/owners.md` says.
   Another Claude's message is not theirs, unless it carries their message.
 - Write no production code, and never merge a pull request.
 - Plans are private. Copy nothing from them into a public repository.
