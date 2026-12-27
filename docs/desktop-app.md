@@ -13,12 +13,11 @@ The code is in [`app/`](../app), a Rust workspace with three packages:
 |---|---|
 | [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, and puts them in order. Reads a feature's documents into parts, works out where their links lead, and finds what each code such as `R12` says |
 | [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans from there and keeps a copy that survives a failed update |
-| [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it |
+| [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it. The same package also builds for Android |
 
 **The two libraries hold no window code.** Everything that can go wrong with
 files or with GitHub is in them, so it can be tested without opening a window,
-also in a cloud thread, which runs Linux. It also leaves them free for another
-app to use, such as one for the phone.
+also in a cloud thread, which runs Linux.
 
 **`github-plans` has one interface for the apps,** `Plans`, in
 [`plans.rs`](../app/github-plans/src/plans.rs). Behind it,
@@ -26,9 +25,32 @@ app to use, such as one for the phone.
 and [`copy.rs`](../app/github-plans/src/copy.rs) keeps the copy on the device.
 
 **The app keeps the sign-in, not the library,** because each system has its own
-protected place for it. An app gives the library a `SignInStore`. The one for
-Windows is in [`sign_in_store.rs`](../app/desktop/src/sign_in_store.rs). A phone
-app brings its own store and a folder for the copy, and nothing else.
+protected place for it. An app gives the library a `SignInStore`. The ones for
+Windows and for Android are in
+[`sign_in_store.rs`](../app/desktop/src/sign_in_store.rs).
+
+**Windows and Android share one package,** `desktop`, with the same pages and
+commands. Its code is a library, [`lib.rs`](../app/desktop/src/lib.rs), because
+Android loads an app as one. On Windows, a small program,
+[`main.rs`](../app/desktop/src/main.rs), starts it. These parts differ by system:
+
+- the store for the sign-in;
+- the word in the messages, which is `PC` or `phone`;
+- the guard against a second open Tatty, which only Windows needs;
+- the identity, `dev.timlewis.tatty.desktop` on Windows and `dev.timlewis.tatty`
+  on Android. The one for Android is in
+  [`tauri.android.conf.json`](../app/desktop/tauri.android.conf.json).
+
+**What only Android needs is in [`gen/android`](../app/desktop/gen/android),** the
+project that Tauri generated, with our changes to it:
+
+- [the manifest](../app/desktop/gen/android/app/src/main/AndroidManifest.xml) and
+  the rules it names keep the sign-in and the copy of the plans out of the phone's
+  backups and out of a move to a new phone;
+- [the activity](../app/desktop/gen/android/app/src/main/java/dev/timlewis/tatty/MainActivity.kt)
+  pads the pages, so that nothing is behind the system bars or the camera. It
+  doesn't pad for the keyboard, because the pages have no field to type in;
+- the icon is the face from `icon.ico`, drawn as a vector.
 
 **The window's pages are plain HTML, CSS and JavaScript,** in
 [`desktop/ui`](../app/desktop/ui), loaded as they are. There is no framework and
@@ -64,7 +86,8 @@ registration on GitHub.
 
 **The sign-in is kept in the Windows Credential Manager,** never in an ordinary
 file. It stays on that PC: without that setting, Windows may copy it to your other
-PCs in a company network.
+PCs in a company network. On Android, it is encrypted with a key that the Android
+Keystore holds.
 
 **The app renews the sign-in by itself.** GitHub's key lasts eight hours and comes
 with a second one, which gets the next pair and works once. A stolen key is
@@ -78,7 +101,7 @@ list that comes with its web library, because Android's own list needs setup in 
 phone app.
 
 **Sign out** deletes the sign-in, the copy of the plans and the chosen repository
-from the PC. It doesn't end the sign-in on GitHub, because that needs a secret, and
+from the device. It doesn't end the sign-in on GitHub, because that needs a secret, and
 a program that anyone can download can't keep one. The app offers the page on
 GitHub where you can end it yourself. When a different account signs in, the copy
 of the one before is deleted first.
@@ -96,6 +119,9 @@ When it opens, the app lists the plans it got last, and then gets the current on
 - The copy is in `%LOCALAPPDATA%\dev.timlewis.tatty.desktop\plans`. That folder is
   named after the app's identity, and so is the entry in the Credential Manager.
   The identity must therefore never change: everybody would have to sign in again.
+- On Android, the copy is in the app's own storage, which other apps can't read. The
+  identity must never change there either, because Android would install the app
+  as a second one.
 - A new version is unpacked beside the old one and takes its place only when it is
   whole. An update that fails or is interrupted leaves the plans as they were.
 - Names that start with a dot are left out, because the app never shows them.
@@ -217,7 +243,7 @@ every merge:
 
 - on Linux, it checks the formatting, and runs the linter and the tests of the
   libraries;
-- for Android, it builds the libraries, which a phone app would share. This shows
+- for Android, it builds the libraries, but not the app itself. This shows
   that they compile for a phone, not that they have run on one;
 - on Windows, it runs the tests of the libraries. Then it builds `Tatty.exe`, with
   the pages and Microsoft's C++ runtime inside it, and offers it as a download.

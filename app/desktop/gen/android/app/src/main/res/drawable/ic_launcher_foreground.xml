@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The face from icons/icon.ico, drawn as a vector. The group makes it fit the
+     part of the icon that every launcher shows. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.25"
+        android:scaleY="0.25"
+        android:translateX="22"
+        android:translateY="19.75">
+        <path
+            android:fillColor="#FF3B6EA8"
+            android:pathData="M123.9,32h8.4v44h-8.4z" />
+        <path
+            android:fillColor="#FF3B6EA8"
+            android:pathData="M113.7,32a14.3,14.3 0 1,0 28.6,0a14.3,14.3 0 1,0 -28.6,0z" />
+        <path
+            android:fillColor="#FFFDFCF9"
+            android:pathData="M64.4,75.9H191.8a35,35 0 0,1 35,35V203.4a35,35 0 0,1 -35,35H64.4a35,35 0 0,1 -35,-35V110.9a35,35 0 0,1 35,-35z"
+            android:strokeColor="#FF3B6EA8"
+            android:strokeWidth="8.3" />
+        <path
+            android:fillColor="#FFFDFCF9"
+            android:pathData="M64.2,145.4a26.1,26.1 0 1,0 52.2,0a26.1,26.1 0 1,0 -52.2,0z"
+            android:strokeColor="#FF3B6EA8"
+            android:strokeWidth="7.7" />
+        <path
+            android:fillColor="#FF1F2328"
+            android:pathData="M78.6,145.4a11.7,11.7 0 1,0 23.4,0a11.7,11.7 0 1,0 -23.4,0z" />
+        <path
+            android:fillColor="#FFFDFCF9"
+            android:pathData="M139.7,145.4a26.1,26.1 0 1,0 52.2,0a26.1,26.1 0 1,0 -52.2,0z"
+            android:strokeColor="#FF3B6EA8"
+            android:strokeWidth="7.7" />
+        <path
+            android:fillColor="#FF1F2328"
+            android:pathData="M154.1,145.4a11.7,11.7 0 1,0 23.4,0a11.7,11.7 0 1,0 -23.4,0z" />
+        <path
+            android:fillColor="#FF3B6EA8"
+            android:pathData="M113.7,189h28.6l-14.3,23.5z" />
+    </group>
+</vector>
