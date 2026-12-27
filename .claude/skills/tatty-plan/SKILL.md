@@ -6,7 +6,9 @@ description: >
   questions. Use when someone wants to plan, design or scope a feature before
   any code is written, wants to carry on with a saved plan, or needs a
   signed-off plan changed, including when a building thread has asked a
-  question that the plan does not settle.
+  question that the plan does not settle. Also use it to drop a feature: when
+  the engineer says to drop, cancel or give up one that is planned or partly
+  built.
 argument-hint: <a description, an identifier, or project/feature>
 ---
 
@@ -16,6 +18,7 @@ argument-hint: <a description, an identifier, or project/feature>
 /tatty-plan <a description of the feature>     start a plan
 /tatty-plan <identifier>                       carry on with a saved one, or change it
 /tatty-plan <project>/<feature>                the same, by name
+/tatty-plan <identifier>, drop it              give a feature up
 ```
 
 With no input, ask one question: "What would you like to plan? A sentence or two
@@ -61,6 +64,8 @@ name means the feature that is not shipped or dropped.
   what was answered.
 - **A signed-off plan, or a question from a building thread:** follow
   [`stages/change.md`](stages/change.md). Nothing else edits a signed-off plan.
+- **The engineer wants a feature dropped, or its Status is `Dropped` but its full
+  plan is still there:** follow [`stages/drop.md`](stages/drop.md).
 - **Only a shipped or dropped record:** that is history, not a saved plan. Say
   that it exists and when it was shipped or dropped, start a new feature, and
   show its new identifier. The new one may have the same name.
