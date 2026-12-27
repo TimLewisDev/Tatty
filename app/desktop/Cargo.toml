@@ -10,19 +10,30 @@ publish = false
 name = "Tatty"
 path = "src/main.rs"
 
+# Android loads the app as a library. The name differs from the program's, because
+# Windows would write both to files of the same name.
+[lib]
+name = "tatty_lib"
+crate-type = ["cdylib", "rlib"]
+
 [features]
 # Puts the pages inside the program. Needed for every build that is handed out.
 custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
-tauri-build = "2.8.1"
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 github-plans = { path = "../github-plans" }
 keyring-core = "1"
 plan-reader = { path = "../plan-reader" }
 serde = { version = "1", features = ["derive"] }
-tauri = "2.13.1"
+tauri = { version = "2.13.1", features = [] }
 tauri-plugin-opener = "2"
+
+[target.'cfg(windows)'.dependencies]
 tauri-plugin-single-instance = "2"
 windows-native-keyring-store = { version = "1", default-features = false }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "2"
