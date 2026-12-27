@@ -469,10 +469,13 @@ git init -q --bare -b main "$G/origin.git"
 clone() { git clone -q "$G/origin.git" "$G/$1" 2>/dev/null && git -C "$G/$1" config user.email t@t && git -C "$G/$1" config user.name t && git -C "$G/$1" config core.autocrlf false; }
 # plan <checkout> <project/feature> <status> [<line>] [<identifier>]: write a
 # plan. Its identifier is the one the folder's name starts with, if it has one.
+# Its owner is robin, or what PLAN_OWNER says. An empty PLAN_OWNER leaves the line
+# out.
 plan() {
-	local id=${5:-}
+	local id=${5:-} owner=${PLAN_OWNER-robin}
 	[ -n "$id" ] || id=$(printf '%s\n' "${2#*/}" | sed -n 's/^\([A-Z]*-[0-9]*\) .*/\1/p')
-	mkdir -p "$G/$1/$2" && printf '# %s\n\n- **Status:** %s\n%s\n%s\n' "${2#*/}" "$3" "${id:+- **ID:** $id}" "${4:-Text.}" >"$G/$1/$2/${2#*/} - Tech Plan.md"
+	mkdir -p "$G/$1/$2" && printf '# %s\n\n- **Status:** %s\n%s\n%s%s\n' "${2#*/}" "$3" "${id:+- **ID:** $id}" "${owner:+- **Owner:** $owner
+}" "${4:-Text.}" >"$G/$1/$2/${2#*/} - Tech Plan.md"
 }
 # on_main <path>: the file as it is on main of the stand-in
 on_main() { git -C "$G/origin.git" show "main:$1" 2>/dev/null; }
@@ -724,6 +727,32 @@ git -C "$G/l" pull -q origin main 2>/dev/null; sed -i '/Seven/d' "$G/l/Acme/Idea
 expect "it has nothing more to send" 0 bash "$SP" "$G/n/Acme/ACM-17 Wind" x; has "and knows it" "$T/out" "nothing to save"
 plan n "Acme/ACM-17 Wind" "Draft" "More."; expect "and can save again" 0 bash "$SP" "$G/n/Acme/ACM-17 Wind" x
 on_main Acme/Ideas.md >"$T/out"; hasnt "without bringing an idea back" "$T/out" "Seven"; has "or losing one" "$T/out" "Eight"
+
+# Owners
+clone o; main=$(git -C "$G/origin.git" rev-parse main)
+no_owner="a new plan needs an owner. Add this line under the ID line: - **Owner:** <GitHub login>"
+PLAN_OWNER='' plan o "Farm/FRM-1 Goat" "Draft"; refused "a new folder without an owner" o "Farm/FRM-1 Goat" "$no_owner"
+PLAN_OWNER='' plan o "Farm/FRM-1 Goat" "Draft" "Text.
+
+## Example
+
+- **Owner:** robin"
+refused "one that only quotes an owner below its header" o "Farm/FRM-1 Goat" "$no_owner"
+expect "one that is renamed before its first save" 1 bash "$SP" --rename "$G/o/Farm/FRM-1 Goat" "FRM-1 Kid" x; has "  and says why" "$T/out" "$no_owner"
+for w in "<login>" "@robin" "robin, sam" "-robin"; do
+	PLAN_OWNER=$w plan o "Farm/FRM-1 Goat" "Draft"; refused "an owner that isn't a login: $w" o "Farm/FRM-1 Goat" "the plan's Owner must be a GitHub login, but is: $w"
+done
+[ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && ok "nothing of these reached main" || bad "nothing of these reached main"
+PLAN_OWNER="robin-2 (before: sam until 2026-01-02, kim_acme until 2026-01-03)" plan o "Farm/FRM-1 Goat" "Draft"
+expect "an owner with earlier ones in brackets" 0 bash "$SP" "$G/o/Farm/FRM-1 Goat" x
+on_main "Farm/FRM-1 Goat/FRM-1 Goat - Tech Plan.md" >"$T/out"; has "is on main" "$T/out" "- **Owner:** robin-2 (before: sam"
+# Plans from before there were owners
+PLAN_OWNER='' plan o "Farm/FRM-2 Hen" "Draft"; git -C "$G/o" add Farm; git -C "$G/o" commit -qm old; git -C "$G/o" push -q origin main 2>/dev/null
+PLAN_OWNER='' plan o "Farm/FRM-2 Hen" "Draft" "Still no owner."; expect "a folder on main without an owner" 0 bash "$SP" "$G/o/Farm/FRM-2 Hen" x
+on_main "Farm/FRM-2 Hen/FRM-2 Hen - Tech Plan.md" >"$T/out"; has "is saved" "$T/out" "Still no owner."
+expect "and can be renamed" 0 bash "$SP" --rename "$G/o/Farm/FRM-2 Hen" "FRM-2 Duck" x
+on_main "Farm/FRM-2 Duck/FRM-2 Duck - Tech Plan.md" >"$T/out"; has "still without one" "$T/out" "Still no owner."; hasnt "and none is made up" "$T/out" "Owner:"
+PLAN_OWNER="<login>" plan o "Farm/FRM-2 Duck" "Draft"; refused "but not with one that isn't a login" o "Farm/FRM-2 Duck" "must be a GitHub login"
 
 echo "# units.sh"
 U="$T/units"; mkdir -p "$U/bin" "$U/plans"
@@ -1098,9 +1127,10 @@ expect "cutting it again" 0 ship cut "$X" "${OK[@]}"; has "says it is done" "$T/
 [ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && ok "and changes nothing" || bad "and changes nothing"
 expect "also from a checkout that is behind" 0 ship cut "$G/t/Acme/ACM-30 Fire & Ice" "${OK[@]}"; has "says so there" "$T/out" "is cut already"
 
-# A folder without an identifier gets one with the cut. It is on main from before.
-git -C "$G/s" checkout -q -- Acme; mkdir -p "$C/Old Mill"; plan s "Acme/Old Mill" "$so"; git -C "$G/s" add Acme; git -C "$G/s" commit -qm old; git -C "$G/s" push -q origin main 2>/dev/null
-feature "Old Mill" "$so"
+# A folder without an identifier gets one with the cut. It is on main from before,
+# and has no owner either.
+git -C "$G/s" checkout -q -- Acme; mkdir -p "$C/Old Mill"; PLAN_OWNER='' plan s "Acme/Old Mill" "$so"; git -C "$G/s" add Acme; git -C "$G/s" commit -qm old; git -C "$G/s" push -q origin main 2>/dev/null
+PLAN_OWNER='' feature "Old Mill" "$so"
 pulls "$(pr 51 merged "Tatty-Unit: Acme/Old Mill WU1 r1")" "$(pr 52 merged "Tatty-Unit: Acme/Old Mill WU2 r1")" "$(pr 53 merged "Tatty-Unit: Acme/Old Mill WU3 r1")"
 cant "a feature without an identifier" "the plan has no identifier" "$C/Old Mill" "${OK[@]}"
 full=$(git -C "$G/origin.git" rev-parse main)

@@ -20,6 +20,10 @@ belong to its project, and a number. It is on the plan's line "- **ID:** ABC-4"
 and starts the folder's name: "ABC-4 Big map". A new folder must have one that
 is free. A folder that is on main without one can still be saved.
 
+A plan also names its owner, by GitHub login, on the line "- **Owner:** <login>"
+under the ID line. Anything after the login is left alone. A new folder must have
+the line. A folder that is on main without one can still be saved and renamed.
+
 Commits only that folder, and the project's Ideas.md if it changed, and pushes
 the commit to main. Other changed files stay as they are. If another thread
 saved first, the commit is moved on top of theirs and pushed again, up to three
@@ -33,8 +37,9 @@ a push.
            yet needs the abbreviation.
 
 Exit: 0 saved, or nothing to save
-      1 the plan's status or identifier is wrong or taken, the save conflicts
-        with another one, or commits from elsewhere are waiting to be pushed
+      1 the plan's status, identifier or owner is missing or wrong, the
+        identifier is taken, the save conflicts with another one, or commits
+        from elsewhere are waiting to be pushed
       2 usage or environment error, including a push that keeps failing
 EOF
 	exit 2
@@ -152,21 +157,27 @@ fi
 branch=$(g symbolic-ref -q --short HEAD) || branch="no branch"
 [ "$branch" = main ] || die "the plans checkout is on $branch; plans are saved from main"
 
-id=
+id= owner=
 if [ $mode != ideas ]; then
 	plan="$top/$rel/${rel#*/} - Tech Plan.md"
 	[ -f "$plan" ] || refuse "no plan to save: $plan"
-	# field <name>: the text of the plan's first line for that field
+	# field <name>: the text of the first line for that field in the plan's
+	# header. The text below the first "## " heading may quote such a line.
 	field() {
-		tr -d '\r' <"$plan" | F="- **$1:**" awk '
-			index($0, ENVIRON["F"]) == 1 && !found {
-				$0 = substr($0, length(ENVIRON["F"]) + 1); gsub(/^[ \t]+|[ \t]+$/, ""); print; found = 1 }'
+		F="- **$1:**" awk '
+			{ sub(/\r$/, "") }
+			/^## / { below = 1 }
+			index($0, ENVIRON["F"]) == 1 && !found && !below {
+				$0 = substr($0, length(ENVIRON["F"]) + 1); gsub(/^[ \t]+|[ \t]+$/, ""); print; found = 1 }' "$plan"
 	}
 	status=$(field Status)
 	printf '%s\n' "$status" | grep -qE '^(Draft|Signed off|Shipped|Dropped)([^[:alnum:]]|$)' ||
 		refuse "the plan's Status must start with Draft, Signed off, Shipped or Dropped, but is: ${status:-missing}"
 	id=$(field ID)
 	[ -z "$id" ] || [[ $id =~ ^$ID$ ]] || refuse "the plan's ID must look like ABC-4, but is: $id"
+	owner=$(field Owner)
+	[ -z "$owner" ] || [[ ${owner%%[[:space:]]*} =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] ||
+		refuse "the plan's Owner must be a GitHub login, but is: $owner"
 fi
 
 fetch || die "can't read main from origin"
@@ -240,6 +251,10 @@ check_main() {
 	fi
 	if [ -n "$name_id" ] && [ "$name_id" != "$id" ]; then
 		refuse_id "the folder's name says $name_id, but the plan's ID line says ${id:-nothing}"
+	fi
+	# A renamed folder isn't new
+	if [ -z "$owner" ] && ! has_path origin/main "$rel" && { [ -z "$old" ] || ! has_path origin/main "$old"; }; then
+		refuse "a new plan needs an owner. Add this line under the ID line: - **Owner:** <GitHub login>"
 	fi
 	[ -n "$id" ] || return 0
 	clash=$(ID=$id X=$rel Y=$old awk -F '\t' '
