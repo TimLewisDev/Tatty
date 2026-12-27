@@ -13,6 +13,7 @@ gets built, and nothing is finished until you merge it.
   what each file may be used for.
 - [The desktop app](docs/desktop-app.md): how it gets your plans, lists them
   and lets you read them.
+- [The phone app](docs/phone-app.md): what is different on an Android phone.
 
 ## Get the desktop app
 
@@ -29,12 +30,53 @@ The app isn't signed, so Windows may warn you the first time you open it. Choose
 **More info**, then **Run anyway**. It also needs Microsoft's WebView2, which
 Windows 11 includes.
 
-The first time, sign in to GitHub in Tatty:
+Then [sign in](#sign-in-the-first-time).
+
+## Get the phone app
+
+Tatty also runs on Android 7 and later, on phones with a 64-bit processor, which
+nearly every phone of the last years has. To install it, on the phone:
+
+1. Open the [download page](https://github.com/TimLewisDev/Tatty/releases/tag/phone-app)
+   in your browser, and tap **Tatty.apk**. You don't have to sign in for it. If the
+   browser warns about this kind of file, download it anyway.
+2. Open the downloaded file.
+3. The first time, Android says that your browser may not install apps. Open the
+   settings from that message, allow it for the browser, and go back.
+4. Tap **Install**, then **Open**, and [sign in](#sign-in-the-first-time).
+
+The page always has the newest version. To update Tatty, do the same again: the new
+version is installed over the old one, and you stay signed in.
+
+### If Android blocks the app
+
+Tatty isn't registered with Google. Google is starting to block such apps on Android 8
+and later. It [says](https://developer.android.com/blog/posts/android-developer-verification-2027)
+that this spreads to all countries from January 2027, over several months. You can
+allow them once, which takes a day:
+
+1. Turn on Android's developer options. On most phones, open **About phone** in the
+   settings and tap **Build number** seven times.
+2. In the settings, open **System**, then **Developer options**, and turn on **Allow
+   apps from unverified developers**. Follow the steps on the screen. The phone
+   restarts, and then you wait 24 hours.
+3. After that, confirm it, and choose to allow such apps **indefinitely**. With the
+   other choice, seven days, a later update of Tatty would be blocked again.
+4. Open the downloaded file again, and tap **Install anyway**.
+
+The names can differ a little from phone to phone.
+[Google's own instructions](https://support.google.com/android/answer/17588095) have
+the current steps.
+
+## Sign in the first time
+
+On the PC and on the phone, Tatty asks you to sign in to GitHub:
 
 1. Press **Sign in**, then **Copy code and open GitHub**.
 2. Paste the code, and approve it.
 3. Back in Tatty, press **Give access on GitHub**. Choose only your `tatty-plans`
-   repository, and press **Install**.
+   repository, and press **Install**. If Tatty has access already, it skips this step.
 
 Your plans then appear by themselves. They are brought up to date each time you
-open Tatty or press **Refresh**. Click a feature to open its plan.
+open Tatty or press **Refresh**, and on a phone also when you come back to it. Choose
+a feature to open its plan.

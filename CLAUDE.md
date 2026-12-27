@@ -1,7 +1,7 @@
 # Tatty
 
 Tatty is a set of skills for planning and building features in Claude Projects,
-and a desktop app that shows the plans.
+and an app for Windows and Android that shows the plans.
 
 ## In every project
 
@@ -57,5 +57,5 @@ Android. After a merge to `main` it publishes the real Android app on the releas
 ### Where the rest is
 
 - [How the skills work](docs/skills.md), and [the plan files](docs/plan-files.md)
-- [The desktop app](docs/desktop-app.md)
+- [The desktop app](docs/desktop-app.md), and [what differs on a phone](docs/phone-app.md)
 - [Setting up a project](docs/project-setup.md)
