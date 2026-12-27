@@ -854,6 +854,37 @@ ufeature "Acme/ACM-2 Pond" "Dropped 2026-01-04 · **Reason:** no need" ACM-2
 says "a dropped feature with a breakdown has nothing ready" ACM-2 "# dropped 2026-01-04
 WU1	done	https://example.test/32
 $(for n in 2 3 4 5 6; do printf 'WU%s\twaiting\t-\n' $n; done)"
+
+# A plan that waits for its approval
+# waitline <project/folder> <text>: give the plan in the stand-in a waiting line
+waitline() { local d="$U/plans/${1// /%20}"; printf -- '- **Waiting for approval:** %s\r\n' "$2" >>"$d/$(basename "$d")%20-%20Tech%20Plan.md"; }
+mv "$U/page-1.json" "$T/page-1.json"
+M="Tatty-Unit: ACM-6"
+{ pr 61 merged "$M WU1 r1"; pr 62 draft "$M WU2 r1"; pr 63 open "$M WU3 r1"; pr 64 open "$M WU4 r1"; } | jq -s . >"$U/page-1.json"
+ufeature "Acme/ACM-6 Hill" "$so" ACM-6
+says "a plan without a waiting line" ACM-6 "$(printf 'WU1\tdone\thttps://example.test/61\nWU2\tbuilding\thttps://example.test/62\nWU3\tin-review\thttps://example.test/63\nWU4\tout-of-date\thttps://example.test/64\nWU5\tready\t-\nWU6\twaiting\t-')"
+cp "$T/out" "$T/free"
+ask="[#9](https://example.test/plans/9) · revision 2"; first="# waiting for approval: https://example.test/plans/9"
+waitline "Acme/ACM-6 Hill" "$ask"
+says "a waiting change that holds no unit" ACM-6 "$first
+$(cat "$T/free")"
+ufeature "Acme/ACM-6 Hill" "$so" ACM-6; waitline "Acme/ACM-6 Hill" "$ask · holds WU2, WU5"
+says "held units, with a draft and without a pull request" ACM-6 "$first
+$(sed -E '/^WU[25]/s/building|ready/waiting/' "$T/free")"
+ufeature "Acme/ACM-6 Hill" "$so" ACM-6; waitline "Acme/ACM-6 Hill" "$ask · holds WU1, WU3, WU4, WU9"
+says "held units that are merged, ready for review, out of date and unknown" ACM-6 "$first
+$(sed -E '/^WU[34]/s/in-review|out-of-date/waiting/' "$T/free")
+# WU9 is held, but is not in the breakdown"
+: >"$U/fail-1"; expect "a waiting change when GitHub can't be read" 2 units ACM-6; hasnt "prints no waiting line" "$T/out" "# waiting"; rm "$U/fail-1"
+uplan "Acme/ACM-7 Dale" "Draft · **Revision:** 1" ACM-7; waitline "Acme/ACM-7 Dale" "$ask"
+says "a draft that waits, without a breakdown" ACM-7 "$first"
+uplan "Acme/ACM-7 Dale" "Shipped 2026-01-02" ACM-7; waitline "Acme/ACM-7 Dale" "$ask"
+says "a shipped plan ignores the line" ACM-7 "# shipped 2026-01-02"
+ufeature "Acme/ACM-6 Hill" "Dropped 2026-01-04" ACM-6; waitline "Acme/ACM-6 Hill" "$ask · holds WU2, WU9"
+says "and so does a dropped one" ACM-6 "# dropped 2026-01-04
+$(sed '/^WU5/s/ready/waiting/' "$T/free")"
+mv "$T/page-1.json" "$U/page-1.json"
+
 : >"$U/fail-1"; expect "a dropped one that can't be read" 2 units ACM-2; hasnt "prints no status either" "$T/out" "# dropped"; rm "$U/fail-1"
 sed -i '/Needs revision/d' "$bd"
 expect "a breakdown without the revisions" 2 units "Acme/Big Map"; has "says what is missing" "$T/out" "no Needs revision for WU1"
