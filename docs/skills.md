@@ -102,8 +102,14 @@ how to turn it on, and what the approver does.
   none of this. So a script first checks that the approval is from someone else with
   write access, and is for the last version. It then writes into the plan who
   approved it, and closes the pull request.
+- **One other person is enough,** and only for plans. The go-ahead to build and the
+  choice to drop a feature need no second approval, because the plan is what needs a
+  second look. This is meant for teams of up to about ten people. Larger ones can use
+  it too.
 - **It is an agreement, not a lock.** The scripts keep to it, but GitHub doesn't
   enforce it: anyone who can write to `tatty-plans` can still change `main` by hand.
+  GitHub can protect a branch of a private repository only on a paid plan, and Tatty
+  doesn't ask for one.
 
 ## Building side by side
 
