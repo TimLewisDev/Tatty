@@ -5,7 +5,7 @@ manifest). Each part below ends with `<!-- tt:end -->` in the draft; the
 marker is stripped when the document is built.
 
 The **Go-ahead** line stays `not yet` until the engineer approves the build. It
-then holds the date and their words: `- **Go-ahead:** <YYYY-MM-DD>, <name>:
+then holds the date and their words: `- **Go-ahead:** <YYYY-MM-DD>, <login>:
 "<their words>"`. The **Repo** line names the repository on GitHub, never a path
 on one computer.
 
