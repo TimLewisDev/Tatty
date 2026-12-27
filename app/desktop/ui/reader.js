@@ -27,6 +27,7 @@ const panel = byId("panel");
 const panelTitle = byId("panel-title");
 const panelSays = byId("panel-says");
 const panelFrom = byId("panel-from");
+const panelMessage = byId("panel-message");
 
 /** How long scrolling has to stop before the place is kept, in milliseconds. */
 const SCROLL_REST = 200;
@@ -69,13 +70,14 @@ const PARTS = {
   line: () => document.createElement("hr"),
 };
 
-/** One function for each kind of text in a line. Links are only text so far. */
+/** One function for each kind of text in a line. */
 const INLINES = {
   text: ({ text }) => document.createTextNode(text),
   code: ({ text }) => element("code", text),
   strong: ({ of }) => holding("strong", of.map(drawInline)),
   emphasis: ({ of }) => holding("em", of.map(drawInline)),
   struck: ({ of }) => holding("s", of.map(drawInline)),
+  link: ({ to, of }) => drawLink(of.map(drawInline), () => follow(to)),
   cite: drawCite,
   break: () => document.createElement("br"),
 };
@@ -114,13 +116,19 @@ function wordsOf(piece) {
   return inside.map((held) => (held ? wordsOf(held) : "")).filter(Boolean).join(" ");
 }
 
-/** A code that something in the feature's documents explains. */
-function drawCite({ code, setAsCode }) {
-  const button = holding("button", [setAsCode ? element("code", code) : code]);
+/** A button and not an `<a>`, so that the window itself never leaves its page. */
+function drawLink(children, act) {
+  const button = holding("button", children);
   button.type = "button";
   button.className = "link";
+  button.addEventListener("click", act);
+  return button;
+}
+
+/** A code that something in the feature's documents explains. */
+function drawCite({ code, setAsCode }) {
+  const button = drawLink([setAsCode ? element("code", code) : code], () => openOver(code));
   button.setAttribute("aria-haspopup", "dialog");
-  button.addEventListener("click", () => openOver(code));
   return button;
 }
 
@@ -194,10 +202,7 @@ function drawPanel(code, feature, { document: title, place, says }) {
   );
   panelSays.replaceChildren(...drawSays(says));
   panelFrom.textContent = `${feature} · ${title}`;
-  byId("go-to-it").onclick = () => {
-    afterClosing = () => openDocument(title, { at: place, below: 0 });
-    panel.close();
-  };
+  byId("go-to-it").onclick = () => leavePanelFor(title, { at: place, below: 0 });
   panel.scrollTop = 0;
   // The code that was tapped in the panel is gone, and had the focus.
   if (panel.open) byId("close-panel").focus();
@@ -275,6 +280,34 @@ function openDocument(title, place) {
   addEntry({ project, feature, document: title, place });
   showEntry();
   page.focus();
+}
+
+/** Opens a document, after closing the panel if that is open. */
+function leavePanelFor(title, place) {
+  if (!panel.open) return openDocument(title, place);
+  afterClosing = () => openDocument(title, place);
+  panel.close();
+}
+
+/** Goes where a link leads. */
+async function follow(to) {
+  say("");
+  if (to.kind === "document") {
+    leavePanelFor(to.title, to.anchor === null ? null : { at: to.anchor, below: 0 });
+  } else if (to.kind === "web") {
+    try {
+      await invoke("open_link", { address: to.address });
+    } catch (problem) {
+      say(String(problem));
+    }
+  } else {
+    say("Tatty can't show this. It isn't one of this feature's documents.");
+  }
+}
+
+/** Shows a message where it can be seen: in the panel if that is open. */
+function say(text) {
+  setText(panel.open ? panelMessage : readerMessage, text);
 }
 
 /**
@@ -360,8 +393,10 @@ function showOpened(place) {
     );
   }
   const changed = !drawn || !sameDocument(drawn, next) || drawn.text !== next.text;
+  // This also takes away what was said about a link.
+  setText(readerMessage, messageFor(problem, shown));
+  setText(panelMessage, "");
   if (changed) {
-    setText(readerMessage, messageFor(problem, shown));
     page.replaceChildren(...(shown?.content.parts ?? []).map(drawPart));
     const headings = [...page.querySelectorAll("h1, h2, h3, h4, h5, h6")];
     sectionButtons.replaceChildren(...headings.map(drawSectionButton));
@@ -415,6 +450,7 @@ function closeReader() {
   panelTitle.replaceChildren();
   panelSays.replaceChildren();
   panelFrom.textContent = "";
+  setText(panelMessage, "");
   if (hadFocus) openedFrom?.focus({ preventScroll: true });
 }
 

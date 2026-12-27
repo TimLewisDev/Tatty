@@ -13,6 +13,7 @@
     "allow-cancel-sign-in",
     "allow-choose-repository",
     "allow-sign-out",
-    "allow-open-page"
+    "allow-open-page",
+    "allow-open-link"
   ]
 }

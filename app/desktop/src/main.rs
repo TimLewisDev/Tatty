@@ -194,6 +194,17 @@ async fn open_page(app: AppHandle, page: String) -> Result<(), String> {
         .map_err(|reason| format!("Tatty couldn't open your browser: {reason}."))
 }
 
+/// Opens a link from a document in the browser. Only `https` addresses.
+#[tauri::command]
+async fn open_link(app: AppHandle, address: String) -> Result<(), String> {
+    if !plan_reader::is_web_address(&address) {
+        return Err("Tatty can't open that link.".into());
+    }
+    app.opener()
+        .open_url(address, None::<&str>)
+        .map_err(|reason| format!("Tatty couldn't open your browser: {reason}."))
+}
+
 /// Turns what is on this PC, and how an update went, into what the page draws.
 fn view(shown: Shown, updated: Option<Result<Updated, Problem>>) -> View {
     let read = match &shown.folder {
@@ -376,7 +387,8 @@ fn main() {
             cancel_sign_in,
             choose_repository,
             sign_out,
-            open_page
+            open_page,
+            open_link
         ])
         .run(tauri::generate_context!())
         .expect("Tatty could not start");
