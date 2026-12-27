@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["plan-reader", "plans-folder", "github-plans", "desktop"]
+members = ["plan-reader", "github-plans", "desktop"]
 # Only the libraries, so that `cargo test` needs no window packages.
-default-members = ["plan-reader", "plans-folder", "github-plans"]
+default-members = ["plan-reader", "github-plans"]
 
 [workspace.package]
 version = "0.1.0"

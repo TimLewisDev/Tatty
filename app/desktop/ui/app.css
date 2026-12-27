@@ -68,3 +68,17 @@ button {
   padding: 6px 14px;
   font: inherit;
 }
+
+/* Large, because it is typed over. One click selects all of it. */
+#code {
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  user-select: all;
+}
+
+#repositories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+}

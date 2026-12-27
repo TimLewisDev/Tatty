@@ -10,11 +10,10 @@ mod plans;
 
 pub use plans::{CodeToEnter, Plans, Shown, SignIn, Updated};
 
-// Tatty's registration on GitHub. Both values are public. These are made up, so
-// signing in doesn't work until the real ones are here.
-pub const CLIENT_ID: &str = "not-registered-yet";
+/// Tatty's registration on GitHub. Both values are public.
+pub const CLIENT_ID: &str = "Iv23li3vRGFNUt1yRmgX";
 /// The last part of the registration's public link.
-pub const SHORT_NAME: &str = "not-registered-yet";
+pub const SHORT_NAME: &str = "tatty-plans";
 
 /// Where GitHub is. Tests put a local server here.
 pub struct Addresses {
