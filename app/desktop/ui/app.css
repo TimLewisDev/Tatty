@@ -47,6 +47,23 @@ body {
   }
 }
 
+/* A phone held sideways is too low for both, however wide it is. The list scrolls
+   together with its header there, or only a few features would be in view. */
+@media (max-height: 499px) {
+  .phone #list {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .phone main {
+    overflow-y: visible;
+  }
+
+  .phone .reading #list {
+    display: none;
+  }
+}
+
 header {
   padding: 24px;
 }
@@ -388,4 +405,13 @@ dialog {
     border-width: 1px 0 0;
     border-radius: 8px 8px 0 0;
   }
+}
+
+/* High enough for a thumb. */
+.phone button {
+  min-height: 44px;
+}
+
+.phone #projects button {
+  align-content: center;
 }

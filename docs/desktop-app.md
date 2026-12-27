@@ -199,6 +199,12 @@ feature's folder that ends in `.md`, so one of a new kind appears by itself.
 In a narrower one, it takes the place of the list until you go back. A table or a
 block of code that is too wide scrolls sideways by itself.
 
+**A phone differs in two ways.** Held sideways, less than 500 pixels high, it shows
+the document alone at any width, and the list scrolls together with the buttons
+above it. A tablet is higher, so it keeps both side by side. Every button is at least
+44 pixels high, so that a thumb hits it. The page knows that it is on a phone by the
+word `Android` in the browser's name for itself.
+
 **Back** leads to the document and the place where you were before, and from the
 first one to the list. **Sections** shows the headings of the document. Choose one
 to jump to it.
