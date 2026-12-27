@@ -759,7 +759,11 @@ U="$T/units"; mkdir -p "$U/bin" "$U/plans"
 # A stand-in for gh: serves the plans and their list from plans/<url path>, or
 # from main of the repository GH_PLANS, and page N of the pull requests from
 # page-N.json. A page that isn't there is empty, a file fail-N makes page N
-# fail, and a file truncated cuts the list short. Every request is logged.
+# fail, and a file truncated cuts the list short. The account is robin, or what the
+# file login says. Pull request N of the plans is plans-N.json, page P of its reviews
+# is reviews-N-P.json, and access holds "<login> <permission>" lines. A file broken
+# holds a part of the requests that get an answer without sense. Every request is
+# logged.
 cat >"$U/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 filter=
@@ -767,13 +771,17 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--jq) filter=$2; shift ;;
 		-H) shift ;;
-		repos/*) url=$1 ;;
+		user | repos/*) url=$1 ;;
 	esac
 	shift
 done
 echo "$url" >>"$GH_DIR/log"
+if [ -f "$GH_DIR/broken" ] && [[ $url == *"$(cat "$GH_DIR/broken")"* ]]; then echo '{"message": "Oops"}' | jq -r "$filter"; exit; fi
 decode() { local s; while IFS= read -r s; do printf '%b\n' "${s//%/\\x}"; done; }
 case "$url" in
+	user)
+		if [ -f "$GH_DIR/login" ]; then cat "$GH_DIR/login"; else echo robin; fi
+		exit ;;
 	repos/acme/*/'git/trees/main?recursive=1')
 		cut=false; [ ! -e "$GH_DIR/truncated" ] || cut=true
 		if [ -n "${GH_PLANS:-}" ]; then git -C "$GH_PLANS" -c core.quotePath=false ls-tree -r --name-only main
@@ -785,6 +793,17 @@ case "$url" in
 		if [ -n "${GH_PLANS:-}" ]; then git -C "$GH_PLANS" show "main:$(echo "$f" | decode)" && exit; fi
 		f="$GH_DIR/plans/$f"
 		[ -f "$f" ] && exec cat "$f" ;;
+	repos/acme/plans/pulls/*/reviews\?per_page=100\&page=*)
+		n=${url#*/pulls/}; f="$GH_DIR/reviews-${n%%/*}-${url##*=}.json"
+		if [ -f "$f" ]; then exec jq -r "$filter" "$f"; fi
+		echo '[]' | jq -r "$filter"; exit ;;
+	repos/acme/plans/pulls/*)
+		f="$GH_DIR/plans-${url##*/}.json"
+		[ -f "$f" ] && exec jq -r "$filter" "$f" ;;
+	repos/acme/plans/collaborators/*/permission)
+		n=${url%/permission}; n=${n##*/}
+		a=$(sed -n "s/^$n //p" "$GH_DIR/access")
+		if [ -n "$a" ]; then jq -n --arg a "$a" '{permission: $a}' | jq -r "$filter"; exit; fi ;;
 	'repos/acme/demo/pulls?state=all&per_page=100&page='*)
 		n=${url##*=}
 		if [ ! -e "$GH_DIR/fail-$n" ]; then
@@ -1168,6 +1187,174 @@ echo note >>"$G/v/Acme/ACM-35 Duck/.note"; bash "$SP" "$G/v/Acme/ACM-35 Duck" x 
 pulls "$(pr 71 merged "Tatty-Unit: ACM-35 WU1 r1")" "$(pr 72 merged "Tatty-Unit: ACM-35 WU2 r1")" "$(pr 73 merged "Tatty-Unit: ACM-35 WU3 r1")"
 expect "can still cut what it saved" 0 ship cut "$G/v/Acme/ACM-35 Duck" "${OK[@]}"
 on_main "Acme/ACM-35 Duck/ACM-35 Duck - Tech Plan.md" >"$T/out"; has "and the record is on main" "$T/out" "Shipped"
+
+echo "# approval.sh"
+AP="$S/approval.sh"
+# approval <arguments>: approval.sh with both stand-ins
+approval() { PATH="$U/bin:$PATH" GH_DIR="$U" TATTY_PLANS_REPO=acme/plans bash "$AP" "$@"; }
+clone x; clone y; mkdir -p "$G/x/Garden" "$G/y/Garden"; set="Garden/Settings.md"
+# setting <name> <exit code> <output>: what the setting on main is
+setting() { expect "$1" "$2" approval setting "$G/x/Garden"; has "  $3" "$T/out" "$3"; }
+# push_setting <line>: put a settings file on main
+push_setting() { git -C "$G/y" pull -q origin main 2>/dev/null; printf '# Garden: Settings\n\n%b\n' "$1" >"$G/y/$set"; bash "$SP" "$G/y/$set" x >"$T/out" 2>&1 || bad "save the setting" "$(cat "$T/out")"; }
+setting "a project without a setting" 0 off
+[ "$(cat "$T/out")" = off ] && ok "  and nothing else" || bad "  and nothing else" "$(cat "$T/out")"
+expect "a project that isn't in the checkout" 0 approval setting "$G/x/Orchard"
+main=$(git -C "$G/origin.git" rev-parse main)
+expect "turning it on" 1 approval turn on "$G/x/Garden"; has "is refused" "$T/out" "the skills can't ask for an approval yet"
+expect "turning it off when it never was on" 0 approval turn off "$G/x/Garden"; has "says so" "$T/out" "off already"
+[ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && [ ! -e "$G/x/$set" ] && ok "none of these writes anything" || bad "none of these writes anything"
+by="changed by robin, 2026-01-02T03:04:05Z"
+push_setting "- **Second approval:** on · $by"; setting "a setting that is on" 0 on
+echo "- **Second approval:** off · $by" >"$G/x/$set"; setting "a change that isn't saved doesn't count" 0 on; rm "$G/x/$set"
+push_setting "- **Second approval:** off · $by\r"; setting "one that is off, with CRLF" 0 off
+for w in "Text." "- **Second approval:** maybe · $by" "- **Second approval:** off" "- **Second approval:** off · changed by robin" "## Example\n\n- **Second approval:** off · $by"; do
+	push_setting "$w"; setting "a setting that can't be read: $(printf '%b' "$w" | head -n 1)" 2 "can't read the setting"
+done
+push_setting "- **Second approval:** on · $by"; echo '- Loose' >"$G/x/Garden/Ideas.md"
+echo "not a login" >"$U/login"; expect "turning it off without knowing who asks" 2 approval turn off "$G/x/Garden"; has "says so" "$T/out" "can't tell who is asking"
+echo Sam-2 >"$U/login"; expect "turning it off, in a checkout that is behind" 0 approval turn off "$G/x/Garden"; rm "$U/login"
+on_main "$set" >"$T/set"
+[ "$(sed -E 's/[0-9]{4}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}Z$/TIME/' "$T/set")" = "# Garden: Settings
+
+- **Second approval:** off · changed by Sam-2, TIME" ] && ok "is on main, with who and when" || bad "is on main, with who and when" "$(cat "$T/set")"
+[ -z "$(on_main Garden/Ideas.md)" ] && ok "without the ideas list" || bad "without the ideas list"
+setting "and is read back" 0 off
+git -C "$G/x" checkout -q -b other; expect "turning it off from another branch" 2 approval turn off "$G/x/Garden"; git -C "$G/x" checkout -q main
+expect "a feature's folder has no setting" 2 approval setting "$G/x/Farm/FRM-1 Goat"
+expect "nor has the top of the checkout" 2 approval setting "$G/x"
+expect "neither on nor off" 2 approval turn maybe "$G/x/Garden"
+mv "$G/origin.git" "$G/gone.git"; expect "GitHub out of reach" 2 approval setting "$G/x/Garden"; mv "$G/gone.git" "$G/origin.git"
+# How save-plan.sh treats the file
+plan x "Garden/GRD-1 Pond" "Draft"; echo '- Loose' >>"$G/x/$set"
+expect "saving a feature" 0 bash "$SP" "$G/x/Garden/GRD-1 Pond" x; on_main "$set" >"$T/out"; hasnt "leaves the settings out" "$T/out" "Loose"
+on_main Garden/Ideas.md >"$T/out"; has "but not the ideas" "$T/out" "Loose"
+git -C "$G/x" checkout -q -- "$set"; echo '- Unsent' >>"$G/x/Garden/Ideas.md"; git -C "$G/x" commit -qam ideas; echo >>"$G/x/$set"
+expect "the settings don't take along an idea that was never sent" 1 bash "$SP" "$G/x/$set" x; has "and say so" "$T/out" "Garden/Ideas.md"
+git -C "$G/x" reset -q --hard origin/main; echo '- Mine' >>"$G/x/$set"; git -C "$G/x" commit -qam settings
+expect "a settings change that was never sent" 0 bash "$SP" "$G/x/$set" x; on_main "$set" >"$T/out"; has "is sent the next time" "$T/out" "- Mine"
+git -C "$G/y" pull -q origin main 2>/dev/null; echo '- Theirs' >>"$G/y/$set"; echo '- Ours' >>"$G/x/$set"; bash "$SP" "$G/y/$set" x >/dev/null 2>&1
+expect "two changes at once are not settled line by line" 1 bash "$SP" "$G/x/$set" x; has "and the file is named" "$T/out" "$set"
+git -C "$G/x" reset -q --hard origin/main
+expect "a feature can't be called Settings.md" 2 bash "$SP" --rename "$G/x/Garden/GRD-1 Pond" "Settings.md" x
+echo x >"$G/x/Settings.md"; expect "settings outside a project" 2 bash "$SP" "$G/x/Settings.md" x; rm "$G/x/Settings.md"
+
+# Whether an approval counts. live is the checkout on main, and next the one in
+# which the waiting version is made.
+clone live; clone next; W="$G/live/Garden/GRD-2 Rose"; wait="- **Waiting for approval:** [#5](https://example.test/plans/5) · revision 2 · holds WU3"
+printf '%s\n' 'sam write' 'kim admin' 'lee write' 'ann read' 'bob none' 'robin admin' >"$U/access"
+rose() { plan "$1" "Garden/GRD-2 Rose" "Signed off 2026-01-01 · **Revision:** ${3:-1}" "${2:+$2
+}
+## Steps
+
+$wait · only an example"; }
+# scene: a signed-off plan on main, and a version of it that waits in pull request
+# 5, opened by robin. It changes the plan and one file, removes another and adds one.
+scene() {
+	git -C "$G/live" fetch -q; git -C "$G/live" reset -q --hard origin/main
+	rose live; rm -f "$W/new.md"; echo old >"$W/card.md"; echo old >"$W/gone.md"; echo old >"$W/other.md"; echo hers >"$G/live/Garden/else.md"; push_main
+	git -C "$G/next" fetch -q; git -C "$G/next" checkout -q -B version origin/main
+	V="$G/next/Garden/GRD-2 Rose"; rose next "$wait" 2; echo new >"$V/card.md"; echo new >"$V/new.md"; rm "$V/gone.md"
+	version; rose live "$wait"; push_main; pull open; reviews
+}
+push_main() { git -C "$G/live" add -A; git -C "$G/live" commit -qm main; git -C "$G/live" push -q origin main 2>/dev/null; }
+# version: commit the waiting version to the pull request, and set head
+version() { git -C "$G/next" add -A; git -C "$G/next" commit -qm version >/dev/null; git -C "$G/next" push -qf origin HEAD:refs/pull/5/head 2>/dev/null; head=$(git -C "$G/next" rev-parse HEAD); }
+# pull <open|closed|merged> [<merge commit>] [<author>] [<target>] [<repository>]
+pull() {
+	jq -n --arg s "$1" --arg m "${2:-}" --arg u "${3:-robin}" --arg b "${4:-main}" --arg r "${5:-1}" --arg h "$head" '{number: 5,
+		state: (if $s == "open" then "open" else "closed" end), merged: ($s == "merged"), user: {login: $u, type: "User"},
+		merge_commit_sha: (if $m == "" then null else $m end), base: {ref: $b, repo: {id: 1}},
+		head: {sha: $h, repo: (if $r == "none" then null else {id: ($r | tonumber)} end)}}' >"$U/plans-5.json"
+}
+# review <login> <state> [<commit>] [<type>]: one review, for the last commit unless
+# it says otherwise. reviews <review>...: all there are, on one page
+review() { jq -n --arg l "$1" --arg s "$2" --arg c "${3:-$head}" --arg t "${4:-User}" '{state: $s, commit_id: $c, submitted_at: "2026-01-05T06:07:08Z", user: (if $l == "" then null else {login: $l, type: $t} end)}'; }
+reviews() { rm -f "$U"/reviews-*.json; printf '%s\n' "$@" | jq -s . >"$U/reviews-5-1.json"; }
+# stands <name> <exit code> <output>: check prints exactly that
+stands() { expect "$1" "$2" approval check "$W"; [ "$(cat "$T/out")" = "$3" ] && ok "  and prints just that" || bad "  and prints just that" "$(cat "$T/out")"; }
+yes() { printf 'approved\t%s\t%s\t2026-01-05T06:07:08Z' "$1" "$head"; }
+no() { printf 'waiting\t%s' "$1"; }
+
+scene; stands "nobody has looked yet" 1 "$(no "nobody has approved it yet")"
+main=$(git -C "$G/origin.git" rev-parse main)
+reviews "$(review sam APPROVED)"; stands "an approval that counts" 0 "$(yes sam)"
+[ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && [ -z "$(git -C "$G/live" status --porcelain)" ] && ok "checking changes nothing" || bad "checking changes nothing"
+reviews "$(review kim APPROVED)"; stands "one from an administrator" 0 "$(yes kim)"
+reviews "$(review sam COMMENTED)"; stands "a remark is no approval" 1 "$(no "nobody has approved it yet")"
+reviews "$(review sam APPROVED)" "$(review sam COMMENTED)"; stands "a remark after an approval" 0 "$(yes sam)"
+reviews "$(review robin APPROVED)"; stands "the owner's own approval" 1 "$(no "robin is the owner")"
+reviews "$(review ROBIN APPROVED)"; stands "in capitals too" 1 "$(no "ROBIN is the owner")"
+reviews "$(review ann APPROVED)" "$(review bob APPROVED)"; stands "people without write access" 1 "$(no "ann has no write access to acme/plans	bob has no write access to acme/plans")"
+reviews "$(review ann APPROVED)" "$(review sam APPROVED)"; stands "with someone who has it" 0 "$(yes sam)"
+reviews "$(review helper APPROVED "" Bot)"; stands "an app" 1 "$(no "helper is not a person")"
+reviews "$(review "" APPROVED)"; stands "an account that was deleted" 1 "$(no "ghost is not a person")"
+reviews "$(review sam DISMISSED)"; stands "an approval that was dismissed" 1 "$(no "nobody has approved it yet")"
+reviews "$(review sam APPROVED)" "$(review lee CHANGES_REQUESTED)"; stands "someone else asks for changes" 1 "changes	lee"
+reviews "$(review lee CHANGES_REQUESTED)" "$(review sam APPROVED)"; stands "also when they asked first" 1 "changes	lee"
+reviews "$(review lee CHANGES_REQUESTED)" "$(review sam APPROVED)" "$(review lee APPROVED)"; stands "until they approve" 0 "$(yes lee)"
+reviews "$(review lee DISMISSED)" "$(review sam APPROVED)"; stands "or are dismissed" 0 "$(yes sam)"
+reviews "$(review sam APPROVED)" "$(review sam CHANGES_REQUESTED)" "$(review sam COMMENTED)"; stands "someone who approved and then asks for changes" 1 "changes	sam"
+reviews "$(review ann CHANGES_REQUESTED)" "$(review sam APPROVED)"; stands "changes asked for without write access" 0 "$(yes sam)"
+reviews "$(review sam COMMENTED)"; review lee CHANGES_REQUESTED | jq -s . >"$U/reviews-5-2.json"; review sam APPROVED | jq -s . >"$U/reviews-5-3.json"
+stands "reviews on three pages" 1 "changes	lee"
+reviews "$(review sam APPROVED)"; approved=$head; echo newer >"$V/card.md"; version; pull open
+stands "an approval of an older version" 1 "$(no "sam approved an older version")"
+reviews "$(review sam APPROVED "$approved")" "$(review sam APPROVED)"; stands "and of the new one" 0 "$(yes sam)"
+
+# The pull request itself
+pull closed; stands "one that is closed" 1 closed
+pull open "" Lee; stands "another owner's pull request" 1 "$(no "Lee opened the pull request, but the owner on main is robin")"
+pull open "" Robin; stands "the owner's login with a capital" 0 "$(yes sam)"
+pull open "" robin next; stands "one to another branch" 1 "$(no "the pull request goes to next, not to main")"
+pull open "" robin main 2; stands "one from another repository" 1 "$(no "the pull request comes from another repository")"
+pull open "" robin main none; stands "or from one that was deleted" 1 "$(no "the pull request comes from another repository")"
+PLAN_OWNER=lee rose next "$wait" 2; version; pull open; reviews "$(review sam APPROVED)"
+stands "a version with another owner" 1 "$(no "the owner in the pull request is lee, but on main it is robin")"
+PLAN_OWNER="lee (before: robin until 2026-01-04)" rose live "$wait"; push_main
+stands "a new owner on main and in the version, in the old one's pull request" 1 "outdated	Garden/GRD-2 Rose/GRD-2 Rose - Tech Plan.md"
+scene; echo x >"$G/next/Garden/else.md"; version; pull open; reviews "$(review sam APPROVED)"
+stands "a file outside the feature's folder" 1 "$(no "the pull request changes files outside the feature's folder: Garden/else.md")"
+
+# What happened on main meanwhile
+scene; reviews "$(review sam APPROVED)"
+echo late >"$W/other.md"; echo late >"$G/live/Garden/else.md"; push_main; stands "other files that were edited on main" 0 "$(yes sam)"
+echo new >"$W/card.md"; rm "$W/gone.md"; push_main; stands "files that main has like the version" 0 "$(yes sam)"
+echo late >"$W/card.md"; echo late >"$W/new.md"; echo late >"$W/gone.md"; push_main
+stands "files that the version changes too" 1 "outdated	Garden/GRD-2 Rose/card.md	Garden/GRD-2 Rose/gone.md	Garden/GRD-2 Rose/new.md"
+scene; reviews "$(review sam APPROVED)"; sed -i 's/only an example/edited/' "$W/GRD-2 Rose - Tech Plan.md"; push_main
+stands "the plan, also where it quotes such a line" 1 "outdated	Garden/GRD-2 Rose/GRD-2 Rose - Tech Plan.md"
+git -C "$G/next" fetch -q; git -C "$G/next" merge -q -s ours -m merge origin/main; version; pull open
+stands "a version that was brought up to date has to be approved again" 1 "$(no "sam approved an older version")"
+reviews "$(review sam APPROVED)"; stands "and then counts" 0 "$(yes sam)"
+scene; git -C "$G/next" mv "Garden/GRD-2 Rose/other.md" "Garden/GRD-2 Rose/moved.md"; version; pull open; echo late >"$W/other.md"; push_main
+stands "a file that the version renames" 1 "outdated	Garden/GRD-2 Rose/other.md"
+
+# Merged by hand: with a merge commit, and squashed into one
+for how in --no-ff --squash; do
+	scene; git -C "$G/live" fetch -q origin refs/pull/5/head
+	git -C "$G/live" merge -q $how -X theirs -m merge FETCH_HEAD >/dev/null 2>&1; [ $how = --no-ff ] || git -C "$G/live" commit -qm squash
+	git -C "$G/live" push -q origin main 2>/dev/null; merge=$(git -C "$G/live" rev-parse HEAD); pull merged "$merge"
+	stands "merged by hand without an approval ($how)" 1 "merged	$merge"
+	reviews "$(review sam APPROVED "$merge")"; stands "with one of an older version" 1 "merged	$merge"
+	reviews "$(review sam APPROVED)"; stands "with one that counts" 0 "$(yes sam)"
+	reviews "$(review sam APPROVED)" "$(review lee CHANGES_REQUESTED)"; stands "while someone asks for changes" 1 "changes	lee"
+	reviews "$(review sam APPROVED)"; echo late >"$W/card.md"; push_main; stands "and edited since" 1 "outdated	Garden/GRD-2 Rose/card.md"
+done
+
+# What can't be read is an error, and never "not approved"
+scene; reviews "$(review sam APPROVED)"
+# unread <name> <words>: check ends with exit 2, says why, and prints no state
+unread() { expect "$1" 2 approval check "$W"; has "  says why" "$T/out" "$2"; grep -qE '^(closed|changes|outdated|approved|merged|waiting)' "$T/out" && bad "  prints no state" "$(cat "$T/out")" || ok "  prints no state"; }
+for w in "pulls/5" "reviews" "page=2" "permission"; do echo "$w" >"$U/broken"; unread "an answer without sense: $w" "can't read"; done; rm "$U/broken"
+sed -i '/^sam/d' "$U/access"; unread "an access that GitHub doesn't tell" "can't read what access sam has"; echo 'sam write' >>"$U/access"
+mv "$U/plans-5.json" "$U/x.json"; unread "a pull request that isn't there" "can't read pull request 5"; mv "$U/x.json" "$U/plans-5.json"
+right=$head; head=0123456789012345678901234567890123456789; pull open; unread "a commit that isn't there" "changed while it was read"; head=$right; pull open
+rose live "- **Waiting for approval:** soon"; push_main; unread "a waiting line without a pull request" "can't read the plan's line about its approval"
+rose live; push_main; expect "a plan that only quotes the line" 1 approval check "$W"; has "waits for nothing" "$T/out" "nothing waits for an approval"
+expect "a project folder" 2 approval check "$G/live/Garden"; expect "a folder that isn't on main" 2 approval check "$G/live/Garden/GRD-9 Weed"
+PLAN_OWNER='' rose live "$wait"; push_main; PLAN_OWNER='' rose next "$wait"; git -C "$G/next" fetch -q; git -C "$G/next" merge -q -s ours -m merge origin/main; version; pull open; reviews "$(review sam APPROVED)"
+stands "a plan without an owner" 1 "$(no "robin opened the pull request, but the owner on main is missing	the owner in the pull request is missing, but on main it is missing")"
 
 echo
 echo "$pass passed, $fail failed"

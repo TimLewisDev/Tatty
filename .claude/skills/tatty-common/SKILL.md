@@ -51,10 +51,12 @@ later fixes there are not carried over automatically.
 
 Run them as `bash "<this folder>/scripts/<name>.sh" …`. Each prints its usage
 with `-h`. They need only bash, git and standard tools;
-`units.sh` also needs GitHub's `gh`, which cloud threads have.
+`approval.sh`, `ship-plan.sh` and `units.sh` also need GitHub's `gh`, which cloud
+threads have.
 
 | Script | Use |
 |---|---|
+| `approval.sh` | Read or change whether a project wants a second approval for its plans, which can't be turned on yet, and check on GitHub whether an approval counts |
 | `assemble.sh` | Build a document from part files; report which parts are missing or incomplete; append or insert parts |
 | `card-scaffold.sh` | Write a unit's block and cards from the skeleton and the plan, with `<!-- fill: -->` markers for the rest |
 | `challenges.sh` | The only writer of a Challenges document |
@@ -68,7 +70,7 @@ with `-h`. They need only bash, git and standard tools;
 | `proposals.sh` | The only writer of a Tech Proposals document |
 | `questions.sh` | The only writer of a question list |
 | `run-checks.sh` | Run a unit's `checks` block and save the results |
-| `save-plan.sh` | Save one feature's folder or a project's ideas list to `main` of the plans repository, rename a feature, or give the next free identifier; the only way a thread pushes there |
+| `save-plan.sh` | Save one feature's folder or a project's ideas list or settings to `main` of the plans repository, rename a feature, or give the next free identifier; the only way a thread pushes there |
 | `ship-plan.sh` | List a finished plan's decisions, check that each has a place, and cut a shipped or dropped plan to its record |
 | `skeleton-check.sh` | Check a skeleton against its plan |
 | `skeleton-render.sh` | Write the manifest, the Work Units table and the Task Map from a skeleton |
