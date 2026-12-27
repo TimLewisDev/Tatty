@@ -2,6 +2,7 @@
 //! feature's documents. The folder is laid out as
 //! `<project>/<feature>/<feature> - Tech Plan.md`.
 
+mod codes;
 mod documents;
 
 use std::collections::BTreeMap;
@@ -9,6 +10,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub use codes::{Definition, Says};
 pub use documents::{
     is_web_address, read_feature, Content, Document, FeatureDocuments, Inline, Item, Part, Row,
     Target,
