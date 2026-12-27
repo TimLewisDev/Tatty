@@ -726,9 +726,10 @@ on_main Acme/Ideas.md >"$T/out"; hasnt "without bringing an idea back" "$T/out" 
 
 echo "# units.sh"
 U="$T/units"; mkdir -p "$U/bin" "$U/plans"
-# A stand-in for gh: serves the breakdown from plans/<url path>, and page N of
-# the pull requests from page-N.json. A page that isn't there is empty, and a
-# file fail-N makes page N fail. Every request is logged.
+# A stand-in for gh: serves the plans and their list from plans/<url path>, or
+# from main of the repository GH_PLANS, and page N of the pull requests from
+# page-N.json. A page that isn't there is empty, a file fail-N makes page N
+# fail, and a file truncated cuts the list short. Every request is logged.
 cat >"$U/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 filter=
@@ -741,9 +742,18 @@ while [ $# -gt 0 ]; do
 	shift
 done
 echo "$url" >>"$GH_DIR/log"
+decode() { local s; while IFS= read -r s; do printf '%b\n' "${s//%/\\x}"; done; }
 case "$url" in
+	repos/acme/*/'git/trees/main?recursive=1')
+		cut=false; [ ! -e "$GH_DIR/truncated" ] || cut=true
+		if [ -n "${GH_PLANS:-}" ]; then git -C "$GH_PLANS" -c core.quotePath=false ls-tree -r --name-only main
+		else (cd "$GH_DIR/plans" && find . -type f | sed 's#^\./##' | decode); fi |
+			jq -R . | jq -s --argjson cut $cut '{truncated: $cut, tree: ([{type: "tree", path: "Acme"}] + map({type: "blob", path: .}))}' | jq -r "$filter"
+		exit ;;
 	repos/acme/*/contents/*'?ref=main')
-		f=${url#*/contents/}; f="$GH_DIR/plans/${f%\?ref=main}"
+		f=${url#*/contents/}; f=${f%\?ref=main}
+		if [ -n "${GH_PLANS:-}" ]; then git -C "$GH_PLANS" show "main:$(echo "$f" | decode)" && exit; fi
+		f="$GH_DIR/plans/$f"
 		[ -f "$f" ] && exec cat "$f" ;;
 	'repos/acme/demo/pulls?state=all&per_page=100&page='*)
 		n=${url##*=}
@@ -764,6 +774,12 @@ pr() {
 		merged_at: (if $s == "merged" then "2026-01-02T03:04:05Z" else null end), html_url: "https://example.test/\($n)",
 		base: {repo: {id: 1}}, head: {repo: (if $f == "" then {id: 1} else {id: 2} end)}}'
 }
+# uplan <project/folder> <status> [<identifier>]: a plan in the stand-in
+uplan() {
+	local d="$U/plans/${1// /%20}"
+	mkdir -p "$d"; printf '# Plan\r\n\r\n- **Status:** %s\r\n%s\r\n' "$2" "${3:+- **ID:** $3}" >"$d/$(basename "$d")%20-%20Tech%20Plan.md"
+}
+uplan "Acme/Big Map" "Signed off 2026-01-01 · **Revision:** 1"
 # The breakdown: every unit needs revision 1, and WU4 needs 2
 bd="$U/plans/Acme/Big%20Map"; mkdir -p "$bd"; bd="$bd/Big%20Map%20-%20Task%20Breakdown.md"
 {
@@ -795,7 +811,49 @@ has "an open pull request from a fork doesn't count" "$T/out" "WU6	waiting	-"
 has "an unknown unit is reported" "$T/out" "# WU9 is not in the breakdown: https://example.test/11"
 hasnt "one listed on two pages is not a second one" "$T/out" "# WU1"
 rm "$U/page-3.json"
+uplan Acme/Other "Draft"
 expect "a breakdown that isn't there" 2 units "Acme/Other"; has "says it can't be read" "$T/out" "can't read"
+expect "a feature that isn't there" 2 units "Acme/Nothing"; has "says so" "$T/out" "no feature Acme/Nothing"
+: >"$U/truncated"; expect "a list of files that was cut short" 2 units "Acme/Big Map"; has "says so" "$T/out" "too long"; rm "$U/truncated"
+
+# Finding a feature. found <name> <argument> <unit 1's pull request>
+found() { expect "$1" 0 units "$2"; has "  the right one" "$T/out" "WU1	done	https://example.test/$3"; }
+# ufeature <project/folder> <status> [<identifier>]: a plan with the breakdown
+ufeature() { local d="$U/plans/${1// /%20}"; uplan "$@"; cp "$bd" "$d/$(basename "$d")%20-%20Task%20Breakdown.md"; }
+so="Signed off 2026-01-01 · **Revision:** 1"
+ufeature "Acme/ACM-2 Lake" "$so" ACM-2; ufeature "Acme/ACM-21 Sea" "$so" ACM-21; uplan "Acme/Big Map" "$so" ACM-3
+ufeature "Zoo/ZOO-2 Lake" "$so" ZOO-2
+rm "$U"/page-*.json
+{ pr 32 merged "Tatty-Unit: ACM-2 WU1 r1"; pr 33 merged "Tatty-Unit: Acme/Big Map WU1 r1"; pr 34 open "Tatty-Unit: ACM-3 WU2 r1"; pr 35 merged "Tatty-Unit: ACM-21 WU1 r1"
+	pr 36 merged "Tatty-Unit: Acme/ACM-2 Lake WU2 r1"; pr 37 merged "Tatty-Unit: Acme/Lake WU2 r1"; pr 38 merged "Tatty-Unit: ZOO-2 WU1 r1"; } | jq -s . >"$U/page-1.json"
+found "by its identifier" ACM-2 32
+has "a label with the folder's name doesn't count when that has an identifier" "$T/out" "WU2	ready	-"
+found "by its folder" "Acme/ACM-2 Lake" 32
+found "by its name without the identifier" "Acme/Lake" 32
+found "the same name in another project" "Zoo/Lake" 38
+found "by an identifier that is only on the plan's ID line" ACM-3 33
+has "both labels count for it" "$T/out" "WU2	in-review	https://example.test/34"
+found "by its name, with an identifier only on the ID line" "Acme/Big Map" 33
+expect "an identifier that nobody has" 2 units ACM-9; has "says so" "$T/out" "no feature ACM-9"
+expect "something that isn't an identifier" 2 units acm-2
+mv "$U/plans/Acme/ACM-2%20Lake" "$U/plans/Acme/ACM-2%20Pond"
+(cd "$U/plans/Acme/ACM-2%20Pond" && for f in *; do mv "$f" "${f/Lake/Pond}"; done)
+found "a renamed feature keeps its units" ACM-2 32; found "under its new name too" "Acme/Pond" 32
+expect "but not under the old one" 2 units "Acme/Lake"
+uplan "Acme/ACM-1 Pond" "Shipped 2026-01-02" ACM-1; uplan "Acme/ACM-4 Pond" "Dropped 2026-01-03 · **Reason:** no need" ACM-4
+found "a name that finished features also have" "Acme/Pond" 32
+ufeature "Acme/ACM-5 Pond" "Draft" ACM-5
+expect "a name that two unfinished ones have" 2 units "Acme/Pond"; has "names the one" "$T/out" "Acme/ACM-2 Pond"; has "and the other" "$T/out" "Acme/ACM-5 Pond"
+# says <name> <argument> <output>: exactly that is printed
+says() { expect "$1" 0 units "$2"; [ "$(cat "$T/out")" = "$3" ] && ok "  and prints just that" || bad "  and prints just that" "$(cat "$T/out")"; }
+says "a shipped feature" ACM-1 "# shipped 2026-01-02"
+ufeature "Acme/ACM-1 Pond" "Shipped 2026-01-02" ACM-1; says "a shipped one with a breakdown" ACM-1 "# shipped 2026-01-02"
+says "a dropped feature without a breakdown" ACM-4 "# dropped 2026-01-03"
+ufeature "Acme/ACM-2 Pond" "Dropped 2026-01-04 · **Reason:** no need" ACM-2
+says "a dropped feature with a breakdown has nothing ready" ACM-2 "# dropped 2026-01-04
+WU1	done	https://example.test/32
+$(for n in 2 3 4 5 6; do printf 'WU%s\twaiting\t-\n' $n; done)"
+: >"$U/fail-1"; expect "a dropped one that can't be read" 2 units ACM-2; hasnt "prints no status either" "$T/out" "# dropped"; rm "$U/fail-1"
 sed -i '/Needs revision/d' "$bd"
 expect "a breakdown without the revisions" 2 units "Acme/Big Map"; has "says what is missing" "$T/out" "no Needs revision for WU1"
 expect "no project" 2 units "Big Map"
