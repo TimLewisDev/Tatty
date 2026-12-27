@@ -40,7 +40,9 @@ cargo test --locked --workspace --exclude tatty-desktop
 ```
 
 `tatty-desktop` is the window. GitHub builds it for Windows, because a cloud
-thread can't.
+thread can't. For every pull request it also builds Tatty Trial, a second app for
+Android. After a merge to `main` it publishes the real Android app on the release
+`phone-app`.
 
 ### Rules
 

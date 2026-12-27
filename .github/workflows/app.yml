@@ -22,21 +22,132 @@ jobs:
       - run: cargo clippy --locked --workspace --exclude tatty-desktop --all-targets -- -D warnings
       - run: cargo test --locked --workspace --exclude tatty-desktop
 
-  # Shows that the libraries for the phone compile, not that they run there.
+  # Tatty Trial, a second app for a phone, to try a change before it is merged.
   android:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app/desktop
     steps:
       - uses: actions/checkout@v7
       - run: rustup target add aarch64-linux-android
-      - name: Use the Android compiler
+      # Gradle fetches the platform it needs, but only with the licences accepted.
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+      - uses: actions/cache@v6
+        id: tauri
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: tauri-cli-2.13.1-${{ runner.os }}
+      - if: steps.tauri.outputs.cache-hit != 'true'
+        run: cargo install tauri-cli --version 2.13.1 --locked
+      # A fork gets no key. Its app is built all the same, but stays unsigned.
+      - name: Unpack the key
+        env:
+          KEY: ${{ secrets.ANDROID_TRIAL_KEY }}
         run: |
-          bin=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+          if [ -z "$KEY" ]; then
+            echo "::notice::There is no key, so no phone installs this Tatty-Trial.apk."
+            exit 0
+          fi
+          password=$(sed -n 1p <<< "$KEY" | tr -d '\r')
+          echo "::add-mask::$password"
+          sed -n 2p <<< "$KEY" | tr -d '\r' | base64 -d > "$RUNNER_TEMP/tatty.p12"
           {
-            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android24-clang"
-            echo "AR_aarch64_linux_android=$bin/llvm-ar"
-            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android24-clang"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/tatty.p12"
+            echo "ANDROID_KEYSTORE_PASSWORD=$password"
           } >> "$GITHUB_ENV"
-      - run: cargo build --locked --target aarch64-linux-android -p plan-reader -p github-plans
+      # Always the same number, so that any trial installs over any other.
+      - name: Build Tatty Trial
+        env:
+          TATTY_TRIAL: 'true'
+        run: |
+          cargo tauri android build --ci --apk --target aarch64 \
+            --config '{"version":"0.1.0","bundle":{"android":{"versionCode":1}}}' -- --locked
+          mv gen/android/app/build/outputs/apk/universal/release/*.apk "$RUNNER_TEMP/Tatty-Trial.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/Tatty-Trial.apk
+          archive: false
+          if-no-files-found: error
+
+  # The real app, on the page that everyone downloads it from. Only this job may
+  # write to the repository, and only main can use the key in its environment.
+  phone-app:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    environment: phone-app
+    permissions:
+      contents: write
+    concurrency:
+      group: phone-app
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: app/desktop
+    env:
+      # SHA-256 of the real key's certificate, which is public. Android updates the
+      # app only if it never changes.
+      FINGERPRINT: 2f03742c2e4628737037d63e51a8d6151f2854b1bd9698b38dd608e28b327d6f
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add aarch64-linux-android
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+      - uses: actions/cache@v6
+        id: tauri
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: tauri-cli-2.13.1-${{ runner.os }}
+      - if: steps.tauri.outputs.cache-hit != 'true'
+        run: cargo install tauri-cli --version 2.13.1 --locked
+      - name: Unpack the key
+        env:
+          KEY: ${{ secrets.ANDROID_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::The environment phone-app has no secret ANDROID_KEY."
+            exit 1
+          fi
+          password=$(sed -n 1p <<< "$KEY" | tr -d '\r')
+          echo "::add-mask::$password"
+          sed -n 2p <<< "$KEY" | tr -d '\r' | base64 -d > "$RUNNER_TEMP/tatty.p12"
+          {
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/tatty.p12"
+            echo "ANDROID_KEYSTORE_PASSWORD=$password"
+          } >> "$GITHUB_ENV"
+      # The number of this run is the app's version. Keep the file and the name of
+      # this workflow: in a new one, the number starts again at 1, and Android
+      # refuses a lower number than the one it has.
+      - name: Build Tatty
+        run: |
+          cargo tauri android build --ci --apk --target aarch64 \
+            --config '{"version":"0.1.${{ github.run_number }}","bundle":{"android":{"versionCode":${{ github.run_number }}}}}' -- --locked
+          mv gen/android/app/build/outputs/apk/universal/release/*.apk "$RUNNER_TEMP/Tatty.apk"
+      - name: Check the key
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          certificates=$("$apksigner" verify --print-certs "$RUNNER_TEMP/Tatty.apk")
+          found=$(sed -n 's/.*certificate SHA-256 digest: //p' <<< "$certificates" | sort -u)
+          if [ "$found" != "$FINGERPRINT" ]; then
+            echo "::error::Tatty.apk is signed with another key: $found"
+            exit 1
+          fi
+      - name: Publish Tatty
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: 0.1.${{ github.run_number }}
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::notice::main has a newer commit, whose own build publishes the app."
+            exit 0
+          fi
+          if ! gh release view phone-app > /dev/null 2>&1; then
+            gh release create phone-app --target "$GITHUB_SHA" --title "Tatty for Android" --notes ""
+          fi
+          gh release upload phone-app "$RUNNER_TEMP/Tatty.apk" --clobber
+          gh release edit phone-app --notes "Version $VERSION, $(date -u +%Y-%m-%d), from commit $GITHUB_SHA."
 
   build:
     runs-on: windows-latest

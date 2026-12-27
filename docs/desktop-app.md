@@ -243,16 +243,58 @@ every merge:
 
 - on Linux, it checks the formatting, and runs the linter and the tests of the
   libraries;
-- for Android, it builds the libraries, but not the app itself. This shows
-  that they compile for a phone, not that they have run on one;
+- for Android, on a pull request, it builds Tatty Trial and offers it as a download;
+- for Android, after a merge, it builds the real app and publishes it;
 - on Windows, it runs the tests of the libraries. Then it builds `Tatty.exe`, with
   the pages and Microsoft's C++ runtime inside it, and offers it as a download.
 
 GitHub builds the app because cloud threads can't make a Windows program. No test
 opens the window, so a change that can be seen has to be looked at on a Windows PC
-before it is merged. The pull request's own download is there for that.
+before it is merged. The pull request's own download is there for that. No test
+opens the app on a phone either, which is what Tatty Trial is for.
 
-To run the tests of the libraries yourself:
+### Tatty Trial
+
+A pull request's download for Android, `Tatty-Trial.apk`, is a second app. It has its
+own identity, `dev.timlewis.tatty.trial`, its own name and an orange icon. So it sits
+beside the real app, with its own sign-in, and never changes the real one or its data.
+Every trial has the same version number, so any of them installs over any other.
+
+### The real app for Android
+
+After every merge, the job `phone-app` puts `Tatty.apk` on
+[one page that stays the same](https://github.com/TimLewisDev/Tatty/releases/tag/phone-app),
+in place of the one before. The page names the version, the date and the commit. The
+job publishes nothing if:
+
+- the key is missing, or the app is signed with another key than the one whose
+  fingerprint is in the workflow;
+- `main` has a newer commit by then. That commit's own build publishes the app.
+
+The version comes from the number of the workflow's run, because Android refuses an
+app with a lower number than the one it has. The number starts again at 1 if
+`app.yml` or the name in it changes, so both have to stay.
+
+### The two keys
+
+Android installs an update only if it is signed with the same key as the app it
+replaces. Each app has its own key:
+
+| Secret on GitHub | Signs | Who can use it |
+|---|---|---|
+| `ANDROID_KEY`, in the environment `phone-app` | The real app | Only `main`, so no change can use it before it is merged |
+| `ANDROID_TRIAL_KEY`, in the repository | Tatty Trial | Every pull request from this repository. One from a fork gets no key, and its trial can't be installed |
+
+Each secret is a text of two lines: the password, and the PKCS12 file in base64. A
+lost real key can't be replaced, so a copy of it is kept outside GitHub.
+
+The build takes the key from `ANDROID_KEYSTORE`, the path of the file, and
+`ANDROID_KEYSTORE_PASSWORD`. Without them it makes an unsigned file. With
+`TATTY_TRIAL=true` it makes Tatty Trial.
+
+### Building it yourself
+
+To run the tests of the libraries:
 
 ```bash
 cd app && cargo test --locked
@@ -263,7 +305,16 @@ preview, because it may still change.
 
 ## What limits the download
 
+For Windows:
+
 - It is one program file, with nothing to install and no automatic updates.
 - GitHub keeps each download for 90 days, and only for people who are signed in.
 - The app isn't signed, so Windows may warn before opening it the first time.
 - It needs Microsoft's WebView2, which Windows 11 includes.
+
+For Android:
+
+- The app is for Android 7 and later, on phones with a 64-bit ARM processor.
+- It has no automatic updates. A newer version installs over the older one.
+- The real app can be downloaded without signing in. Tatty Trial can't, and GitHub
+  keeps it for 90 days.
