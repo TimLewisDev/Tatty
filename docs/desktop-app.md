@@ -6,15 +6,16 @@ its plan. It reads a copy of `tatty-plans` on your PC. The
 
 ## The parts
 
-The code is in [`app/`](../app), a Rust workspace with three packages:
+The code is in [`app/`](../app), a Rust workspace with four packages:
 
 | Package | Does |
 |---|---|
 | [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, and puts them in order |
 | [`plans-folder`](../app/plans-folder/src/lib.rs) | Decides whether a folder can be used, and remembers it |
+| [`github-plans`](../app/github-plans/src/lib.rs) | Will get the plans from GitHub and keep a copy. So far it holds only shared types, and the app doesn't use it yet |
 | [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it |
 
-**The two libraries hold no window code.** Everything that can go wrong with
+**The three libraries hold no window code.** Everything that can go wrong with
 files is in them, so it can be tested without opening a window, also in a cloud
 thread, which runs Linux. It also leaves the libraries free for another app to
 use, such as one for the phone.
@@ -83,14 +84,18 @@ every merge:
 
 - on Linux, it checks the formatting, and runs the linter and the tests of the
   libraries;
-- on Windows, it builds `Tatty.exe`, with the pages and Microsoft's C++ runtime
-  inside it, and offers it as a download.
+- for Android, it builds `plan-reader` and `github-plans`, the libraries that a
+  phone app would share. This shows that they compile for a phone, not that they
+  have run on one;
+- on Windows, it runs the tests of those two libraries. Then it builds
+  `Tatty.exe`, with the pages and Microsoft's C++ runtime inside it, and offers
+  it as a download.
 
 GitHub builds the app because cloud threads can't make a Windows program. No test
 opens the window, so a change that can be seen has to be looked at on a Windows PC
 before it is merged. The pull request's own download is there for that.
 
-To run the tests of the two libraries yourself:
+To run the tests of the three libraries yourself:
 
 ```bash
 cd app && cargo test --locked
