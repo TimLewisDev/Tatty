@@ -4,11 +4,12 @@ description: >
   Build one unit of a planned feature in a Claude project thread: claim it with
   a draft pull request, write the code, check it, and hand it over for the
   engineer to merge. With only a feature, report where every unit stands and
-  which can start now; that is what "continue" uses. Use for
-  "/tatty-build <project>/<feature> [unit]", to resume or update a unit's pull
-  request, and after a unit is merged. Not for planning a feature or changing
-  its plan.
-argument-hint: "<project>/<feature> [unit]"
+  which can start now; that is what "continue" uses. After the last merge, ship
+  the feature: cut its plan to a short record. Use for
+  "/tatty-build <identifier or project/feature> [unit]", to resume or update a
+  unit's pull request, and after a unit is merged. Not for planning, changing or
+  dropping a feature.
+argument-hint: "<identifier or project/feature> [unit]"
 ---
 
 # tatty-build
@@ -17,13 +18,19 @@ One thread builds one unit and opens one pull request. The engineer's merge is
 their approval, so this skill never merges.
 
 `<common>` is `${CLAUDE_SKILL_DIR}/../tatty-common`. Before building, read
-`<common>/orchestration.md` and `<common>/breakdown-rules-compact.md`. If the
-request names a feature loosely, find its exact `<project>/<feature>` folder in
-the plans repository. Always quote it: names contain spaces.
+`<common>/orchestration.md`, `<common>/source-of-truth.md` and
+`<common>/breakdown-rules-compact.md`.
 
-`units.sh` below means `bash "<common>/scripts/units.sh" "<project>/<feature>"`.
-It reads GitHub, so trust it over anything remembered or said in a message. If
-it exits 2, say what it could not read and stop. Never guess a state.
+A feature is named by its identifier, such as `ABC-4`, or as
+`<project>/<feature>`. If the request names it loosely, find its folder in the
+plans repository. Always quote a name: it contains spaces. `<feature>` is the
+whole name of that folder. `<identifier>` is what the folder's name starts with,
+or else the plan's **ID** line. Only a feature with neither goes by
+`<project>/<feature>` wherever `<identifier>` stands below.
+
+`units.sh` below means `bash "<common>/scripts/units.sh" "<identifier>"`. It
+reads GitHub, so trust it over anything remembered or said in a message. If it
+exits 2, say what it could not read and stop. Never guess a state.
 
 - **With only a feature:** go to [Report](#report).
 - **With a unit:** start at step 1.
@@ -42,7 +49,9 @@ Run `units.sh` and find the unit's line.
 | `waiting` | Say which units it waits for, or that the breakdown has no dated go-ahead, and stop |
 | `done` | If this thread built it, go to step 8. Otherwise say it is merged and stop |
 
-If the breakdown doesn't have the unit, say so and stop.
+If the breakdown doesn't have the unit, say so and stop. If `units.sh` prints
+`# shipped` or `# dropped`, nothing is left to build: say which of the two it is
+and when it happened, and stop.
 
 ## 2. Claim it
 
@@ -58,8 +67,11 @@ exists, another thread can start the same unit.
    revision** number as the revision:
 
    ```
-   Tatty-Unit: <project>/<feature> <unit> r<revision>
+   Tatty-Unit: <identifier> <unit> r<revision>
    ```
+
+   No feature name goes into a public pull request: not here, and not in the
+   title.
 
 4. Run `units.sh` again. If the unit's line shows a lower-numbered pull request,
    that thread keeps the unit: close your own, link theirs, and stop. A `# ` line
@@ -81,8 +93,15 @@ as well.
 
 Do the tasks yourself, in order, with at least one commit for each.
 
-- **Touch only the files on the cards.** If another file has to change, that is
-  an unsettled decision (step 4).
+- **Touch only the files on the cards**, and the documentation that the unit
+  makes untrue. If any other file has to change, that is an unsettled decision
+  (step 4).
+- **Keep the documentation true.** Before the last commit, search it for what the
+  unit changed. Correct a page that isn't on the cards without stopping, but only
+  the lines that the unit made untrue, and say so in the pull request. Correct an
+  older mistake only on a page the unit already changes, and mention any other.
+  If the code and the documentation differ in a way that matters, that is an
+  unsettled decision.
 - **Make the smallest change that does the task**, in the repository's own
   style. No cleanup, refactoring, new dependencies or placeholders that the card
   doesn't ask for. Mention a worthwhile improvement in the pull request instead.
@@ -96,8 +115,9 @@ Do the tasks yourself, in order, with at least one commit for each.
 - **A card marked for the engineer** is theirs to do. Give them its steps in
   this thread, and wait before starting any task that depends on it.
 
-If the build repository is public, copy no plan text and no private project
-name into it or its pull request. The label line is the only exception.
+If the build repository is public, copy no plan text, and no name of a private
+project or its features, into it or its pull request. The label line gives only
+the identifier.
 
 ## 4. Stop when something is not settled
 
@@ -115,7 +135,7 @@ the answer looks obvious.
    turn it back into a draft.
 2. Ask in this thread, once: what has to be decided, the options and what each
    leads to, and the one you recommend and why.
-3. Tell the project: "`<project>/<feature>` `<unit>` is stopped on a question.
+3. Tell the project: "`<identifier>` `<unit>` is stopped on a question.
    Please pass it to the planning thread." Add the question, the options and
    your recommendation. Other units carry on.
 4. End the turn. Work on another task of the unit only if no answer could
@@ -165,9 +185,13 @@ repository again and look at what changed in the feature's folder since
 
 Whenever something changed, note the new `PLAN_SHA` and do this step again. If
 the base branch has moved and conflicts with yours, merge it into your branch
-and repeat step 5. Never force a push.
+and repeat step 5. Where another unit changed the same page of documentation,
+keep what both say. Never force a push.
 
 ## 7. Hand it over
+
+If no other unit waits for this one, it is the last: do
+[the list of decisions](#the-list-of-decisions) first.
 
 1. Write the title and description from [`pull-request.md`](pull-request.md).
    Read the description back from GitHub and check that the label line and both
@@ -190,8 +214,32 @@ than the cards is an unsettled decision (step 4). Update the results in the
 description, and keep any box the engineer has ticked. Never merge, and never
 turn on automatic merging.
 
-If it is closed without being merged, say that the unit counts as not started,
-and ask whether to build it again.
+If it is closed without being merged, run `units.sh`. If that prints
+`# dropped`, the feature was dropped: say so and stop. Otherwise say that the
+unit counts as not started, and ask whether to build it again.
+
+### The list of decisions
+
+Only for the last unit. The list shows where each decision of the plan lives now,
+so that the plan can be cut without losing any. It is a file of its own beside
+the plan. The plan and the breakdown are still never edited.
+
+1. In the plans checkout, `git switch main` and `git pull --ff-only`, then run
+   `bash "<common>/scripts/ship-plan.sh" list "<feature folder>"`.
+2. Fill in the last cell of every entry: a link to the code or the documentation
+   where it lives now, or why it ended with the plan. Check each one there, not in
+   the plan. A lasting decision that is written down nowhere goes into the
+   documentation first.
+3. Leave the entries that need the engineer's judgement in the first table. Move
+   those that the code plainly shows, or that plainly ended, to the second.
+4. Run `ship-plan.sh check "<feature folder>"` until nothing is missing, and save
+   with `save-plan.sh "<feature folder>" "<identifier>: list of decisions"`.
+5. In the pull request, name the feature's documentation pages, and add the box
+   for the list from the template, word for word. Send the link to the list in
+   this thread, never in the pull request.
+
+If the documentation changed for this, check the unit again (step 5). If
+the plan gets a newer revision before the merge, go through this list again.
 
 ## 8. After the merge
 
@@ -201,23 +249,66 @@ can only be done after the merge, such as a build of the base branch. If a card
 says to do such a check first, send the message first all the same. Say in it
 what is still being checked, and report the result when it is there.
 
-> `<project>/<feature>` `<unit>` is merged: `<link>`.
+> `<identifier>` `<unit>` is merged: `<link>`.
 > Ready to start: `<units, or none>`.
 > Left unticked: `<each check in plain words, or none>`.
 > Later units should know: `<anything found that isn't in the plan, or nothing>`.
 
 Ask it to start the ready units, one thread each, and to pass the last line to
-the planning thread if there is anything in it. If every unit is `done`, say that
-the feature is built. Then tell the engineer the same in a sentence or two.
-Unticked checks are recorded as not done; don't describe them as passed.
+the planning thread if there is anything in it. Then tell the engineer the same in
+a sentence or two. Unticked checks are recorded as not done; don't describe them
+as passed.
+
+If every unit is `done`, say in both messages that the feature is built and that
+you are finishing it, and ship it.
+
+### Ship the feature
+
+Only when every unit is `done`. Nobody is asked: the last merge was the approval.
+Unticked boxes don't hold it up, because the record names them.
+
+1. Read the last unit's cards now, because the cut removes them. Fetch both
+   repositories, and bring the plans checkout to the latest `main`.
+2. Finish the checks and any other work for after the merge, in the order of the
+   cards. Skip what is done already. If a check fails, leave the plan as it is,
+   tell the engineer what is wrong, and stop.
+3. Cut the plan last, with `--docs` once for each page that documents the feature:
+
+   ```
+   bash "<common>/scripts/ship-plan.sh" cut "<feature folder>" --what "<what shipped, in one sentence>" --docs "<link>"
+   ```
+
+   If the folder's name has no identifier, add `--name "<identifier> <feature>"`.
+   If the cut is refused, it gives every reason. Settle them and run it again. If
+   entries are missing from the list of decisions, fill them in and ask the
+   engineer to agree to those, because the merge didn't cover them. If the save
+   failed, run the same command again.
+4. Run `units.sh`: it must print `# shipped`. Tell the engineer and the project
+   that the feature has shipped, with links to the record and to the full plan,
+   which the record links to.
 
 ## Report
 
-With only a feature, build nothing. Run `units.sh` and say in plain words, with
-each unit's name from the breakdown and not only its ID:
+With only a feature, build nothing. Run `units.sh`, and first see whether the
+feature is at its end:
+
+- **`# shipped`:** say that it has shipped and when, link the record, and stop.
+- **Every unit is `done`:** the cut was missed. [Ship the feature](#ship-the-feature)
+  now, starting with any work for after the merge that was missed too.
+- **`# dropped`:** say that it was dropped and when. If the folder holds only the
+  record, link that and stop. Otherwise the cut is still to come:
+  - If a unit's pull request is open, or something that was merged isn't
+    documented, say that `/tatty-plan <identifier>, drop it` finishes the rest. If
+    a pull request with that documentation is open already, link it instead and
+    say that the cut waits for its merge.
+  - Otherwise finish the cut as section 6 of
+    `<common>/../tatty-plan/stages/drop.md` says.
+
+Otherwise say in plain words, with each unit's name from the breakdown and not
+only its ID:
 
 - **Start now:** every `ready` unit, each with the line that starts it:
-  `/tatty-build <project>/<feature> <unit>`;
+  `/tatty-build <identifier> <unit>`;
 - **Waiting for you:** units `in-review`, with links;
 - **Under way:** units `building` or `out-of-date`, with links. An out-of-date
   unit's own thread has to fetch the plan and carry on;
