@@ -1,0 +1,53 @@
+name: App
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  # Every package but the window, so a library added later is covered too.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --workspace --exclude tatty-desktop --all-targets -- -D warnings
+      - run: cargo test --locked --workspace --exclude tatty-desktop
+
+  # Shows that the libraries for the phone compile, not that they run there.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add aarch64-linux-android
+      - name: Use the Android compiler
+        run: |
+          bin=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+          {
+            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android24-clang"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android24-clang"
+          } >> "$GITHUB_ENV"
+      - run: cargo build --locked --target aarch64-linux-android -p plan-reader -p github-plans
+
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --locked -p plan-reader -p github-plans
+      - run: cargo build --locked --release -p tatty-desktop --features custom-protocol
+      - uses: actions/upload-artifact@v7
+        with:
+          # Starts at the top of the repository, unlike the commands above.
+          path: app/target/release/Tatty.exe
+          # Offer the program itself, not a zip.
+          archive: false
+          if-no-files-found: error

@@ -1,0 +1,1127 @@
+//! What an app calls: signing in, getting the plans and signing out.
+
+use std::io::{self, Read};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::copy::{Copy, State};
+use crate::github::{Answer, Code, GitHub, Keys};
+use crate::{Addresses, Problem, SignInStore, CLIENT_ID, SHORT_NAME};
+
+/// What can be shown now, without asking GitHub.
+#[derive(Debug)]
+pub struct Shown {
+    pub signed_in: bool,
+    /// The folder to read with `plan_reader`.
+    pub folder: Option<PathBuf>,
+    /// Where the plans come from, as "owner/name".
+    pub repository: Option<String>,
+    /// When the app last got the plans.
+    pub got: Option<SystemTime>,
+    /// Files whose names can't be stored, as paths in the repository.
+    pub left_out: Vec<String>,
+}
+
+/// A code that the person enters on GitHub to sign in.
+pub struct CodeToEnter {
+    pub code: String,
+    /// The page to enter it on.
+    pub page: String,
+    /// How long to wait before the first check.
+    pub check_every: Duration,
+}
+
+/// How far a sign-in has come.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SignIn {
+    /// Check again after this time.
+    Waiting(Duration),
+    SignedIn,
+    Refused,
+    RanOut,
+    Cancelled,
+}
+
+/// What an update found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Updated {
+    Current,
+    /// Tatty can't see a plans repository yet.
+    NoRepository,
+    /// There is more than one. Pass one of them to `choose`.
+    Several(Vec<String>),
+}
+
+/// The plans, for one person on one device.
+///
+/// When both locks are needed, `device` comes first.
+pub struct Plans {
+    github: GitHub,
+    access_page: String,
+    /// Never held during a request, so that cancelling doesn't have to wait.
+    sign_ins: Mutex<SignIns>,
+    /// Held from start to end, so that only one thing at a time changes it.
+    device: Mutex<Device>,
+}
+
+#[derive(Default)]
+struct SignIns {
+    last_number: u64,
+    under_way: Option<UnderWay>,
+}
+
+#[derive(Clone)]
+struct UnderWay {
+    number: u64,
+    code: Arc<Code>,
+    check_every: Duration,
+    /// Kept until the sign-in is complete, because GitHub gives them only once.
+    keys: Option<Keys>,
+}
+
+/// What this device keeps.
+struct Device {
+    keys: Option<Keys>,
+    store: Box<dyn SignInStore>,
+    copy: Copy,
+    /// The repository in the state can't be read any more, so the next update
+    /// looks for one again.
+    look_again: bool,
+}
+
+impl Plans {
+    /// `folder` is for the copy of the plans alone: signing out deletes it.
+    pub fn new(folder: PathBuf, store: Box<dyn SignInStore>) -> Self {
+        Self::with_addresses(folder, store, Addresses::default())
+    }
+
+    pub fn with_addresses(
+        folder: PathBuf,
+        store: Box<dyn SignInStore>,
+        addresses: Addresses,
+    ) -> Self {
+        // A sign-in that can't be read counts as none.
+        let stored = store.load().ok().flatten();
+        let keys = stored.and_then(|stored| serde_json::from_slice(&stored).ok());
+        Self {
+            access_page: format!("{}/apps/{SHORT_NAME}/installations/new", addresses.web),
+            github: GitHub::new(addresses, CLIENT_ID),
+            sign_ins: Mutex::default(),
+            device: Mutex::new(Device {
+                keys,
+                store,
+                copy: Copy::new(folder),
+                look_again: false,
+            }),
+        }
+    }
+
+    /// Makes no request, but waits for an update that is under way.
+    pub fn shown(&self) -> Shown {
+        let device = lock(&self.device);
+        let state = device.copy.state().unwrap_or_default();
+        Shown {
+            signed_in: device.keys.is_some(),
+            folder: device.copy.folder(),
+            repository: state.repository,
+            got: state
+                .got
+                .and_then(|got| UNIX_EPOCH.checked_add(Duration::from_secs(got))),
+            left_out: state.left_out,
+        }
+    }
+
+    /// Gets a code. A sign-in that was under way is replaced.
+    pub fn start_sign_in(&self) -> Result<CodeToEnter, Problem> {
+        let code = self.github.code()?;
+        let to_enter = CodeToEnter {
+            code: code.to_enter.clone(),
+            page: code.page.clone(),
+            check_every: code.check_every,
+        };
+        let mut sign_ins = lock(&self.sign_ins);
+        sign_ins.last_number += 1;
+        sign_ins.under_way = Some(UnderWay {
+            number: sign_ins.last_number,
+            check_every: code.check_every,
+            code: Arc::new(code),
+            keys: None,
+        });
+        Ok(to_enter)
+    }
+
+    /// Asks once whether the code has been approved. After a problem, the
+    /// sign-in is still under way and can be checked again.
+    pub fn check_sign_in(&self) -> Result<SignIn, Problem> {
+        let Some(asked) = lock(&self.sign_ins).under_way.clone() else {
+            return Ok(SignIn::Cancelled);
+        };
+        let answer = match asked.keys {
+            Some(keys) => Ok(Answer::Approved(keys)),
+            None => self.github.check(&asked.code),
+        };
+
+        let mut sign_ins = lock(&self.sign_ins);
+        let Some(current) = sign_ins.numbered(asked.number) else {
+            return Ok(SignIn::Cancelled);
+        };
+        match answer? {
+            Answer::Waiting => Ok(SignIn::Waiting(current.check_every)),
+            Answer::SlowDown => {
+                current.check_every += Duration::from_secs(5);
+                Ok(SignIn::Waiting(current.check_every))
+            }
+            Answer::Refused => {
+                sign_ins.under_way = None;
+                Ok(SignIn::Refused)
+            }
+            Answer::RanOut => {
+                sign_ins.under_way = None;
+                Ok(SignIn::RanOut)
+            }
+            Answer::Approved(keys) => {
+                current.keys = Some(keys.clone());
+                drop(sign_ins);
+                self.complete_sign_in(asked.number, keys)
+            }
+        }
+    }
+
+    fn complete_sign_in(&self, number: u64, keys: Keys) -> Result<SignIn, Problem> {
+        let account = self.github.account(&keys);
+        let mut device = lock(&self.device);
+        // Held until everything is stored, so that cancelling comes either
+        // before all of it or after.
+        let mut sign_ins = lock(&self.sign_ins);
+        if sign_ins.numbered(number).is_none() {
+            return Ok(SignIn::Cancelled);
+        }
+        device.sign_in(account?, keys)?;
+        sign_ins.under_way = None;
+        Ok(SignIn::SignedIn)
+    }
+
+    pub fn cancel_sign_in(&self) {
+        lock(&self.sign_ins).under_way = None;
+    }
+
+    /// Gets the current plans. After a problem, the ones from before stay.
+    pub fn update(&self) -> Result<Updated, Problem> {
+        let mut device = lock(&self.device);
+        let updated = device.update(&self.github);
+        match updated {
+            Err(Problem::SignInEnded) => device.forget_keys(),
+            Err(Problem::NoAccess) => device.look_again = true,
+            _ => {}
+        }
+        updated
+    }
+
+    /// Remembers which repository holds the plans. The next update gets them.
+    pub fn choose(&self, repository: &str) -> io::Result<()> {
+        let mut device = lock(&self.device);
+        let state = device
+            .copy
+            .state()
+            .ok_or_else(|| io::Error::other("nobody has signed in"))?;
+        if state.repository.as_deref() != Some(repository) {
+            device.copy.save_state(&State {
+                account: state.account,
+                repository: Some(repository.into()),
+                ..State::default()
+            })?;
+        }
+        device.look_again = false;
+        Ok(())
+    }
+
+    /// Deletes the sign-in and the plans from the device. Makes no request.
+    pub fn sign_out(&self) -> io::Result<()> {
+        let mut device = lock(&self.device);
+        device.store.clear()?;
+        let cleared = device.copy.clear();
+        // Also when that failed, because the stored sign-in is gone.
+        device.keys = None;
+        device.look_again = false;
+        self.cancel_sign_in();
+        cleared
+    }
+
+    /// Where the person gives Tatty access to a repository.
+    pub fn access_page(&self) -> String {
+        self.access_page.clone()
+    }
+}
+
+impl SignIns {
+    /// The sign-in with this number, unless it was cancelled or replaced.
+    fn numbered(&mut self, number: u64) -> Option<&mut UnderWay> {
+        self.under_way
+            .as_mut()
+            .filter(|under_way| under_way.number == number)
+    }
+}
+
+impl Device {
+    fn sign_in(&mut self, account: u64, keys: Keys) -> Result<(), Problem> {
+        let state = match self.copy.state() {
+            Some(state) if state.account == account => state,
+            _ => {
+                self.copy.clear()?;
+                State {
+                    account,
+                    ..State::default()
+                }
+            }
+        };
+        self.save_keys(&keys)?;
+        self.copy.save_state(&state)?;
+        self.keys = Some(keys);
+        self.look_again = false;
+        Ok(())
+    }
+
+    fn update(&mut self, github: &GitHub) -> Result<Updated, Problem> {
+        let mut state = match self.copy.state() {
+            Some(state) => state,
+            // The state got lost, so nothing says whose plans these are.
+            None => {
+                let state = State {
+                    account: self.ask(github, |keys| github.account(keys))?,
+                    ..State::default()
+                };
+                self.copy.save_state(&state)?;
+                state
+            }
+        };
+
+        let repository = match &state.repository {
+            Some(repository) if !self.look_again => repository.clone(),
+            before => {
+                let mut found = self.ask(github, |keys| github.plans_repositories(keys))?;
+                if found.len() > 1 {
+                    return Ok(Updated::Several(found));
+                }
+                let Some(only) = found.pop() else {
+                    return Ok(Updated::NoRepository);
+                };
+                // One that takes the place of another is saved with its plans,
+                // so that the state never names the wrong one for the old plans.
+                if before.is_none() {
+                    state.repository = Some(only.clone());
+                    self.copy.save_state(&state)?;
+                }
+                only
+            }
+        };
+
+        let newest = self.ask(github, |keys| github.newest_commit(keys, &repository))?;
+        let got = Some(now());
+        match newest {
+            Some(commit)
+                if state.commit.as_ref() == Some(&commit) && self.copy.folder().is_some() =>
+            {
+                self.copy.save_state(&State {
+                    repository: Some(repository),
+                    got,
+                    ..state
+                })?;
+            }
+            Some(commit) => {
+                let archive =
+                    self.ask(github, |keys| github.archive(keys, &repository, &commit))?;
+                let mut download = Download {
+                    from: archive,
+                    broke_off: false,
+                };
+                let new = State {
+                    account: state.account,
+                    repository: Some(repository),
+                    commit: Some(commit),
+                    got,
+                    left_out: Vec::new(),
+                };
+                self.copy
+                    .replace(new, &mut download)
+                    .map_err(|problem| match problem {
+                        Problem::Archive(_) if download.broke_off => Problem::Unreachable,
+                        other => other,
+                    })?;
+            }
+            None => self.copy.save_state(&State {
+                account: state.account,
+                repository: Some(repository),
+                got,
+                ..State::default()
+            })?,
+        }
+        self.look_again = false;
+        Ok(Updated::Current)
+    }
+
+    /// Makes a request with keys that still work. If GitHub refuses them all the
+    /// same, it is made once more with new ones.
+    fn ask<T>(
+        &mut self,
+        github: &GitHub,
+        request: impl Fn(&Keys) -> Result<T, Problem>,
+    ) -> Result<T, Problem> {
+        let mut keys = self.keys.clone().ok_or(Problem::SignInEnded)?;
+        if keys.access_ends <= now().saturating_add(60) {
+            keys = self.renew(github, &keys)?;
+        }
+        match request(&keys) {
+            Err(Problem::SignInEnded) => request(&self.renew(github, &keys)?),
+            other => other,
+        }
+    }
+
+    fn renew(&mut self, github: &GitHub, keys: &Keys) -> Result<Keys, Problem> {
+        let new = github.renew(keys)?;
+        // The old ones have stopped working. If the new ones can't be stored,
+        // they still do until the app is closed.
+        let _ = self.save_keys(&new);
+        self.keys = Some(new.clone());
+        Ok(new)
+    }
+
+    /// GitHub has ended the sign-in. The plans stay.
+    fn forget_keys(&mut self) {
+        // Without keys, the store may hold some that it couldn't read before.
+        if self.keys.take().is_some() {
+            // If this fails, GitHub refuses them again after the next start.
+            let _ = self.store.clear();
+        }
+    }
+
+    fn save_keys(&self, keys: &Keys) -> io::Result<()> {
+        self.store.save(&serde_json::to_vec(keys)?)
+    }
+}
+
+/// Notes whether a download broke off. Without that, it would look like a
+/// broken archive.
+struct Download<R> {
+    from: R,
+    broke_off: bool,
+}
+
+impl<R: Read> Read for Download<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let result = self.from.read(buffer);
+        if let Err(error) = &result {
+            self.broke_off |= error.kind() != io::ErrorKind::Interrupted;
+        }
+        result
+    }
+}
+
+/// In seconds since 1970.
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// A panic elsewhere doesn't matter here: what is on the disk is always whole.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::github::server::{Reply, Server};
+    use flate2::{write::GzEncoder, Compression};
+    use std::fs;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::thread;
+
+    const CODE: &str = r#"{"user_code": "ABCD-1234", "device_code": "the-device",
+        "verification_uri": "https://github.example/device", "interval": 5, "expires_in": 900}"#;
+    const REPOSITORY: &str = "someone/tatty-plans";
+    const OTHER: &str = "another/tatty-plans";
+    /// When the plans in `got_plans` were got.
+    const EARLIER: u64 = 1_700_000_000;
+
+    const FILES: &[(&str, &str)] = &[
+        (
+            "Garden/GDN-4 Watering/GDN-4 Watering - Tech Plan.md",
+            "- **Status:** Signed off\n",
+        ),
+        (
+            "Garden/GDN-2 Seeds/GDN-2 Seeds - Tech Plan.md",
+            "- **Status:** Draft\n",
+        ),
+        (
+            "Kitchen/Recipes/Recipes - Tech Plan.md",
+            "- **Status:** Shipped\n",
+        ),
+        ("Kitchen/Ideas.md", "# Ideas\n"),
+    ];
+
+    /// A store in memory. Its clones share what is stored.
+    #[derive(Clone, Default)]
+    struct Store(Arc<Mutex<Stored>>);
+
+    #[derive(Default)]
+    struct Stored {
+        sign_in: Option<Vec<u8>>,
+        /// Refuse every change.
+        locked: bool,
+    }
+
+    impl Store {
+        fn change(&self, sign_in: Option<Vec<u8>>) -> io::Result<()> {
+            let mut stored = self.0.lock().unwrap();
+            if stored.locked {
+                return Err(io::Error::other("locked"));
+            }
+            stored.sign_in = sign_in;
+            Ok(())
+        }
+
+        /// The stored key, if there is one.
+        fn access(&self) -> Option<String> {
+            let stored = self.load().unwrap()?;
+            Some(serde_json::from_slice::<Keys>(&stored).ok()?.access)
+        }
+
+        fn set_locked(&self, locked: bool) {
+            self.0.lock().unwrap().locked = locked;
+        }
+    }
+
+    impl SignInStore for Store {
+        fn load(&self) -> io::Result<Option<Vec<u8>>> {
+            Ok(self.0.lock().unwrap().sign_in.clone())
+        }
+        fn save(&self, sign_in: &[u8]) -> io::Result<()> {
+            self.change(Some(sign_in.into()))
+        }
+        fn clear(&self) -> io::Result<()> {
+            self.change(None)
+        }
+    }
+
+    /// A device with its own folder and store, and a server as its GitHub.
+    struct Setup {
+        folder: PathBuf,
+        store: Store,
+        server: Server,
+    }
+
+    impl Setup {
+        fn new() -> Self {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let name = format!(
+                "github-plans-app-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            );
+            let folder = std::env::temp_dir().join(name);
+            fs::create_dir(&folder).unwrap();
+            Self {
+                folder,
+                store: Store::default(),
+                server: Server::start(),
+            }
+        }
+
+        fn copy(&self) -> PathBuf {
+            self.folder.join("copy")
+        }
+
+        /// What the app has after it is opened.
+        fn open(&self) -> Plans {
+            self.open_at(self.server.address())
+        }
+
+        fn open_at(&self, address: String) -> Plans {
+            let addresses = Addresses {
+                web: address.clone(),
+                api: address,
+            };
+            Plans::with_addresses(self.copy(), Box::new(self.store.clone()), addresses)
+        }
+
+        fn prepare(&self, replies: impl IntoIterator<Item = Reply>) {
+            for reply in replies {
+                self.server.prepare(reply);
+            }
+        }
+
+        /// The paths asked for since the last call, without their queries.
+        fn asked(&self) -> Vec<String> {
+            let requests = self.server.requests();
+            let path = |path: &str| path.split('?').next().unwrap().to_owned();
+            requests.iter().map(|asked| path(&asked.path)).collect()
+        }
+
+        fn sign_in(&self, plans: &Plans, account: u64) {
+            self.prepare([Reply::ok(CODE), keys("first", 28800), id(account)]);
+            plans.start_sign_in().unwrap();
+            assert_eq!(plans.check_sign_in().unwrap(), SignIn::SignedIn);
+            self.asked();
+        }
+
+        /// Signs in and gets `FILES` as the commit `aaa…`.
+        fn sign_in_and_update(&self, plans: &Plans) {
+            self.sign_in(plans, 7);
+            self.prepare(found(&[REPOSITORY]));
+            self.prepare([commit('a'), Reply::ok(archive(FILES))]);
+            assert_eq!(plans.update().unwrap(), Updated::Current);
+            self.asked();
+        }
+
+        /// Makes it seem that the plans were got a while ago.
+        fn set_back_the_time(&self) {
+            let copy = Copy::new(self.copy());
+            let state = copy.state().unwrap();
+            copy.save_state(&State {
+                got: Some(EARLIER),
+                ..state
+            })
+            .unwrap();
+        }
+
+        /// Puts plans on the device, as an update a while ago would have.
+        fn got_plans(&self, account: u64) {
+            let copy = Copy::new(self.copy());
+            let state = State {
+                account,
+                repository: Some(REPOSITORY.into()),
+                commit: Some("0123".into()),
+                got: Some(EARLIER),
+                left_out: vec!["Garden/what?.md".into()],
+            };
+            copy.save_state(&state).unwrap();
+            write(&self.copy().join("0123"), &[("Garden/Notes.md", "Notes")]);
+        }
+    }
+
+    impl Drop for Setup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    fn write(folder: &Path, files: &[(&str, &str)]) {
+        for (path, contents) in files {
+            let file = folder.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, contents).unwrap();
+        }
+    }
+
+    fn keys(name: &str, last: u64) -> Reply {
+        Reply::ok(format!(
+            r#"{{"access_token": "{name}", "expires_in": {last},
+                "refresh_token": "{name}-renewal", "refresh_token_expires_in": 15897600}}"#
+        ))
+    }
+
+    fn id(account: u64) -> Reply {
+        Reply::ok(format!(r#"{{"id": {account}}}"#))
+    }
+
+    fn error(name: &str) -> Reply {
+        Reply::ok(format!(r#"{{"error": "{name}"}}"#))
+    }
+
+    /// GitHub's answers when Tatty may read these repositories.
+    fn found(repositories: &[&str]) -> Vec<Reply> {
+        let repositories: Vec<_> = repositories
+            .iter()
+            .map(|full| serde_json::json!({"name": "tatty-plans", "full_name": full}))
+            .collect();
+        vec![
+            Reply::ok(r#"{"installations": [{"id": 1}]}"#),
+            Reply::ok(serde_json::json!({ "repositories": repositories }).to_string()),
+        ]
+    }
+
+    /// The newest commit, with a name that is one letter over and over.
+    fn commit(letter: char) -> Reply {
+        Reply::ok(name(letter))
+    }
+
+    fn name(letter: char) -> String {
+        letter.to_string().repeat(40)
+    }
+
+    fn refused() -> Reply {
+        Reply::new(401, &[], "{}")
+    }
+
+    fn archive(files: &[(&str, &str)]) -> Vec<u8> {
+        let encoder = GzEncoder::new(Vec::new(), Compression::default());
+        let mut archive = tar::Builder::new(encoder);
+        for (path, contents) in files {
+            let mut header = tar::Header::new_ustar();
+            header.set_mode(0o644);
+            header.set_size(contents.len() as u64);
+            let path = format!("someone-tatty-plans-0123456/{path}");
+            archive
+                .append_data(&mut header, path, contents.as_bytes())
+                .unwrap();
+        }
+        archive.into_inner().unwrap().finish().unwrap()
+    }
+
+    /// Where the newest commit and an archive are asked for.
+    fn commit_path(repository: &str) -> String {
+        format!("/repos/{repository}/commits/main")
+    }
+
+    fn archive_path(repository: &str, letter: char) -> String {
+        format!("/repos/{repository}/tarball/{}", name(letter))
+    }
+
+    /// The names of the features listed.
+    fn listed(plans: &Plans) -> Vec<String> {
+        let folder = plans.shown().folder.expect("no plans to show");
+        let projects = plan_reader::read_plans(&folder).unwrap();
+        let features = projects.into_iter().flat_map(|project| project.features);
+        features.map(|feature| feature.name).collect()
+    }
+
+    fn earlier() -> Option<SystemTime> {
+        Some(UNIX_EPOCH + Duration::from_secs(EARLIER))
+    }
+
+    fn is_empty(shown: &Shown) -> bool {
+        shown.folder.is_none()
+            && shown.repository.is_none()
+            && shown.got.is_none()
+            && shown.left_out.is_empty()
+    }
+
+    #[test]
+    fn a_code_is_checked_until_it_is_approved() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        assert!(!plans.shown().signed_in);
+        assert_eq!(plans.check_sign_in().unwrap(), SignIn::Cancelled);
+        assert!(setup.asked().is_empty());
+
+        setup.prepare([Reply::ok(CODE)]);
+        let code = plans.start_sign_in().unwrap();
+        assert_eq!(code.code, "ABCD-1234");
+        assert_eq!(code.page, "https://github.example/device");
+        assert_eq!(code.check_every, Duration::from_secs(5));
+
+        setup.prepare([
+            error("authorization_pending"),
+            error("slow_down"),
+            error("authorization_pending"),
+        ]);
+        for seconds in [5, 10, 10] {
+            let waiting = SignIn::Waiting(Duration::from_secs(seconds));
+            assert_eq!(plans.check_sign_in().unwrap(), waiting);
+        }
+
+        // GitHub gives the keys once, so trouble after that must not lose them.
+        setup.prepare([keys("first", 28800), Reply::new(502, &[], "")]);
+        assert!(matches!(plans.check_sign_in(), Err(Problem::GitHub(_))));
+        assert!(!plans.shown().signed_in);
+        setup.asked();
+        setup.prepare([id(7)]);
+        assert_eq!(plans.check_sign_in().unwrap(), SignIn::SignedIn);
+        assert_eq!(setup.asked(), ["/user"]);
+        assert!(plans.shown().signed_in);
+
+        for (answer, result) in [
+            ("access_denied", SignIn::Refused),
+            ("expired_token", SignIn::RanOut),
+        ] {
+            setup.prepare([Reply::ok(CODE), error(answer)]);
+            plans.start_sign_in().unwrap();
+            assert_eq!(plans.check_sign_in().unwrap(), result);
+            assert_eq!(plans.check_sign_in().unwrap(), SignIn::Cancelled);
+        }
+    }
+
+    #[test]
+    fn an_approval_after_cancelling_stores_nothing() {
+        const PAUSE: Duration = Duration::from_millis(20);
+        // Cancelled while GitHub answers the check, and while it names the account.
+        for (replies, last_request) in [
+            (
+                vec![keys("first", 28800).slowly(PAUSE)],
+                "/login/oauth/access_token",
+            ),
+            (vec![keys("first", 28800), id(7).slowly(PAUSE)], "/user"),
+        ] {
+            let setup = Setup::new();
+            let plans = setup.open();
+            setup.prepare([Reply::ok(CODE)]);
+            plans.start_sign_in().unwrap();
+            setup.asked();
+
+            setup.prepare(replies);
+            thread::scope(|scope| {
+                let check = scope.spawn(|| plans.check_sign_in());
+                while !setup.asked().iter().any(|path| path == last_request) {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                plans.cancel_sign_in();
+                assert!(!check.is_finished(), "cancelling had to wait");
+                assert_eq!(check.join().unwrap().unwrap(), SignIn::Cancelled);
+            });
+
+            assert!(!plans.shown().signed_in);
+            assert!(setup.store.load().unwrap().is_none());
+            assert!(!setup.copy().exists());
+        }
+    }
+
+    #[test]
+    fn another_account_starts_empty() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        setup.sign_in(&plans, 7);
+        setup.got_plans(7);
+
+        // The same account keeps its plans.
+        setup.sign_in(&plans, 7);
+        let shown = plans.shown();
+        assert!(shown.folder.is_some());
+        assert_eq!(shown.repository.as_deref(), Some(REPOSITORY));
+
+        setup.sign_in(&plans, 8);
+        let shown = plans.shown();
+        assert!(shown.signed_in);
+        assert!(is_empty(&shown), "{shown:?}");
+        assert!(!setup.copy().join("0123").exists());
+    }
+
+    #[test]
+    fn signing_out_leaves_nothing() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        setup.sign_in(&plans, 7);
+        setup.got_plans(7);
+
+        // A sign-in that can't be deleted leaves everything as it was.
+        setup.store.set_locked(true);
+        assert!(plans.sign_out().is_err());
+        let shown = plans.shown();
+        assert!(shown.signed_in && shown.folder.is_some());
+
+        setup.store.set_locked(false);
+        setup.prepare([Reply::ok(CODE)]);
+        plans.start_sign_in().unwrap();
+        setup.asked();
+        plans.sign_out().unwrap();
+        assert!(setup.store.load().unwrap().is_none());
+        assert!(!setup.copy().exists());
+        let shown = plans.shown();
+        assert!(!shown.signed_in && is_empty(&shown), "{shown:?}");
+        // The sign-in that was under way is over too.
+        assert_eq!(plans.check_sign_in().unwrap(), SignIn::Cancelled);
+        assert!(setup.asked().is_empty());
+    }
+
+    #[test]
+    fn stays_signed_in_and_shows_the_last_plans() {
+        let setup = Setup::new();
+        setup.sign_in_and_update(&setup.open());
+        let reopened = setup.open();
+        assert!(reopened.shown().signed_in);
+        assert_eq!(
+            listed(&reopened),
+            ["GDN-2 Seeds", "GDN-4 Watering", "Recipes"]
+        );
+        assert!(setup.asked().is_empty());
+
+        setup.got_plans(7);
+        let shown = setup.open().shown();
+        assert!(shown.signed_in);
+        assert_eq!(shown.folder, Some(setup.copy().join("0123")));
+        assert_eq!(shown.repository.as_deref(), Some(REPOSITORY));
+        assert_eq!(shown.got, earlier());
+        assert_eq!(shown.left_out, ["Garden/what?.md"]);
+        assert!(setup.asked().is_empty());
+
+        // A stored sign-in that can't be read counts as none.
+        setup.store.save(b"not a sign-in").unwrap();
+        assert!(!setup.open().shown().signed_in);
+    }
+
+    #[test]
+    fn an_update_lists_what_the_reader_lists() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        assert!(matches!(plans.update(), Err(Problem::SignInEnded)));
+        assert!(setup.asked().is_empty());
+
+        let before = SystemTime::now() - Duration::from_secs(1);
+        setup.sign_in_and_update(&plans);
+        let shown = plans.shown();
+        assert!(shown.got.unwrap() >= before && shown.got.unwrap() <= SystemTime::now());
+        assert_eq!(shown.repository.as_deref(), Some(REPOSITORY));
+
+        let folder = setup.folder.join("by hand");
+        write(&folder, FILES);
+        let expected = plan_reader::read_plans(&folder).unwrap();
+        assert_eq!(expected.len(), 2);
+        assert_eq!(
+            plan_reader::read_plans(&shown.folder.unwrap()).unwrap(),
+            expected
+        );
+    }
+
+    #[test]
+    fn an_unchanged_version_is_not_downloaded_again() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        setup.sign_in_and_update(&plans);
+        setup.set_back_the_time();
+        assert_eq!(plans.shown().got, earlier());
+
+        setup.prepare([commit('a')]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(setup.asked(), [commit_path(REPOSITORY)]);
+        assert!(plans.shown().got > earlier());
+        assert_eq!(listed(&plans).len(), 3);
+
+        setup.set_back_the_time();
+        setup.prepare([commit('b'), Reply::ok(archive(&FILES[..1]))]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(
+            setup.asked(),
+            [commit_path(REPOSITORY), archive_path(REPOSITORY, 'b')]
+        );
+        assert!(plans.shown().got > earlier());
+        assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+
+        // If its folder is gone, the same version is needed again.
+        fs::remove_dir_all(plans.shown().folder.unwrap()).unwrap();
+        setup.prepare([commit('b'), Reply::ok(archive(&FILES[..1]))]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+
+        // A repository can also have no commit.
+        setup.set_back_the_time();
+        setup.prepare([Reply::new(409, &[], "{}")]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        let shown = plans.shown();
+        assert!(shown.folder.is_none() && shown.got > earlier());
+    }
+
+    #[test]
+    fn none_one_or_several_repositories() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        setup.sign_in(&plans, 7);
+        assert!(plans.shown().repository.is_none());
+
+        setup.prepare(found(&[]));
+        assert_eq!(plans.update().unwrap(), Updated::NoRepository);
+        assert!(plans.shown().signed_in);
+
+        // Access is given later, to two at once.
+        setup.prepare(found(&[REPOSITORY, OTHER]));
+        let several = Updated::Several(vec![OTHER.into(), REPOSITORY.into()]);
+        assert_eq!(plans.update().unwrap(), several);
+        assert!(plans.shown().repository.is_none());
+        setup.asked();
+
+        // The choice is remembered, also after the app was closed.
+        plans.choose(REPOSITORY).unwrap();
+        let plans = setup.open();
+        setup.prepare([commit('a'), Reply::ok(archive(FILES))]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(
+            setup.asked(),
+            [commit_path(REPOSITORY), archive_path(REPOSITORY, 'a')]
+        );
+
+        // The same choice changes nothing, and another one starts empty.
+        plans.choose(REPOSITORY).unwrap();
+        assert_eq!(listed(&plans).len(), 3);
+        plans.choose(OTHER).unwrap();
+        let shown = plans.shown();
+        assert_eq!(shown.repository.as_deref(), Some(OTHER));
+        assert!(shown.folder.is_none() && shown.got.is_none());
+
+        // Access that is given later to just one needs no choice.
+        plans.sign_out().unwrap();
+        assert!(plans.choose(REPOSITORY).is_err());
+        setup.sign_in(&plans, 7);
+        setup.prepare(found(&[]));
+        assert_eq!(plans.update().unwrap(), Updated::NoRepository);
+        setup.prepare(found(&[OTHER]));
+        setup.prepare([commit('a'), Reply::ok(archive(FILES))]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(plans.shown().repository.as_deref(), Some(OTHER));
+        assert_eq!(listed(&plans).len(), 3);
+    }
+
+    /// An address that promises a whole archive and closes halfway.
+    fn breaks_off(archive: Vec<u8>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/archive", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let lines = BufReader::new(&stream).lines();
+            for line in lines {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            let length = archive.len();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n"
+            )
+            .unwrap();
+            stream.write_all(&archive[..length / 2]).unwrap();
+        });
+        address
+    }
+
+    #[test]
+    fn a_failure_keeps_the_last_plans() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        setup.sign_in_and_update(&plans);
+        setup.set_back_the_time();
+        let unchanged = |plans: &Plans| {
+            let shown = plans.shown();
+            assert_eq!(shown.got, earlier());
+            assert_eq!(shown.repository.as_deref(), Some(REPOSITORY));
+            assert_eq!(shown.folder, Some(setup.copy().join(name('a'))));
+            assert_eq!(listed(plans).len(), 3);
+        };
+
+        // Out of reach: its port is free again once the listener is dropped.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let nowhere = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let offline = setup.open_at(nowhere);
+        assert!(matches!(offline.update(), Err(Problem::Unreachable)));
+        assert!(offline.shown().signed_in);
+        unchanged(&offline);
+
+        // A download that breaks off is out of reach too.
+        let location = breaks_off(archive(FILES));
+        let redirect = Reply::new(302, &[("Location", &location)], "");
+        setup.prepare([commit('b'), redirect]);
+        let result = plans.update();
+        assert!(matches!(result, Err(Problem::Unreachable)), "{result:?}");
+        unchanged(&plans);
+
+        // One that arrives whole and is no archive isn't.
+        setup.prepare([commit('b'), Reply::ok("not an archive")]);
+        assert!(matches!(plans.update(), Err(Problem::Archive(_))));
+        unchanged(&plans);
+
+        // Access taken away: the next update looks for a repository again.
+        setup.prepare([Reply::new(404, &[], "{}")]);
+        assert!(matches!(plans.update(), Err(Problem::NoAccess)));
+        unchanged(&plans);
+        setup.prepare(found(&[]));
+        assert_eq!(plans.update().unwrap(), Updated::NoRepository);
+        unchanged(&plans);
+
+        // The same one again, with nothing new, needs no download.
+        setup.asked();
+        setup.prepare(found(&[REPOSITORY]));
+        setup.prepare([commit('a')]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(setup.asked().last(), Some(&commit_path(REPOSITORY)));
+        assert!(plans.shown().got > earlier());
+        setup.set_back_the_time();
+
+        // Another one takes its place only together with its plans.
+        setup.prepare([Reply::new(404, &[], "{}")]);
+        assert!(matches!(plans.update(), Err(Problem::NoAccess)));
+        for reply in [Reply::ok("not an archive"), Reply::ok(archive(&FILES[..1]))] {
+            unchanged(&plans);
+            setup.prepare(found(&[OTHER]));
+            setup.prepare([commit('b'), reply]);
+            let _ = plans.update();
+        }
+        assert_eq!(plans.shown().repository.as_deref(), Some(OTHER));
+        assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+
+        // The sign-in ended: the keys go, and the plans stay.
+        setup.set_back_the_time();
+        setup.prepare([refused(), error("bad_refresh_token")]);
+        assert!(matches!(plans.update(), Err(Problem::SignInEnded)));
+        assert!(setup.store.load().unwrap().is_none());
+        let shown = plans.shown();
+        assert!(!shown.signed_in);
+        assert_eq!(shown.got, earlier());
+        assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+
+        // They are still there after the same account signs in again.
+        setup.sign_in(&plans, 7);
+        assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+    }
+
+    #[test]
+    fn keys_are_renewed_in_time_or_when_refused() {
+        const RENEWAL: &str = "/login/oauth/access_token";
+        let setup = Setup::new();
+        let plans = setup.open();
+        setup.sign_in_and_update(&plans);
+        assert_eq!(setup.store.access().as_deref(), Some("first"));
+
+        // Refused before their time. The new ones end within a minute.
+        setup.prepare([refused(), keys("second", 30), commit('a')]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        let path = commit_path(REPOSITORY);
+        assert_eq!(setup.asked(), [&path, RENEWAL, &path]);
+        assert_eq!(setup.store.access().as_deref(), Some("second"));
+
+        // So the next update renews them first, and goes on with keys that
+        // can't be stored.
+        setup.store.set_locked(true);
+        setup.prepare([keys("third", 28800), commit('a')]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        let requests = setup.server.requests();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].body.contains("refresh_token=second-renewal"));
+        assert_eq!(requests[1].header("authorization"), Some("Bearer third"));
+        assert_eq!(setup.store.access().as_deref(), Some("second"));
+
+        // A renewal that fails for another reason doesn't end the sign-in.
+        setup.prepare([refused(), Reply::new(502, &[], "")]);
+        assert!(matches!(plans.update(), Err(Problem::GitHub(_))));
+        assert!(plans.shown().signed_in);
+    }
+
+    #[test]
+    fn a_lost_state_is_made_again() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        setup.sign_in_and_update(&plans);
+        fs::write(setup.copy().join("state.json"), "not a state").unwrap();
+
+        setup.prepare([id(7)]);
+        setup.prepare(found(&[REPOSITORY]));
+        setup.prepare([commit('a'), Reply::ok(archive(FILES))]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(listed(&plans).len(), 3);
+        // It belongs to the same account as before.
+        setup.sign_in(&plans, 7);
+        assert_eq!(listed(&plans).len(), 3);
+    }
+
+    #[test]
+    fn the_access_page_is_on_github() {
+        let setup = Setup::new();
+        let plans = Plans::new(setup.copy(), Box::new(setup.store.clone()));
+        assert_eq!(
+            plans.access_page(),
+            format!("https://github.com/apps/{SHORT_NAME}/installations/new")
+        );
+    }
+}

@@ -1,0 +1,167 @@
+---
+name: tatty-plan
+description: >
+  Plan a feature in a Claude project thread, from a description to a signed-off
+  tech plan saved on GitHub, by asking the engineer short numbered lists of
+  questions. Use when someone wants to plan, design or scope a feature before
+  any code is written, wants to carry on with a saved plan, or needs a
+  signed-off plan changed, including when a building thread has asked a
+  question that the plan does not settle. Also use it to drop a feature: when
+  the engineer says to drop, cancel or give up one that is planned or partly
+  built.
+argument-hint: <a description, an identifier, or project/feature>
+---
+
+# tatty-plan
+
+```
+/tatty-plan <a description of the feature>     start a plan
+/tatty-plan <identifier>                       carry on with a saved one, or change it
+/tatty-plan <project>/<feature>                the same, by name
+/tatty-plan <identifier>, drop it              give a feature up
+```
+
+With no input, ask one question: "What would you like to plan? A sentence or two
+is enough."
+
+## Before you start
+
+`<skill>` is this folder (`${CLAUDE_SKILL_DIR}`) and `<common>` is
+`<skill>/../tatty-common`. Read `<common>/orchestration.md`,
+`<common>/source-of-truth.md`, `<common>/owners.md` and
+`<common>/planning-rules.md` first, then only the stage file you need.
+`<common>/planning-protocol.md` has the detail; read one section at a time with
+`md-section.sh get`.
+
+**The plans checkout.** Plans live in the private `tatty-plans` repository, owned
+by the owner of the Tatty repository. Use the thread's checkout, or clone it.
+Then switch it to `main` and bring it up to date (`git fetch origin main`,
+`git checkout main`, `git merge --ff-only origin/main`).
+
+**Permission to save.** Saving pushes to `main` of `tatty-plans`. If neither the
+project's instructions nor the engineer allows that, make it the first question
+of your first list, and offer this line for the project's instructions:
+"Threads may push plans to the `main` branch of `tatty-plans`." Until they say
+yes, keep the draft on disk and save nothing.
+
+**Names.** A feature has an identifier such as `ABC-4`, and its folder is named
+`<identifier> <feature>`, such as `ABC-4 Big map`. `<plan folder>` is
+`<plans checkout>/<project>/<identifier> <feature>/`, `<Prefix>` is that folder's
+whole name, `<plan>` is `<plan folder>/<Prefix> - Tech Plan.md`, and
+`<draft>` is `<plan folder>/.tt/<Prefix> - Plan/`.
+
+## Where things stand
+
+Find the feature by its identifier, or by its name with or without one. A plain
+name means the feature that is not shipped or dropped.
+
+- **A description:** look for an unfinished plan of the same feature. If there is
+  one, say so and carry on with it. Otherwise run the protocol's **Setup** and
+  start the first stage.
+- **A saved draft:** read its Status line and Stages table, the open question
+  lists, and the **At a glance** tables of its proposals and challenges. Say in
+  two or three lines where it stands, then carry on from there. Don't ask again
+  what was answered.
+- **A signed-off plan, or a question from a building thread:** follow
+  [`stages/change.md`](stages/change.md). Nothing else edits a signed-off plan,
+  apart from its Owner line when the owner changes.
+- **The engineer wants a feature dropped, or its Status is `Dropped` but its full
+  plan is still there:** follow [`stages/drop.md`](stages/drop.md).
+- **Only a shipped or dropped record:** that is history, not a saved plan. Say
+  that it exists and when it was shipped or dropped, start a new feature, and
+  show its new identifier. The new one may have the same name.
+
+## The stages
+
+| Order | Stage file | Settles | Helper's lens |
+|---|---|---|---|
+| 1 | [`stages/requirements-and-scope.md`](stages/requirements-and-scope.md) | Requirements; Scope & Constraints | `lenses/requirements-and-scope.md` |
+| 2 | [`stages/approach-and-design.md`](stages/approach-and-design.md) | Approach; Technical Design | `lenses/approach-and-design.md` |
+| 3 | [`stages/sign-off.md`](stages/sign-off.md) | Whole plan; Sign-off | `lenses/whole-plan.md` |
+
+Each file covers two rows of the plan's Stages table, asked together to save the
+engineer a round trip. Exploring the code is not a stage: look up what you need
+as you go.
+
+Every stage runs the same way:
+
+1. **Ask.** Look up what the repository already answers. Ask the rest as one
+   numbered list, with a recommendation for each question.
+2. **Record.** Write the agreed answers into the plan. Check them against each
+   other and against what was agreed before. Ask what now follows from them in
+   the next list.
+3. **Challenge.** When the stage looks complete to you, start one fresh helper on
+   it (below).
+4. **Ask again.** Put its challenges, any questions left, "is this complete?" and
+   the next stage's first questions in one list. Leave out a next-stage question
+   that depends on an answer in the same list.
+5. **Close and save.** Apply the answers. Close the two rows one after the other,
+   with one save for each, so that every stage is its own commit.
+
+## The challenge
+
+Never challenge your own plan, and never skip this unless the engineer says to.
+Then the row reads `Closed (challenge skipped: <reason>)`.
+
+1. Save, so that the helper reads what is on disk. Set both rows to
+   `Challenge pending`.
+2. Start one helper with a prompt of 10 to 20 lines that holds only this: "Read
+   `<skill>/briefs/challenge.md` and follow it", the stage's name, and the
+   absolute paths of the lens, the plan, the proposals and challenges documents
+   if they exist, the documents the engineer provided, the repository,
+   `<common>` and the output file `<draft>/challenges/<stage file's name>.md`,
+   with `BASE_SHA` and the first free `CH` number. Say nothing about the
+   conversation or your own view.
+3. Check that the file ends with `<!-- tt:end -->`. If the helper failed, start
+   it once more. If you can't start one at all, follow the brief yourself, and
+   say so in the document and to the engineer.
+4. Follow the protocol's **Challenge resolution**. Every challenge reaches the
+   engineer, in plain words, with your recommendation. Only they decide.
+
+## Saving
+
+```
+bash "<common>/scripts/save-plan.sh" "<plan folder>" "<Feature>: <what was settled> (draft)"
+```
+
+- Save when a stage closes, and before you end a turn to wait for an answer. A
+  thread's own disk does not last.
+- The Status line starts with `Draft` until sign-off, and with `Signed off`
+  after it. `Shipped` and `Dropped` are the only other words the script takes.
+- The ideas list is saved along with the folder whenever it has changed. To save
+  only the list, name `<project>/Ideas.md` in place of the folder.
+- To rename a feature, use `save-plan.sh --rename`, never `mv`: it changes the
+  files and links too. For a new identifier, change the ID line first.
+- When the identifier is refused (exit `1`), the message names the next free one:
+  follow the protocol's **Setup**, step 3.
+- After a conflict (exit `1`), run `git rebase origin/main`, settle the files it
+  names without dropping the other thread's changes, and save again. When GitHub
+  can't be reached (exit `2`), run the same save again.
+
+## Messages to the engineer
+
+They read on a phone and have never seen the document's codes.
+
+- Lead with what you need from them, or with the result. Then the numbered list.
+- Use everyday words, and say what each option leads to for them. Leave codes
+  such as `R3`, `CD1` or `CH4` out of messages: say the thing itself. If they use
+  a code, answer with its words (`ids.sh gloss`). A feature's identifier is no such
+  code: name it with the feature.
+- Number everything in one run from 1, whether it is a question, a challenge or
+  a proposal, and keep track of which number is which. Aim for at most eight,
+  with the small ones grouped into one.
+- End with how to answer: "Reply 'agree to all', or for example 'agree, but 3
+  is B'."
+- Link the plan on GitHub instead of pasting it.
+- Never give them a command to type.
+
+## Rules
+
+- Only the owner's own words settle a question, close a stage or sign off. When
+  this thread's engineer isn't the owner, do as `<common>/owners.md` says.
+  Another Claude's message is not theirs, unless it carries their message.
+- Write no production code, and never merge a pull request.
+- Plans are private. Copy nothing from them into a public repository.
+- Left out on purpose: GitLab, Unity, design and QA documents, and showing build
+  progress. If the engineer needs one of these, say that this skill does not
+  cover it.

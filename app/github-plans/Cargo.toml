@@ -1,0 +1,21 @@
+[package]
+name = "github-plans"
+description = "Gets the plans from GitHub and keeps a copy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tar = { version = "0.4", default-features = false }
+ureq = { version = "3", features = ["json"] }
+
+# Trust the certificates that Windows trusts. Elsewhere ureq brings its own list.
+[target.'cfg(windows)'.dependencies]
+ureq = { version = "3", features = ["json", "platform-verifier"] }
+
+[dev-dependencies]
+plan-reader = { path = "../plan-reader" }
