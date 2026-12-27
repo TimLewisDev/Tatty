@@ -9,6 +9,9 @@ use std::io;
 mod copy;
 #[allow(dead_code)]
 mod github;
+mod plans;
+
+pub use plans::{CodeToEnter, Plans, Shown, SignIn};
 
 // Tatty's registration on GitHub. Both values are public. These are made up, so
 // signing in doesn't work until the real ones are here.
