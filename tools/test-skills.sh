@@ -854,6 +854,39 @@ ufeature "Acme/ACM-2 Pond" "Dropped 2026-01-04 · **Reason:** no need" ACM-2
 says "a dropped feature with a breakdown has nothing ready" ACM-2 "# dropped 2026-01-04
 WU1	done	https://example.test/32
 $(for n in 2 3 4 5 6; do printf 'WU%s\twaiting\t-\n' $n; done)"
+
+# A plan that waits for its approval
+# waitline <project/folder> <text>: give the plan in the stand-in a waiting line
+waitline() { local d="$U/plans/${1// /%20}"; printf -- '- **Waiting for approval:** %s\r\n' "$2" >>"$d/$(basename "$d")%20-%20Tech%20Plan.md"; }
+mv "$U/page-1.json" "$T/page-1.json"
+M="Tatty-Unit: ACM-6"
+{ pr 61 merged "$M WU1 r1"; pr 62 draft "$M WU2 r1"; pr 63 open "$M WU3 r1"; pr 64 open "$M WU4 r1"; } | jq -s . >"$U/page-1.json"
+ufeature "Acme/ACM-6 Hill" "$so" ACM-6
+says "a plan without a waiting line" ACM-6 "$(printf 'WU1\tdone\thttps://example.test/61\nWU2\tbuilding\thttps://example.test/62\nWU3\tin-review\thttps://example.test/63\nWU4\tout-of-date\thttps://example.test/64\nWU5\tready\t-\nWU6\twaiting\t-')"
+cp "$T/out" "$T/free"
+ask="[#9](https://example.test/plans/9) · revision 2"; first="# waiting for approval: https://example.test/plans/9"
+waitline "Acme/ACM-6 Hill" "$ask"
+says "a waiting change that holds no unit" ACM-6 "$first
+$(cat "$T/free")"
+ufeature "Acme/ACM-6 Hill" "$so" ACM-6; printf '\r\n## Steps\r\n\r\n' >>"$U/plans/Acme/ACM-6%20Hill/ACM-6%20Hill%20-%20Tech%20Plan.md"; waitline "Acme/ACM-6 Hill" "$ask · holds WU2"
+says "a plan that only quotes such a line below its header" ACM-6 "$(cat "$T/free")"
+ufeature "Acme/ACM-6 Hill" "$so" ACM-6; waitline "Acme/ACM-6 Hill" "$ask · holds WU2, WU5"
+says "held units, with a draft and without a pull request" ACM-6 "$first
+$(sed -E '/^WU[25]/s/building|ready/waiting/' "$T/free")"
+ufeature "Acme/ACM-6 Hill" "$so" ACM-6; waitline "Acme/ACM-6 Hill" "$ask · holds WU1, WU3, WU4, WU9"
+says "held units that are merged, ready for review, out of date and unknown" ACM-6 "$first
+$(sed -E '/^WU[34]/s/in-review|out-of-date/waiting/' "$T/free")
+# WU9 is held, but is not in the breakdown"
+: >"$U/fail-1"; expect "a waiting change when GitHub can't be read" 2 units ACM-6; hasnt "prints no waiting line" "$T/out" "# waiting"; rm "$U/fail-1"
+uplan "Acme/ACM-7 Dale" "Draft · **Revision:** 1" ACM-7; waitline "Acme/ACM-7 Dale" "$ask"
+says "a draft that waits, without a breakdown" ACM-7 "$first"
+uplan "Acme/ACM-7 Dale" "Shipped 2026-01-02" ACM-7; waitline "Acme/ACM-7 Dale" "$ask"
+says "a shipped plan ignores the line" ACM-7 "# shipped 2026-01-02"
+ufeature "Acme/ACM-6 Hill" "Dropped 2026-01-04" ACM-6; waitline "Acme/ACM-6 Hill" "$ask · holds WU2, WU9"
+says "and so does a dropped one" ACM-6 "# dropped 2026-01-04
+$(sed '/^WU5/s/ready/waiting/' "$T/free")"
+mv "$T/page-1.json" "$U/page-1.json"
+
 : >"$U/fail-1"; expect "a dropped one that can't be read" 2 units ACM-2; hasnt "prints no status either" "$T/out" "# dropped"; rm "$U/fail-1"
 sed -i '/Needs revision/d' "$bd"
 expect "a breakdown without the revisions" 2 units "Acme/Big Map"; has "says what is missing" "$T/out" "no Needs revision for WU1"
@@ -963,7 +996,11 @@ clone s; C="$G/s/Acme"
 feature() {
 	local d="$C/$1" n
 	mkdir -p "$d/.tt/$1 - Plan/parts"; echo part >"$d/.tt/$1 - Plan/parts/1.md"; echo hidden >"$d/.note"
-	plan s "Acme/$1" "$2" "- **R1:** It works. ^r1" "${3:-}"
+	plan s "Acme/$1" "$2" "- **R1:** It works. ^r1
+
+## Steps
+
+- **Waiting for approval:** [#8](https://example.test/plans/8) · an example, not in the header" "${3:-}"
 	{
 		printf '# Task Breakdown\n\n- **Repo:** `acme/demo`\n- **Go-ahead:** 2026-01-01\n\n## Work Units\n\n| ID | Depends on |\n|---|---|\n| WU1 | — |\n| WU2 | WU1 |\n| WU3 | WU2 |\n'
 		for n in 1 2 3; do printf '\n## WU%s — Unit\n\n| | |\n|---|---|\n| **Needs revision** | 1 |\n' $n; done
@@ -1002,6 +1039,11 @@ cant "a file that another thread saved since" "Acme/ACM-30 Fire & Ice/other.md" 
 resave() { bash "$SP" "$X" x >"$T/out" 2>&1 || bad "save again" "$(cat "$T/out")"; }
 sed -i 's/| docs |$/| |/' "$XD"; resave; cant "an entry without a place" "R1 has no place yet" "$X" "${OK[@]}"
 sed -i '/^| R1/d' "$XD"; resave; cant "an entry without a row" "R1 has no row" "$X" "${OK[@]}"
+sed -i 's/^- \*\*R1:/- **Waiting for approval:** [#9](https:\/\/example.test\/plans\/9) · revision 2\n&/' "$XP"
+rm "$XD"; bash "$SH" list "$X" >/dev/null; sed -i 's/^\(| R1 .*\)| |$/\1| docs |/' "$XD"; resave; pulls "$one" "$two" "$three"
+cant "a change that waits for its approval" "- a change to the plan still waits for its approval: https://example.test/plans/9" "$X" "${OK[@]}"
+[ "$(grep -c '^- ' "$T/out")" = 1 ] && ok "  as the only reason" || bad "  as the only reason" "$(cat "$T/out")"
+sed -i '/Waiting for approval/d' "$XP"
 rm "$XD"; resave; cant "no list at all" "there is no list" "$X" "${OK[@]}"
 bash "$SH" list "$X" >/dev/null; sed -i 's/^\(| R1 .*\)| |$/\1| docs |/' "$XD"; sed -i 's/Revision:\*\* 1/Revision:** 2/' "$XP"; resave
 cant "a list older than the plan" "made from revision 1" "$X" "${OK[@]}"
@@ -1071,7 +1113,7 @@ expect "the same command again" 0 ship cut "$C/Old Mill" "${OK[@]}" --name "ACM-
 
 # Dropped features
 feature "ACM-33 Barn" "$so"; B="$C/ACM-33 Barn"
-sed -i 's/Status:\*\*.*/Status:** Dropped 2026-02-03 · **Reason:** no cows/' "$B/ACM-33 Barn - Tech Plan.md"; rm "$B/ACM-33 Barn - Decisions.md"
+sed -i 's/Status:\*\*.*/Status:** Dropped 2026-02-03 · **Reason:** no cows\n- **Waiting for approval:** [#9](https:\/\/example.test\/plans\/9) · revision 2 · holds WU2/' "$B/ACM-33 Barn - Tech Plan.md"; rm "$B/ACM-33 Barn - Decisions.md"
 bash "$SP" "$B" dropped >/dev/null 2>&1
 one=$(pr 61 merged "Tatty-Unit: ACM-33 WU1 r1")
 for st in draft open; do
@@ -1080,7 +1122,7 @@ for st in draft open; do
 done
 pulls "$one" "$(pr 62 open "Tatty-Unit: ACM-33 WU2 r0")"; cant "or out of date" "WU2 is out-of-date" "$B" --what "The door."
 pulls "$one" "$(pr 62 closed "Tatty-Unit: ACM-33 WU2 r1")"
-expect "with merged and unbuilt units" 0 ship cut "$B" --what "The door."
+expect "with merged and unbuilt units, and a change that waited" 0 ship cut "$B" --what "The door."
 on_main "Acme/ACM-33 Barn/ACM-33 Barn - Tech Plan.md" >"$T/out"
 has "keeps its date and reason" "$T/out" "- **Status:** Dropped 2026-02-03 · **Reason:** no cows"; has "says what was merged" "$T/out" "- **What was merged:** The door."
 has "and links it" "$T/out" "- **Pull requests:** [#61](https://example.test/61)"; has "without documentation" "$T/out" "- **Documented in:** none"

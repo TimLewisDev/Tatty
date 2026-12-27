@@ -23,14 +23,22 @@ building     its pull request is an open draft
 in-review    its pull request is open and ready
 ready        no pull request, the go-ahead is given, and every unit it depends
              on is done
-waiting      anything else
+waiting      anything else, also a unit that a waiting change to the plan holds
+             back. Its pull request, if it has one, is still linked
+
+A plan whose approval is still to come has a line in its header:
+"- **Waiting for approval:** [#<n>](<link>) · revision <N> · holds WU3, WU5".
+"# waiting for approval: <link>" is then printed first. For a draft it is all
+that is printed. Otherwise the units after "holds" are waiting until they are
+merged, and the other units carry on.
 
 A shipped feature prints only "# shipped <date>". A dropped one prints
 "# dropped <date>", then its units if it still has a breakdown; none is ready.
 
 Other lines starting with "# " report pull requests that need a look: a second one
 for the same unit, one for a unit the breakdown doesn't have, and an open one
-from a fork, which is not counted.
+from a fork, which is not counted. "# <unit> is held, but is not in the
+breakdown" means that the plan's waiting line names a unit that doesn't exist.
 
 A pull request names its unit on a line "Tatty-Unit: <identifier> <unit>
 r<revision>". For a feature whose folder has no identifier in its name,
@@ -83,11 +91,13 @@ trap 'rm -rf "$T"' EXIT
 
 # raw <path>: the file as it is on main of the plans repository
 raw() { gh api -H 'Accept: application/vnd.github.raw' "repos/$plans/contents/$(url_path "$1")?ref=main"; }
-# field <name> <plan>: the text of the plan's first line for that field
+# field <name> <plan>: the text of the first line for that field in the plan's
+# header. The text below it may quote such a line as an example.
 field() {
 	F="- **$1:**" awk '
 		{ sub(/\r$/, "") }
-		index($0, ENVIRON["F"]) == 1 && !found {
+		/^## / { below = 1 }
+		index($0, ENVIRON["F"]) == 1 && !found && !below {
 			$0 = substr($0, length(ENVIRON["F"]) + 1); gsub(/^[ \t]+|[ \t]+$/, ""); print; found = 1 }' "$2"
 }
 # read_plan <project>/<folder>: put its plan in $T/plan
@@ -151,6 +161,18 @@ if [[ $status =~ $finished ]]; then
 	fi
 fi
 
+# A plan or a change that waits for its approval, and the units it holds back
+waits= held=
+[[ $status =~ $finished ]] || waits=$(field "Waiting for approval" "$T/plan")
+if [ -n "$waits" ]; then
+	note="# waiting for approval: $(printf '%s\n' "$waits" | sed 's/^[^]]*](\([^)]*\)).*/\1/')"
+	held=$(printf '%s\n' "$waits" | sed -n 's/.* holds //p')
+	if [[ $status == Draft* ]]; then
+		echo "$note"
+		exit 0
+	fi
+fi
+
 raw "$doc" >"$T/doc" 2>"$T/err" || die "can't read \"$doc\" from main of $plans: $(cat "$T/err")"
 
 # The breakdown as rows: repo, goahead, then per unit "unit <id> <needs> <deps>"
@@ -209,7 +231,7 @@ while :; do
 	page=$((page + 1))
 done
 
-tr -d '\r' <"$T/pulls" | LABEL=$label ID=$id DROPPED=$dropped awk -F'\t' '
+tr -d '\r' <"$T/pulls" | LABEL=$label ID=$id DROPPED=$dropped HELD=$held awk -F'\t' '
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function note(s) { notes = notes "# " s "\n" }
 # ours <name>: whether a label with this name means the feature
@@ -243,6 +265,12 @@ function better(a, b) {
 	return a + 0 < b + 0
 }
 END {
+	n = split(ENVIRON["HELD"], c, ",")
+	for (i = 1; i <= n; i++) {
+		id = trim(c[i]); if (id == "") continue
+		held[id] = 1
+		if (!(id in needs)) note(id " is held, but is not in the breakdown")
+	}
 	for (i = 1; i <= np; i++) {
 		p = order[i]; if (state[p] == "closed") continue
 		n = split(claims[p], c, " ")
@@ -267,6 +295,7 @@ END {
 			n = split(deps[id], d, ",")
 			for (j = 1; j <= n; j++) if (!(d[j] in by) || state[by[d[j]]] != "merged") s = "waiting"
 		}
+		if (id in held && s != "done") s = "waiting"
 		print id "\t" s "\t" link extra
 	}
 	printf "%s", notes

@@ -28,8 +28,8 @@ cut    replaces the plan with its record, removes every other file in the
        the full plan in Git history. --name also gives the folder a new name.
        A plan that is cut already is left alone. Refused unless the folder is
        the same as on GitHub, and
-         - a signed-off feature has every unit merged, a clean check and at
-           least one --docs;
+         - a signed-off feature has every unit merged, a clean check, at
+           least one --docs, and no change that still waits for its approval;
          - a dropped feature has no open pull request for a unit.
        If the save fails, the folder is put back as it was.
 
@@ -72,11 +72,13 @@ fi
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
-# field <name> <plan>: the text of the plan's first line for that field
+# field <name> <plan>: the text of the first line for that field in the plan's
+# header. The text below it may quote such a line as an example.
 field() {
 	F="- **$1:**" awk '
 		{ sub(/\r$/, "") }
-		index($0, ENVIRON["F"]) == 1 && !found {
+		/^## / { below = 1 }
+		index($0, ENVIRON["F"]) == 1 && !found && !below {
 			$0 = substr($0, length(ENVIRON["F"]) + 1); gsub(/^[ \t]+|[ \t]+$/, ""); print; found = 1 }' "$2"
 }
 revision() { field Status "$1" | sed -n 's/.*\*\*Revision:\*\* *\([0-9][0-9]*\).*/\1/p'; }
@@ -338,7 +340,9 @@ case "$status" in
 		fi
 		plan="$top/$rel/$name - Tech Plan.md" list="$top/$rel/$name - Decisions.md"
 		if [ -f "$plan" ] && ! check_list >"$T/check"; then reason "the list of decisions is not finished:"; more "$T/check"; fi
-		[ ${#docs[@]} -gt 0 ] || reason "nothing says where the feature is documented: give at least one --docs" ;;
+		[ ${#docs[@]} -gt 0 ] || reason "nothing says where the feature is documented: give at least one --docs"
+		waits=$(field "Waiting for approval" "$T/plan")
+		[ -z "$waits" ] || reason "a change to the plan still waits for its approval: $(printf '%s\n' "$waits" | sed 's/^[^]]*](\([^)]*\)).*/\1/')" ;;
 	Dropped*)
 		form=dropped
 		if ! bash "$here/units.sh" "$rel" >"$T/units" 2>"$T/err"; then
