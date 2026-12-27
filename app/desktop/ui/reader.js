@@ -7,9 +7,10 @@
  * `{ steps, project, feature, document, place, over, beneath }`:
  * - `steps` is how far it is from the list, which is the entry with 0;
  * - `document` is a title, and missing while the feature has no documents;
- * - `place` is what is at the top of the page: `{ at, below }`, or nothing for the
- *   start of the document. `at` is the name of a heading, an item or a row, and
- *   `below` is how far it is scrolled past. Without `at`, that is from the start;
+ * - `place` is what is at the top of the page: `{ at, below, under }`, or nothing
+ *   for the start of the document. `at` is the name of a heading, an item or a row,
+ *   and `below` is how far it is scrolled past. Without `at`, that is from the
+ *   start. `under` is the same for the heading above an item or a row;
  * - `over` is what is open on top: "sections" for the list of sections, or else a
  *   code, which always starts with a capital or a sign;
  * - `beneath` is the `steps` of the document under that.
@@ -362,7 +363,7 @@ function showEntry() {
 
 /**
  * Shows the current entry from the feature that was read, scrolled to `place`.
- * Without a place, a document that hasn't changed stays where it is.
+ * Without a place, the reader keeps the one they are at.
  */
 function showOpened(place) {
   const { project, feature, documents, codes, problem } = opened;
@@ -397,13 +398,18 @@ function showOpened(place) {
   setText(readerMessage, messageFor(problem, shown));
   setText(panelMessage, "");
   if (changed) {
+    // Found in the old text, to go back to it in the new one.
+    if (place === undefined) {
+      keepPlace();
+      place = history.state.place;
+    }
     page.replaceChildren(...(shown?.content.parts ?? []).map(drawPart));
     const headings = [...page.querySelectorAll("h1, h2, h3, h4, h5, h6")];
     sectionButtons.replaceChildren(...headings.map(drawSectionButton));
     openSections.hidden = !headings.length;
   }
   drawn = next;
-  if (changed || place !== undefined) goTo(place ?? null);
+  if (place !== undefined) goTo(place);
 
   if (entry.over === "sections") {
     if (!sections.open) sections.showModal();
@@ -420,7 +426,10 @@ function showOpened(place) {
   }
 }
 
-/** Scrolls to a place, or to the start of the document if it isn't there. */
+/**
+ * Scrolls to a place. Without its item or row, that is the heading above it, and
+ * without that too the start of the document.
+ */
 function goTo(place) {
   if (!place) {
     page.scrollTop = 0;
@@ -428,8 +437,23 @@ function goTo(place) {
     page.scrollTop = place.below;
   } else {
     const found = page.querySelector(`[data-place="${CSS.escape(place.at)}"]`);
-    page.scrollTop = found ? page.scrollTop - distanceTo(found) + place.below : 0;
+    if (found) page.scrollTop += place.below - distanceTo(found);
+    else goTo(place.under);
   }
+}
+
+/** What is at the top of the page now. */
+function currentPlace() {
+  // Scrolling to something can end a fraction of a pixel before it.
+  const above = [...page.querySelectorAll("[data-place]")].filter(
+    (part) => distanceTo(part) > -1,
+  );
+  const last = above.at(-1);
+  if (!last) return { below: page.scrollTop };
+  const placeOf = (part) => ({ at: part.dataset.place, below: distanceTo(part) });
+  const heading = above.findLast((part) => part.matches("h1, h2, h3, h4, h5, h6"));
+  if (!heading || heading === last) return placeOf(last);
+  return { ...placeOf(last), under: placeOf(heading) };
 }
 
 /** How far the top of the page is past something in the document. */
@@ -476,8 +500,9 @@ function readAgain() {
 /** Keeps the place in the open document in its entry. */
 function keepPlace() {
   clearTimeout(placeTimer);
-  if (drawn && sameDocument(drawn, history.state)) {
-    history.replaceState({ ...history.state, place: { below: page.scrollTop } }, "");
+  // A document that couldn't be read just now has no place to replace the old one.
+  if (drawn && sameDocument(drawn, history.state) && page.childElementCount) {
+    history.replaceState({ ...history.state, place: currentPlace() }, "");
   }
 }
 
