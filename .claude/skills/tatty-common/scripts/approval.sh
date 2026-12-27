@@ -523,7 +523,8 @@ on_main "the setting is"
 # from before that time would no longer count. A setting that can't be read is
 # written anew, and one that was committed here but never sent is not left behind.
 now=$(read_setting 2>/dev/null; echo "$setting $changed") || now=
-if [ "${now%% *}" = $to ] && g diff --quiet origin/main...HEAD -- "$settings" 2>/dev/null; then
+if [ "${now%% *}" = $to ] && { g diff --quiet origin/main...HEAD -- "$settings" ||
+	g diff --quiet origin/main HEAD -- "$settings"; } 2>/dev/null; then
 	why=
 	[ "$now" != "off " ] || why=", which never turned it on"
 	echo "the second approval is $to already for $rel$why. Nothing was saved"

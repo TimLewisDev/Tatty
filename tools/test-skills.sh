@@ -1246,6 +1246,9 @@ setting "and leaves the other project alone" 0 off
 sed -i 's/ off / on /' "$G/x/$set"; git -C "$G/x" commit -qam unsent
 expect "turning it off, with a change to it that was never sent" 0 approval turn off "$G/x/Garden"
 [ -z "$(git -C "$G/x" diff origin/main HEAD -- "$set")" ] && ok "leaves none behind" || bad "leaves none behind"; setting "and it stays off" 0 off
+echo '- Loose' >"$G/y/Garden/new.md"; echo '- Loose' >"$G/x/Garden/new.md"; git -C "$G/y" add -A; git -C "$G/y" commit -qm new; git -C "$G/y" pull -q --rebase origin main 2>/dev/null; git -C "$G/y" push -q origin main 2>/dev/null
+expect "turning it on in a checkout that can't be brought up to date" 0 approval turn on "$G/x/Garden"; setting "is on main as well" 0 on; again on
+rm "$G/x/Garden/new.md"; git -C "$G/x" fetch -q; git -C "$G/x" reset -q --hard origin/main
 push_setting "Text."; expect "turning it off when it can't be read" 0 approval turn off "$G/x/Garden"; setting "puts it right" 0 off
 git -C "$G/x" checkout -q -b other; expect "turning it off from another branch" 2 approval turn off "$G/x/Garden"; git -C "$G/x" checkout -q main
 expect "a feature's folder has no setting" 2 approval setting "$G/x/Farm/FRM-1 Goat"
