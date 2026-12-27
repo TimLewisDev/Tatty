@@ -24,6 +24,7 @@ longer reference.
 - `source-of-truth.md` says what counts as true: the code, then its
   documentation. A `Draft`, `Signed off`, `Shipped` or `Dropped` plan is never
   evidence of how things work.
+- `owners.md` says whose words decide: only the owner's.
 - The existing codebase is the primary architectural constraint.
 - Never invent agreement. Unknowns become questions.
 - When a reply comes in, check its answers together against everything agreed.
