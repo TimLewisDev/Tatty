@@ -11,7 +11,7 @@ The code is in [`app/`](../app), a Rust workspace with three packages:
 
 | Package | Does |
 |---|---|
-| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, and puts them in order. Reads a feature's documents into parts and works out where their links lead |
+| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, and puts them in order. Reads a feature's documents into parts, works out where their links lead, and finds what each code such as `R12` says |
 | [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans from there and keeps a copy that survives a failed update |
 | [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it |
 
@@ -42,7 +42,8 @@ nothing in a document can run in the window. The content security policy in
 [`tauri.conf.json`](../app/desktop/tauri.conf.json) allows only the app's own
 files, and the page can call only the commands named in
 [`capabilities/default.json`](../app/desktop/capabilities/default.json). To open
-one of GitHub's pages in the browser, it names the page and never gives an address.
+one of GitHub's pages in the browser, it only names the page. For a link in a
+document it gives the address, and the app opens it only if it is an `https` one.
 
 ## Signing in
 
@@ -158,7 +159,6 @@ the format changes and the app doesn't.
 **Click a feature to open it.** Its plan is shown first, and a button for each of
 its other documents is above the text. A document is any file directly in the
 feature's folder that ends in `.md`, so one of a new kind appears by itself.
-Codes such as `R12` and links are plain text for now.
 
 **The document sits beside the list** when the window is at least 760 pixels wide.
 In a narrower one, it takes the place of the list until you go back. A table or a
@@ -168,10 +168,31 @@ block of code that is too wide scrolls sideways by itself.
 first one to the list. **Sections** shows the headings of the document. Choose one
 to jump to it.
 
+**Click a code, such as `R12`, to see what it says.** A panel shows it, with the
+document it comes from. For a code that stands for a whole section, that is the
+section's title. **Go to it** opens the place where it is written. You can click the
+codes in the panel too. **Back** then leads to the code before, while **Close** and
+Escape close the panel at once. A code always means the one of the feature you are
+reading, also where the text is about another feature. One that nothing in the
+feature's documents explains is plain text.
+
+**Links lead to three kinds of places:**
+
+- One to a document of the same feature opens it in the app, at the section that the
+  link names.
+- One to an `https` address opens in your browser, also when the address is just
+  written in the text.
+- Anything else isn't opened, and a message says so. That includes the ideas list,
+  documents of other features, and addresses that aren't `https`.
+
 **Reading doesn't wait for GitHub.** It uses the copy on your PC, so it works
-without a connection and while an update is under way. After an update, a document
-that has changed is shown from the top. Signing out closes what is open. The app
-opens with the list each time, and doesn't remember what you read last.
+without a connection and while an update is under way. Signing out closes what is
+open. The app opens with the list each time, and doesn't remember what you read last.
+
+**You keep your place when the plans are refreshed,** also in a document that has
+changed, and when you go back to one. The app remembers the heading, the item or the
+table row at the top of the page. If that item or row is gone, it shows the heading
+above it, and if that is gone too, the start of the document.
 
 | Message | What it means |
 |---|---|
@@ -179,6 +200,8 @@ opens with the list each time, and doesn't remember what you read last.
 | `There is nothing to read here yet.` | The feature's folder has no documents |
 | `… isn't in your plans any more.` | The feature was removed or renamed, so the app went back to the list |
 | `… isn't there any more.` | The same for one document of a feature |
+| `Tatty can't show this.` | The link leads to something that isn't one of this feature's documents |
+| `Tatty couldn't open your browser` | Windows couldn't open the link. The reason is in the message |
 | `Tatty can't read its copy of the plans` | The folder on your PC can't be read. **Refresh** tries again |
 
 ## It only reads

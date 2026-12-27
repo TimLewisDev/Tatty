@@ -176,8 +176,8 @@ async fn sign_out(app: AppHandle) -> View {
     .await
 }
 
-/// Opens one of GitHub's pages in the browser. The page in the window can only
-/// name one, so it can't open any other address.
+/// Opens one of GitHub's pages in the browser. The page in the window only names
+/// one. For the addresses in a document there is [`open_link`].
 #[tauri::command]
 async fn open_page(app: AppHandle, page: String) -> Result<(), String> {
     let address = match page.as_str() {
