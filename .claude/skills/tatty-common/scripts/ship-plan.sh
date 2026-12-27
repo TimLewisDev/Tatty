@@ -72,11 +72,13 @@ fi
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
-# field <name> <plan>: the text of the plan's first line for that field
+# field <name> <plan>: the text of the first line for that field in the plan's
+# header. The text below it may quote such a line as an example.
 field() {
 	F="- **$1:**" awk '
 		{ sub(/\r$/, "") }
-		index($0, ENVIRON["F"]) == 1 && !found {
+		/^## / { below = 1 }
+		index($0, ENVIRON["F"]) == 1 && !found && !below {
 			$0 = substr($0, length(ENVIRON["F"]) + 1); gsub(/^[ \t]+|[ \t]+$/, ""); print; found = 1 }' "$2"
 }
 revision() { field Status "$1" | sed -n 's/.*\*\*Revision:\*\* *\([0-9][0-9]*\).*/\1/p'; }

@@ -868,6 +868,8 @@ ask="[#9](https://example.test/plans/9) · revision 2"; first="# waiting for app
 waitline "Acme/ACM-6 Hill" "$ask"
 says "a waiting change that holds no unit" ACM-6 "$first
 $(cat "$T/free")"
+ufeature "Acme/ACM-6 Hill" "$so" ACM-6; printf '\r\n## Steps\r\n\r\n' >>"$U/plans/Acme/ACM-6%20Hill/ACM-6%20Hill%20-%20Tech%20Plan.md"; waitline "Acme/ACM-6 Hill" "$ask · holds WU2"
+says "a plan that only quotes such a line below its header" ACM-6 "$(cat "$T/free")"
 ufeature "Acme/ACM-6 Hill" "$so" ACM-6; waitline "Acme/ACM-6 Hill" "$ask · holds WU2, WU5"
 says "held units, with a draft and without a pull request" ACM-6 "$first
 $(sed -E '/^WU[25]/s/building|ready/waiting/' "$T/free")"
@@ -994,7 +996,11 @@ clone s; C="$G/s/Acme"
 feature() {
 	local d="$C/$1" n
 	mkdir -p "$d/.tt/$1 - Plan/parts"; echo part >"$d/.tt/$1 - Plan/parts/1.md"; echo hidden >"$d/.note"
-	plan s "Acme/$1" "$2" "- **R1:** It works. ^r1" "${3:-}"
+	plan s "Acme/$1" "$2" "- **R1:** It works. ^r1
+
+## Steps
+
+- **Waiting for approval:** [#8](https://example.test/plans/8) · an example, not in the header" "${3:-}"
 	{
 		printf '# Task Breakdown\n\n- **Repo:** `acme/demo`\n- **Go-ahead:** 2026-01-01\n\n## Work Units\n\n| ID | Depends on |\n|---|---|\n| WU1 | — |\n| WU2 | WU1 |\n| WU3 | WU2 |\n'
 		for n in 1 2 3; do printf '\n## WU%s — Unit\n\n| | |\n|---|---|\n| **Needs revision** | 1 |\n' $n; done
