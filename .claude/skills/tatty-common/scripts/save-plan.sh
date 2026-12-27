@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# save-plan.sh: commit one feature's folder, or a project's ideas list, and push
-# it to main of the plans repository it is checked out from.
+# save-plan.sh: commit one feature's folder, or a project's ideas list or
+# settings, and push it to main of the plans repository it is checked out from.
 set -euo pipefail
 export LC_ALL=C
 
@@ -8,6 +8,7 @@ usage() {
 	cat >&2 <<'EOF'
 usage: save-plan.sh "<feature folder>" "<message>"
        save-plan.sh "<project>/Ideas.md" "<message>"
+       save-plan.sh "<project>/Settings.md" "<message>"
        save-plan.sh --rename "<feature folder>" "<new folder name>" "<message>"
        save-plan.sh --next-id "<project folder>" [<abbreviation>]
 
@@ -25,10 +26,10 @@ under the ID line. Anything after the login is left alone. A new folder must hav
 the line. A folder that is on main without one can still be saved and renamed.
 
 Commits only that folder, and the project's Ideas.md if it changed, and pushes
-the commit to main. Other changed files stay as they are. If another thread
-saved first, the commit is moved on top of theirs and pushed again, up to three
-times. Ideas that both added or removed are settled line by line. Never forces
-a push.
+the commit to main. Settings.md is only saved by itself. Other changed files stay
+as they are. If another thread saved first, the commit is moved on top of theirs
+and pushed again, up to three times. Ideas that both added or removed are settled
+line by line. Never forces a push.
 
 --rename   moves the folder to a new name in the same project, with the files
            and links that carry the old name, and saves it. To change the
@@ -61,13 +62,13 @@ case "${1:-}" in
 	*)
 		[ $# -eq 2 ] && [ -n "$1" ] && [ -n "$2" ] || usage
 		msg=$2
-		if [ -f "$1" ] && [ "$(basename "$1")" = Ideas.md ]; then mode=ideas; fi ;;
+		if [ -f "$1" ]; then case "$(basename "$1")" in Ideas.md | Settings.md) mode=file ;; esac; fi ;;
 esac
 
 # Where the path is in the checkout. A project folder may not exist yet, and
-# the ideas list is a file, so those are found from the folder they are in.
+# the ideas list and the settings are files, so those are found from the folder they are in.
 dir=$1 last=
-if [ $mode = ideas ] || { [ $mode = next ] && [ ! -d "$1" ]; }; then
+if [ $mode = file ] || { [ $mode = next ] && [ ! -d "$1" ]; }; then
 	dir=$(dirname "$1") last=$(basename "$1")
 fi
 [ -d "$dir" ] || die "no such folder: $dir"
@@ -79,9 +80,9 @@ case "$mode $rel" in
 	*" .git" | *" .git/"*) die "not a folder for plans: $rel" ;;
 	next\ */* | "next ") die "not a <project> folder: ${rel:-the top of the checkout}" ;;
 	next\ *) ;;
-	ideas\ */*/*) die "not a <project>/Ideas.md file: $rel" ;;
+	file\ */*/*) die "not a <project>/$last file: $rel" ;;
 	*/*/*) die "not a <project>/<feature> folder: $rel" ;;
-	ideas\ */* | *" "*/*) ;;
+	file\ */* | *" "*/*) ;;
 	*) die "not a <project>/<feature> folder: ${rel:-the top of the checkout}" ;;
 esac
 project=${rel%%/*}
@@ -158,7 +159,7 @@ branch=$(g symbolic-ref -q --short HEAD) || branch="no branch"
 [ "$branch" = main ] || die "the plans checkout is on $branch; plans are saved from main"
 
 id= owner=
-if [ $mode != ideas ]; then
+if [ $mode != file ]; then
 	plan="$top/$rel/${rel#*/} - Tech Plan.md"
 	[ -f "$plan" ] || refuse "no plan to save: $plan"
 	# field <name>: the text of the first line for that field in the plan's
@@ -195,7 +196,7 @@ fi
 # that never got there.
 old=
 if [ $mode = rename ]; then
-	case "$newname" in */* | . | .. | .git | Ideas.md) die "not a folder name: $newname" ;; esac
+	case "$newname" in */* | . | .. | .git | Ideas.md | Settings.md) die "not a folder name: $newname" ;; esac
 	old=$rel rel="$project/$newname"
 	if [ -e "$top/$rel" ] || has_path origin/main "$rel"; then refuse "$rel already exists"; fi
 elif [ $mode = save ]; then
@@ -210,10 +211,13 @@ elif [ $mode = save ]; then
 fi
 
 # A save that never reached GitHub is still a commit here. Send it along, but
-# never send anyone else's commits.
+# never send anyone else's commits. A folder is saved with the ideas list, and the
+# settings are saved alone.
+also=$ideas
+[ "$rel" != "$project/Settings.md" ] || also=$rel
 stray=$(g -c core.quotePath=false log --no-renames --format= --name-only "$base..HEAD" |
-	REL="$rel/" OLD="${old:+$old/}" IDEAS=$ideas awk '
-		NF && $0 != ENVIRON["IDEAS"] && index($0, ENVIRON["REL"]) != 1 &&
+	REL="$rel/" OLD="${old:+$old/}" ALSO=$also awk '
+		NF && $0 != ENVIRON["ALSO"] && index($0, ENVIRON["REL"]) != 1 &&
 			(ENVIRON["OLD"] == "" || index($0, ENVIRON["OLD"]) != 1)' | sort -u) || die "can't read the unsent commits"
 [ -z "$stray" ] || refuse "main has commits that are not on GitHub and change files outside $rel. Save or remove those first:
 $stray"
@@ -235,7 +239,7 @@ refuse_id() {
 # check_main: refuse if main, as last fetched, has no place for this feature
 check_main() {
 	local f name=${rel#*/} name_id= clash
-	[ $mode != ideas ] || return 0
+	[ $mode != file ] || return 0
 	for f in "$rel" "$old"; do
 		if [ -n "$f" ] && has_path "$base" "$f" && ! has_path origin/main "$f"; then
 			refuse "$f was renamed or removed on GitHub since this checkout was updated. Nothing was sent"
@@ -358,7 +362,7 @@ fi
 paths=("$rel")
 if [ $mode = rename ] && [ -n "$old" ]; then paths+=("$old"); fi
 g add -A -- "$rel" || die "can't stage $rel"
-if [ $mode != ideas ] && [ -f "$top/$ideas" ]; then
+if [ $mode != file ] && [ -f "$top/$ideas" ]; then
 	g add -- "$ideas" || die "can't stage $ideas"
 	paths+=("$ideas")
 fi

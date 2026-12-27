@@ -759,7 +759,8 @@ U="$T/units"; mkdir -p "$U/bin" "$U/plans"
 # A stand-in for gh: serves the plans and their list from plans/<url path>, or
 # from main of the repository GH_PLANS, and page N of the pull requests from
 # page-N.json. A page that isn't there is empty, a file fail-N makes page N
-# fail, and a file truncated cuts the list short. Every request is logged.
+# fail, and a file truncated cuts the list short. The account is robin, or what the
+# file login says. Every request is logged.
 cat >"$U/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 filter=
@@ -767,13 +768,16 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--jq) filter=$2; shift ;;
 		-H) shift ;;
-		repos/*) url=$1 ;;
+		user | repos/*) url=$1 ;;
 	esac
 	shift
 done
 echo "$url" >>"$GH_DIR/log"
 decode() { local s; while IFS= read -r s; do printf '%b\n' "${s//%/\\x}"; done; }
 case "$url" in
+	user)
+		if [ -f "$GH_DIR/login" ]; then cat "$GH_DIR/login"; else echo robin; fi
+		exit ;;
 	repos/acme/*/'git/trees/main?recursive=1')
 		cut=false; [ ! -e "$GH_DIR/truncated" ] || cut=true
 		if [ -n "${GH_PLANS:-}" ]; then git -C "$GH_PLANS" -c core.quotePath=false ls-tree -r --name-only main
@@ -1168,6 +1172,57 @@ echo note >>"$G/v/Acme/ACM-35 Duck/.note"; bash "$SP" "$G/v/Acme/ACM-35 Duck" x 
 pulls "$(pr 71 merged "Tatty-Unit: ACM-35 WU1 r1")" "$(pr 72 merged "Tatty-Unit: ACM-35 WU2 r1")" "$(pr 73 merged "Tatty-Unit: ACM-35 WU3 r1")"
 expect "can still cut what it saved" 0 ship cut "$G/v/Acme/ACM-35 Duck" "${OK[@]}"
 on_main "Acme/ACM-35 Duck/ACM-35 Duck - Tech Plan.md" >"$T/out"; has "and the record is on main" "$T/out" "Shipped"
+
+echo "# approval.sh"
+AP="$S/approval.sh"
+# approval <arguments>: approval.sh with both stand-ins
+approval() { PATH="$U/bin:$PATH" GH_DIR="$U" TATTY_PLANS_REPO=acme/plans bash "$AP" "$@"; }
+clone x; clone y; mkdir -p "$G/x/Garden" "$G/y/Garden"; set="Garden/Settings.md"
+# setting <name> <exit code> <output>: what the setting on main is
+setting() { expect "$1" "$2" approval setting "$G/x/Garden"; has "  $3" "$T/out" "$3"; }
+# push_setting <line>: put a settings file on main
+push_setting() { git -C "$G/y" pull -q origin main 2>/dev/null; printf '# Garden: Settings\n\n%b\n' "$1" >"$G/y/$set"; bash "$SP" "$G/y/$set" x >"$T/out" 2>&1 || bad "save the setting" "$(cat "$T/out")"; }
+setting "a project without a setting" 0 off
+[ "$(cat "$T/out")" = off ] && ok "  and nothing else" || bad "  and nothing else" "$(cat "$T/out")"
+expect "a project that isn't in the checkout" 0 approval setting "$G/x/Orchard"
+main=$(git -C "$G/origin.git" rev-parse main)
+expect "turning it on" 1 approval turn on "$G/x/Garden"; has "is refused" "$T/out" "the skills can't ask for an approval yet"
+expect "turning it off when it never was on" 0 approval turn off "$G/x/Garden"; has "says so" "$T/out" "off already"
+[ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && [ ! -e "$G/x/$set" ] && ok "none of these writes anything" || bad "none of these writes anything"
+by="changed by robin, 2026-01-02T03:04:05Z"
+push_setting "- **Second approval:** on · $by"; setting "a setting that is on" 0 on
+echo "- **Second approval:** off · $by" >"$G/x/$set"; setting "a change that isn't saved doesn't count" 0 on; rm "$G/x/$set"
+push_setting "- **Second approval:** off · $by\r"; setting "one that is off, with CRLF" 0 off
+for w in "Text." "- **Second approval:** maybe · $by" "- **Second approval:** off" "- **Second approval:** off · changed by robin" "## Example\n\n- **Second approval:** off · $by"; do
+	push_setting "$w"; setting "a setting that can't be read: $(printf '%b' "$w" | head -n 1)" 2 "can't read the setting"
+done
+push_setting "- **Second approval:** on · $by"; echo '- Loose' >"$G/x/Garden/Ideas.md"
+echo "not a login" >"$U/login"; expect "turning it off without knowing who asks" 2 approval turn off "$G/x/Garden"; has "says so" "$T/out" "can't tell who is asking"
+echo Sam-2 >"$U/login"; expect "turning it off, in a checkout that is behind" 0 approval turn off "$G/x/Garden"; rm "$U/login"
+on_main "$set" >"$T/set"
+[ "$(sed -E 's/[0-9]{4}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}Z$/TIME/' "$T/set")" = "# Garden: Settings
+
+- **Second approval:** off · changed by Sam-2, TIME" ] && ok "is on main, with who and when" || bad "is on main, with who and when" "$(cat "$T/set")"
+[ -z "$(on_main Garden/Ideas.md)" ] && ok "without the ideas list" || bad "without the ideas list"
+setting "and is read back" 0 off
+git -C "$G/x" checkout -q -b other; expect "turning it off from another branch" 2 approval turn off "$G/x/Garden"; git -C "$G/x" checkout -q main
+expect "a feature's folder has no setting" 2 approval setting "$G/x/Farm/FRM-1 Goat"
+expect "nor has the top of the checkout" 2 approval setting "$G/x"
+expect "neither on nor off" 2 approval turn maybe "$G/x/Garden"
+mv "$G/origin.git" "$G/gone.git"; expect "GitHub out of reach" 2 approval setting "$G/x/Garden"; mv "$G/gone.git" "$G/origin.git"
+# How save-plan.sh treats the file
+plan x "Garden/GRD-1 Pond" "Draft"; echo '- Loose' >>"$G/x/$set"
+expect "saving a feature" 0 bash "$SP" "$G/x/Garden/GRD-1 Pond" x; on_main "$set" >"$T/out"; hasnt "leaves the settings out" "$T/out" "Loose"
+on_main Garden/Ideas.md >"$T/out"; has "but not the ideas" "$T/out" "Loose"
+git -C "$G/x" checkout -q -- "$set"; echo '- Unsent' >>"$G/x/Garden/Ideas.md"; git -C "$G/x" commit -qam ideas; echo >>"$G/x/$set"
+expect "the settings don't take along an idea that was never sent" 1 bash "$SP" "$G/x/$set" x; has "and say so" "$T/out" "Garden/Ideas.md"
+git -C "$G/x" reset -q --hard origin/main; echo '- Mine' >>"$G/x/$set"; git -C "$G/x" commit -qam settings
+expect "a settings change that was never sent" 0 bash "$SP" "$G/x/$set" x; on_main "$set" >"$T/out"; has "is sent the next time" "$T/out" "- Mine"
+git -C "$G/y" pull -q origin main 2>/dev/null; echo '- Theirs' >>"$G/y/$set"; echo '- Ours' >>"$G/x/$set"; bash "$SP" "$G/y/$set" x >/dev/null
+expect "two changes at once are not settled line by line" 1 bash "$SP" "$G/x/$set" x; has "and the file is named" "$T/out" "$set"
+git -C "$G/x" reset -q --hard origin/main
+expect "a feature can't be called Settings.md" 2 bash "$SP" --rename "$G/x/Garden/GRD-1 Pond" "Settings.md" x
+echo x >"$G/x/Settings.md"; expect "settings outside a project" 2 bash "$SP" "$G/x/Settings.md" x; rm "$G/x/Settings.md"
 
 echo
 echo "$pass passed, $fail failed"
