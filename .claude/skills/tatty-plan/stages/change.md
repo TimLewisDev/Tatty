@@ -53,6 +53,21 @@ statements and ask which one gives way.
   branch before it goes in. Every statement about today points to a line, or says
   what was searched and at which commit.
 
+### Whether it needs a second approval
+
+Run `bash "<common>/scripts/approval.sh" setting "<plans checkout>/<project>"`. If
+it prints `off`, go on with section 4, and say nothing about it.
+
+If it prints `on`, sort the change with the two lists in `<common>/owners.md`,
+"What needs it". Tell the engineer in a sentence which kind it is, and why.
+
+- **It needs none:** go on with section 4. End the text of its Change Log row with
+  `No second approval: <reason>`.
+- **It needs one:** go to section 8, which says how sections 4 to 7 differ.
+
+If another change to this plan waits already, whatever the setting is, see "While
+another change waits" in section 8 as well.
+
 ## 4. Change the plan
 
 - Reword the entries. Under each, add `*Amended <YYYY-MM-DD> (rev <N>):* was
@@ -129,3 +144,43 @@ breakdown", has the rules. Edit the finished document only, card by card.
 - If you know the thread that asked, tell it directly too.
 - Tell the engineer in two or three plain lines what the plan now says, which
   parts of the build wait or are added, and that everything else carries on.
+
+## 8. A change that needs a second approval
+
+Follow "Asking for it" in `<common>/owners.md`, with these differences from the
+sections above:
+
+1. Do sections 4 and 5, and steps 1 and 2 of section 6, in the version on this
+   thread's branch. The plan and the breakdown on `main` stay in force. An idea for
+   later goes in `<draft>/ideas.md`, not in `Ideas.md`.
+2. In place of the save, ask for the approval. After `holds`, the waiting line names
+   each affected unit that isn't merged. A unit that only the version adds isn't
+   named, because the breakdown on `main` doesn't have it.
+3. Run `units.sh`. It prints the pull request first, and each held unit as `waiting`.
+4. In place of section 7, tell the project which units are held, and that their
+   threads should stop and wait. The others carry on. Tell the engineer the same,
+   with the link and who has to approve.
+
+**When it is approved,** run `units.sh` before `approval.sh apply`. A held unit
+that is `done` was merged meanwhile. Put it back as it was in the version, add a new
+unit for what it now lacks, as section 5 says, and take it off the waiting line.
+Then push, and wait for a new approval.
+
+**Once it is in effect,** do step 4 of section 6 and section 7, and say that the
+held units can go on.
+
+**If it is given up,** tell the project that the held units can go on as they were.
+
+### While another change waits
+
+- **The new change needs no approval, or the setting is off:** do sections 4 to 7
+  on `main` as usual, so that it takes effect at once, and leave the waiting line
+  there. A held unit gets its new card and stays held. Then bring the waiting
+  version up to date: merge `origin/main` into its branch, and keep both changes.
+  The version's revision has to be one above the one on `main` now, so correct it
+  in the Status line, the notes, the Change Log, the units' **Needs revision** and
+  the waiting line, there and on `main`. Push, tell the engineer that this new
+  version is the one to approve, and ask the approver again.
+- **It needs one too:** make it part of the version that waits, and push. Add the
+  units that it affects after `holds`, in the version and on `main`. Then ask the
+  approver again.

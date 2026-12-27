@@ -40,6 +40,12 @@ scrolling:
 - the request: "If you're happy with the whole plan, reply **sign off**. Or tell
   me what to change."
 
+Run `bash "<common>/scripts/approval.sh" setting "<plans checkout>/<project>"`
+before you send it. If it prints `on`, add one line: someone else has to approve
+the plan on GitHub afterwards, and whom should you ask? Say that you need their
+GitHub login, and that without one the owner gets a link to pass on. If it prints
+`off`, add nothing.
+
 **What counts.** Only clear words from the plan's owner about the whole plan, such as
 "sign off", "signed off" or "I approve the plan". "Looks fine", "ok", "agree to
 all", a thumbs-up and silence do not. When the reply is warm but unclear, ask
@@ -58,6 +64,21 @@ line stays `Draft`, with `Next: complete the plan (signed off by <login>,
 when the owner wrote the words that count, in UTC, such as
 `2026-03-04T09:30:00Z`. If you can't see when that was, use the time you read
 them.
+
+**If the project asks for a second approval** (`approval.sh setting` prints `on`),
+the plan is completed in a version that waits. Read "The second approval" in
+`<common>/owners.md`, and follow "Asking for it" there. These are the differences:
+
+- Before step 1, save the waiting Status and the Signed off by line on `main`, and
+  start this thread's branch. Do steps 1 to 6 on that branch. Where you would save,
+  commit and push it instead.
+- In step 5, leave the waiting Status as it is. The Signed off by line is there
+  already. The rest of the step stays the same.
+- In step 6, don't touch `Ideas.md`. Write each change to
+  `<draft>/ideas.md`, as `add: - <idea>` or `remove: - <idea>`.
+- In place of step 7, open the pull request, add the waiting line, and ask for the
+  approval. Tell the owner that the plan is finished, who has to approve it, and
+  the link. Then end the turn. Section 4 comes once the version is in effect.
 
 1. **Steps.** Turn each outline entry into the full step that
    `templates/tech-plan.md` shows, one per response: write

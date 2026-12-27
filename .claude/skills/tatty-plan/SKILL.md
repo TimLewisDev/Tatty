@@ -62,6 +62,14 @@ name means the feature that is not shipped or dropped.
   lists, and the **At a glance** tables of its proposals and challenges. Say in
   two or three lines where it stands, then carry on from there. Don't ask again
   what was answered.
+- **A plan or a change that waits for a second approval:** its header on `main` has
+  a line **Waiting for approval**. Run
+  `bash "<common>/scripts/approval.sh" check "<plan folder>"`, and do what
+  `<common>/owners.md`, "What comes of it", says for the state it prints. A
+  question or a new wish for a signed-off plan still goes to `stages/change.md`.
+- **A draft whose Status says that it waits for approval, without that line:** the
+  owner has signed it off, but nobody was asked yet. Carry on with section 3 of
+  [`stages/sign-off.md`](stages/sign-off.md).
 - **A signed-off plan, or a question from a building thread:** follow
   [`stages/change.md`](stages/change.md). Nothing else edits a signed-off plan,
   apart from its Owner line when the owner changes.
