@@ -69,9 +69,11 @@ document it gives the address, and the app opens it only if it is an `https` one
 
 ## Signing in
 
-**Sign in** shows a short code. You enter it on GitHub, which the button beside it
-opens, and approve it there. The app keeps checking for that for 15 minutes, which
-is how long a code lasts. **Cancel** stops it, and an approval that arrives later
+**Sign in** shows a short code. **Copy code and open GitHub** copies it and opens the
+page on GitHub where you paste it and approve the sign-in. If the code can't be
+copied, the page still opens, and you type the code. It stays in the app all the
+while. The app keeps checking for your approval for 15 minutes, which is how long a
+code lasts. **Cancel** stops it, and an approval that arrives later
 is thrown away.
 
 **Then you give Tatty access.** Signing in says who you are. Which repositories
@@ -109,7 +111,14 @@ of the one before is deleted first.
 ## Getting the plans
 
 When it opens, the app lists the plans it got last, and then gets the current ones.
-**Refresh** gets them again. It doesn't update by itself while it is open.
+**Refresh** gets them again.
+
+**On a phone, coming back to the app gets them too.** It does nothing when nobody is
+signed in, while something else is under way, or while the app waits for the code or
+for access, because those waits go on by themselves. On a PC, the app doesn't
+update by itself while it is open.
+
+How it gets them:
 
 - It asks GitHub for the newest commit on `main`, and downloads the plans only if
   that isn't the one it has. It then gets all of them, as one archive, because
