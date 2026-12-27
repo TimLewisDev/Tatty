@@ -21,8 +21,8 @@ later fixes there are not carried over automatically.
   Git, and how to ask the engineer. Read it before running a skill.
 - [`source-of-truth.md`](source-of-truth.md): what counts as true, and what an
   old plan can be used for.
-- [`owners.md`](owners.md): who owns a plan, what only they decide, and how
-  someone takes over.
+- [`owners.md`](owners.md): who owns a plan, what only they decide, how
+  someone takes over, and how a second approval works.
 - [`planning-rules.md`](planning-rules.md): the short, mandatory planning rules.
   [`planning-protocol.md`](planning-protocol.md) is the longer reference.
 - [`breakdown-rules-compact.md`](breakdown-rules-compact.md): the short,

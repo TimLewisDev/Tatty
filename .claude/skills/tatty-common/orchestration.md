@@ -89,7 +89,10 @@ A thread **may**, without asking:
 - open pull requests from that branch, edit them and mark them ready;
 - save a feature's folder, or a project's ideas list, to `main` of the plans
   repository, with `save-plan.sh` and in no other way. Cutting a finished or
-  dropped plan with `ship-plan.sh` saves through it too;
+  dropped plan with `ship-plan.sh` saves through it too, and so does putting an
+  approved version of a plan into effect with `approval.sh`;
+- for a plan that waits for a second approval, open a pull request in the plans
+  repository from its own branch, and close it. [`owners.md`](owners.md) says when;
 - when the engineer has dropped a feature: close its open pull requests, and open
   one with only documentation, from its own branch, for what was already merged.
 
@@ -97,6 +100,7 @@ A thread **never**:
 
 - merges a pull request, or turns on automatic merging. The engineer's merge is
   their approval;
+- approves a plan's pull request, for anybody;
 - pushes to any other branch, apart from that save. Another thread's branch is
   its own;
 - forces a push to a shared branch;

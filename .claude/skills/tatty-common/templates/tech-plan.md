@@ -33,6 +33,24 @@ with the same identifier: `ABC-4 Big map/ABC-4 Big map - Tech Plan.md`.
 `save-plan.sh --next-id` gives the next free one. The Owner line is there from the
 first save too. `owners.md` has its exact form, also after a change of owner.
 
+If the project asks for a second approval, these lines can be in the header too.
+`owners.md`, "The second approval", says how each gets there.
+
+```markdown
+- **Status:** Draft (waiting for approval; not for breakdown) · **Stage:** Second approval · **Next:** the approval on GitHub
+- **Waiting for approval:** [#<n>](<link>) · revision <N> · holds WU3, WU5
+- **Approved by:** <login>, <YYYY-MM-DDTHH:MM:SSZ>, revision <N>, [#<n>](<link>) at `<short sha>`
+```
+
+- **The Status** is only for a new plan, from the owner's sign-off until the
+  approval. The Signed off by line is there from then on too.
+- **Waiting for approval** is there while a version waits, on `main` and in that
+  version, under the Signed off by line. `revision` is the version's own. `holds`
+  names the units that a change holds back, separated by commas. Leave out
+  ` · holds …` when there are none, as for a new plan.
+- **Approved by** is written by `approval.sh apply`, under the Signed off by line,
+  and never by hand.
+
 The draft starts with the header, the Stages table, the Context paragraph and
 the section headings below, empty; **In short** holds only
 `_(written at sign-off)_`. Requirements, Chosen Approach, Rejected

@@ -503,8 +503,11 @@ mod tests {
         assert!(
             matches!(
                 statuses.as_slice(),
-                [Status::Draft { stage: Some(_) }, Status::SignedOff { date: Some(date) }]
-                    if date == "2025-03-14"
+                [
+                    Status::Draft { stage: Some(_) },
+                    Status::Draft { stage: Some(waiting) },
+                    Status::SignedOff { date: Some(date) },
+                ] if waiting == "Second approval" && date == "2025-03-14"
             ),
             "{statuses:?}"
         );

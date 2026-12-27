@@ -70,7 +70,10 @@ a vault, relative Markdown links elsewhere).
 a plan lives. End every stage with `save-plan.sh "<feature folder>"
 "<message>"`, one commit per stage, which saves that folder to the repository's
 `main`. Save as well before ending a turn that waits for an answer. Plans are
-private: nothing from them is copied into a public repository.
+private: nothing from them is copied into a public repository. If the project asks
+for a second approval, a finished version first waits on the thread's own branch,
+and `approval.sh` saves it once it is approved ([`owners.md`](owners.md), "The
+second approval").
 
 **Identifiers.** Every feature has one, such as `ABC-4`: its project's
 abbreviation of two to five capital letters, and a number that is never used
@@ -84,8 +87,9 @@ the time. [`owners.md`](owners.md) has the rules and the exact lines.
 
 **Status.** The Status line starts with one of four words: `Draft` until
 sign-off, `Signed off` after it, `Shipped` once everything is merged and
-documented, or `Dropped` when the engineer gives the feature up. A shipped or
-dropped plan is cut to a short record (`templates/record.md`).
+documented, or `Dropped` when the engineer gives the feature up. If the project
+asks for a second approval, a new plan stays `Draft` until that is given too. A
+shipped or dropped plan is cut to a short record (`templates/record.md`).
 `source-of-truth.md` says what each can be used for.
 
 **IDs.** Every agreed item gets a stable ID when it's agreed. IDs are never
@@ -423,6 +427,11 @@ save it:
   **Needs revision** (`breakdown-rules.md`, "Changing the breakdown").
 
 A merged unit is never reopened: what it now lacks becomes a new unit.
+
+If the project asks for a second approval and the change needs it
+([`owners.md`](owners.md), "What needs it"), all of this happens in a version that
+waits on the thread's own branch. The plan on `main` only gets a line that says so
+and names the units that the change holds back.
 
 ## Behavioural guardrails
 

@@ -21,8 +21,8 @@ If the feature has a breakdown, see where each unit stands:
 bash "<common>/scripts/units.sh" "<project>/<Prefix>"
 ```
 
-Without a breakdown nothing was built, so skip whatever is about units and pull
-requests below.
+Without a breakdown nothing was built, so skip whatever is about units and their
+pull requests below.
 
 ## 2. Ask once
 
@@ -45,6 +45,8 @@ Then end the turn. A clear yes drops it. If a yes comes without a reason, record
 
 1. Replace the plan's whole Status line with
    `- **Status:** Dropped <YYYY-MM-DD> · **Reason:** <reason>`.
+   If the header has a line **Waiting for approval**, note the number of its pull
+   request, and remove the line.
 2. Unless they said no, add the idea to `<project>/Ideas.md` as one line, if it
    isn't there already.
 3. Save both together: `save-plan.sh "<plan folder>" "<Feature>: dropped"`.
@@ -58,7 +60,11 @@ From here on no unit shows as ready, so nothing more is built.
    included but not one from a fork, after a comment that says the feature was
    dropped. Give no reason and no plan text there: the repository may be public.
    Leave the branches alone.
-2. Tell the project's main chat that the feature was dropped, and which units'
+2. If a version of the plan waited for an approval, close its pull request in the
+   plans repository too, after a comment that says the feature was dropped. If the
+   line that named it is gone already, look for an open pull request there that
+   changes the feature's folder.
+3. Tell the project's main chat that the feature was dropped, and which units'
    threads should stop and not build their unit again.
 
 ## 5. Document what was merged
