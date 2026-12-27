@@ -1210,9 +1210,8 @@ setting "a project without a setting" 0 off
 [ "$(cat "$T/out")" = off ] && ok "  and nothing else" || bad "  and nothing else" "$(cat "$T/out")"
 expect "a project that isn't in the checkout" 0 approval setting "$G/x/Orchard"
 main=$(git -C "$G/origin.git" rev-parse main)
-expect "turning it on" 1 approval turn on "$G/x/Garden"; has "is refused" "$T/out" "the skills can't ask for an approval yet"
 expect "turning it off when it never was on" 0 approval turn off "$G/x/Garden"; has "says so" "$T/out" "off already"
-[ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && [ ! -e "$G/x/$set" ] && ok "none of these writes anything" || bad "none of these writes anything"
+[ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && [ ! -e "$G/x/$set" ] && ok "which writes nothing" || bad "which writes nothing"
 by="changed by robin, 2026-01-02T03:04:05Z"
 push_setting "- **Second approval:** on · $by"; setting "a setting that is on" 0 on
 echo "- **Second approval:** off · $by" >"$G/x/$set"; setting "a change that isn't saved doesn't count" 0 on; rm "$G/x/$set"
@@ -1229,6 +1228,25 @@ on_main "$set" >"$T/set"
 - **Second approval:** off · changed by Sam-2, TIME" ] && ok "is on main, with who and when" || bad "is on main, with who and when" "$(cat "$T/set")"
 [ -z "$(on_main Garden/Ideas.md)" ] && ok "without the ideas list" || bad "without the ideas list"
 setting "and is read back" 0 off
+# again <on|off>: the same setting a second time leaves the file, with its name and
+# time, and main as they are
+again() {
+	local main was; main=$(git -C "$G/origin.git" rev-parse main) was=$(on_main "$set"); echo kim >"$U/login"
+	expect "turning it $1 again" 0 approval turn "$1" "$G/x/Garden"; has "says so" "$T/out" "is $1 already"; rm "$U/login"
+	[ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && [ "$(on_main "$set")" = "$was" ] && [ "$(cat "$G/x/$set")" = "$was" ] &&
+		ok "and saves nothing" || bad "and saves nothing" "$(on_main "$set")"
+}
+again off
+expect "turning it on" 0 approval turn on "$G/x/Garden"; setting "is on main" 0 on
+on_main "$set" >"$T/out"; has "with who asked for it" "$T/out" "on · changed by robin, "
+again on
+expect "and off once more" 0 approval turn off "$G/x/Garden"; setting "which is on main too" 0 off
+expect "turning it on in a project without a folder" 0 approval turn on "$G/x/Barn"; expect "is on there" 0 approval setting "$G/x/Barn"; has "  on" "$T/out" on
+setting "and leaves the other project alone" 0 off
+sed -i 's/ off / on /' "$G/x/$set"; git -C "$G/x" commit -qam unsent
+expect "turning it off, with a change to it that was never sent" 0 approval turn off "$G/x/Garden"
+[ -z "$(git -C "$G/x" diff origin/main HEAD -- "$set")" ] && ok "leaves none behind" || bad "leaves none behind"; setting "and it stays off" 0 off
+push_setting "Text."; expect "turning it off when it can't be read" 0 approval turn off "$G/x/Garden"; setting "puts it right" 0 off
 git -C "$G/x" checkout -q -b other; expect "turning it off from another branch" 2 approval turn off "$G/x/Garden"; git -C "$G/x" checkout -q main
 expect "a feature's folder has no setting" 2 approval setting "$G/x/Farm/FRM-1 Goat"
 expect "nor has the top of the checkout" 2 approval setting "$G/x"

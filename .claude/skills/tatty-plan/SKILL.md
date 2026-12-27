@@ -8,7 +8,7 @@ description: >
   signed-off plan changed, including when a building thread has asked a
   question that the plan does not settle. Also use it to drop a feature: when
   the engineer says to drop, cancel or give up one that is planned or partly
-  built.
+  built, and to turn the second approval of plans on or off for a project.
 argument-hint: <a description, an identifier, or project/feature>
 ---
 
@@ -19,6 +19,8 @@ argument-hint: <a description, an identifier, or project/feature>
 /tatty-plan <identifier>                       carry on with a saved one, or change it
 /tatty-plan <project>/<feature>                the same, by name
 /tatty-plan <identifier>, drop it              give a feature up
+/tatty-plan turn on the second approval for <project>
+                                               or off: whether someone else approves its plans
 ```
 
 With no input, ask one question: "What would you like to plan? A sentence or two
@@ -55,6 +57,8 @@ whole name, `<plan>` is `<plan folder>/<Prefix> - Tech Plan.md`, and
 Find the feature by its identifier, or by its name with or without one. A plain
 name means the feature that is not shipped or dropped.
 
+- **A request to turn the second approval on or off for a project:** this isn't
+  about one feature. See [The second approval](#the-second-approval) below.
 - **A description:** look for an unfinished plan of the same feature. If there is
   one, say so and carry on with it. Otherwise run the protocol's **Setup** and
   start the first stage.
@@ -78,6 +82,26 @@ name means the feature that is not shipped or dropped.
 - **Only a shipped or dropped record:** that is history, not a saved plan. Say
   that it exists and when it was shipped or dropped, start a new feature, and
   show its new identifier. The new one may have the same name.
+
+## The second approval
+
+A project can ask that someone other than the owner approves each plan on GitHub.
+Anyone on the team may turn that on or off, in any thread of the project. If the
+request doesn't say which project and there is more than one, ask. Then run:
+
+```
+bash "<common>/scripts/approval.sh" turn on|off "<plans checkout>/<project>"
+```
+
+Tell them what the script says, and what now counts:
+
+- it applies from the next sign-off or plan change;
+- plans that are signed off already stay signed off;
+- a version that waits for its approval keeps waiting. After turning it off, its
+  owner can also sign it off again, and it then counts without one.
+
+When it is turned on, add that the approver needs write access to the plans
+repository, and can't be the plan's owner.
 
 ## The stages
 
