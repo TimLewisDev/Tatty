@@ -139,6 +139,7 @@ async function update(over, end = Date.now() + LONGEST_WAIT) {
   // A check that fails says nothing about access, so the wait for it goes on.
   if (view.failed && view.signedIn && !checkAgain.hidden) view.noAccess = true;
   draw(view);
+  readAgain();
   if (view.noAccess && Date.now() < end) {
     cancel.hidden = false;
     timer = setTimeout(() => update(over, end), ACCESS_SECONDS * 1000);
@@ -202,6 +203,7 @@ async function endOnThisPc(over) {
   if (over()) return;
   draw(view);
   openAuthorizations.hidden = view.signedIn;
+  readAgain();
 }
 
 /** Opens one of GitHub's pages. A wait that is under way goes on. */

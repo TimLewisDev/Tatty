@@ -32,6 +32,8 @@ let opened = null;
 let drawn = null;
 /** The number of the newest reading. The answer of an older one is dropped. */
 let newestReading = 0;
+/** Starts the reading that is under way again. */
+let startOver = null;
 let placeTimer;
 /** The section that was chosen, until the list of sections has closed. */
 let chosenSection = null;
@@ -171,6 +173,7 @@ function sameDocument(one, other) {
  */
 async function read(project, feature, show) {
   const number = ++newestReading;
+  startOver = () => read(project, feature, show);
   let found = null;
   let problem = null;
   try {
@@ -179,6 +182,7 @@ async function read(project, feature, show) {
     problem = String(reason);
   }
   if (number !== newestReading) return;
+  startOver = null;
   if (!found && !problem) {
     returnToList(`${feature} isn't in your plans any more.`);
     return;
@@ -218,6 +222,7 @@ function showEntry() {
   // Whatever was still being read or kept was for another entry.
   clearTimeout(placeTimer);
   newestReading++;
+  startOver = null;
   const entry = history.state;
   if (!entry?.over) sections.close();
   if (!entry?.feature) {
@@ -306,6 +311,16 @@ function closeReader() {
 function returnToList(reason) {
   if (projects.childElementCount) setText(message, reason);
   if (history.state.steps) history.go(-history.state.steps);
+}
+
+/** Reads the open feature again. For when the plans may have changed. */
+function readAgain() {
+  if (opened) opened.outdated = true;
+  if (startOver) {
+    startOver();
+  } else if (history.state?.feature) {
+    read(history.state.project, history.state.feature, () => showOpened());
+  }
 }
 
 /** Keeps how far the open document is scrolled down in its entry. */
