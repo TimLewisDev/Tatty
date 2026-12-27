@@ -54,8 +54,9 @@ From here on no unit shows as ready, so nothing more is built.
 
 1. Run `units.sh` again, because a pull request may have been opened or merged
    since you asked. Close each open one it lists, a second one for the same unit
-   included, after a comment that says the feature was dropped. Give no reason and
-   no plan text there: the repository may be public. Leave the branches alone.
+   included but not one from a fork, after a comment that says the feature was
+   dropped. Give no reason and no plan text there: the repository may be public.
+   Leave the branches alone.
 2. Tell the project's main chat that the feature was dropped, and which units'
    threads should stop and not build their unit again.
 

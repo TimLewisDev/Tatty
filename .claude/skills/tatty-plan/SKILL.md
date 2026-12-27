@@ -29,9 +29,8 @@ is enough."
 `<skill>` is this folder (`${CLAUDE_SKILL_DIR}`) and `<common>` is
 `<skill>/../tatty-common`. Read `<common>/orchestration.md`,
 `<common>/source-of-truth.md` and `<common>/planning-rules.md` first, then only
-the stage file you need.
-`<common>/planning-protocol.md` has the detail; read one section at a time with
-`md-section.sh get`.
+the stage file you need. `<common>/planning-protocol.md` has the detail; read one
+section at a time with `md-section.sh get`.
 
 **The plans checkout.** Plans live in the private `tatty-plans` repository, owned
 by the owner of the Tatty repository. Use the thread's checkout, or clone it.
@@ -56,8 +55,8 @@ Find the feature by its identifier, or by its name with or without one. A plain
 name means the feature that is not shipped or dropped.
 
 - **A description:** look for an unfinished plan of the same feature. If there is
-  one, say so and carry on with it. Otherwise run the protocol's **Setup** and start
-  the first stage.
+  one, say so and carry on with it. Otherwise run the protocol's **Setup** and
+  start the first stage.
 - **A saved draft:** read its Status line and Stages table, the open question
   lists, and the **At a glance** tables of its proposals and challenges. Say in
   two or three lines where it stands, then carry on from there. Don't ask again
