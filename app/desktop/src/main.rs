@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use github_plans::{Plans, Problem, Shown, SignIn, Updated};
-use plan_reader::Status;
+use plan_reader::{FeatureDocuments, Status};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
@@ -86,6 +86,24 @@ async fn with_plans<T: Send + 'static>(
 #[tauri::command]
 async fn plans(app: AppHandle) -> View {
     with_plans(app, |plans| view(plans.shown(), None)).await
+}
+
+/// Every document of a feature on this PC, and `None` if it isn't there. Doesn't
+/// wait for an update.
+#[tauri::command]
+async fn read_feature(
+    app: AppHandle,
+    project: String,
+    feature: String,
+) -> Result<Option<FeatureDocuments>, String> {
+    with_plans(app, move |plans| {
+        plans.read(|folder| match folder {
+            Some(folder) => plan_reader::read_feature(folder, &project, &feature),
+            None => Ok(None),
+        })
+    })
+    .await
+    .map_err(|reason| unreadable_text(&reason))
 }
 
 /// Gets the current plans from GitHub.
@@ -206,7 +224,7 @@ fn view(shown: Shown, updated: Option<Result<Updated, Problem>>) -> View {
         }
         Some(Ok(Updated::Current)) | None => {
             if let Some(reason) = unreadable {
-                Some(format!("Tatty can't read its copy of the plans: {reason}."))
+                Some(unreadable_text(&reason))
             } else if !shown.signed_in && !projects.is_empty() {
                 // Signing out deletes the plans, so GitHub ended the sign-in.
                 Some(failure_text(&Problem::SignInEnded, repository, true))
@@ -245,6 +263,11 @@ fn read(folder: &Path) -> io::Result<(Vec<ProjectView>, bool)> {
         .any(|feature| feature.has_plan);
     let projects = plan_reader::read_plans(folder)?;
     Ok((projects.into_iter().map(project_view).collect(), has_plan))
+}
+
+/// Why the plans on this PC can't be read.
+fn unreadable_text(reason: &io::Error) -> String {
+    format!("Tatty can't read its copy of the plans: {reason}.")
 }
 
 /// What went wrong with an update, and that older plans are shown if they are.
@@ -346,6 +369,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             plans,
+            read_feature,
             update,
             start_sign_in,
             check_sign_in,

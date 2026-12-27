@@ -2,6 +2,7 @@ fn main() {
     // Naming the commands lets the capability allow them one by one.
     let commands = tauri_build::AppManifest::new().commands(&[
         "plans",
+        "read_feature",
         "update",
         "start_sign_in",
         "check_sign_in",

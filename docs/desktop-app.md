@@ -1,8 +1,8 @@
 # The desktop app
 
 A small Windows app that lists your features by project, each with the status of
-its plan. You sign in to GitHub, and it gets the plans from `tatty-plans` by
-itself. The [README](../README.md#get-the-desktop-app) says how to download it and
+its plan, and lets you read the documents of each. You sign in to GitHub, and it
+gets the plans from `tatty-plans` by itself. The [README](../README.md#get-the-desktop-app) says how to download it and
 how to sign in the first time.
 
 ## The parts
@@ -11,7 +11,7 @@ The code is in [`app/`](../app), a Rust workspace with three packages:
 
 | Package | Does |
 |---|---|
-| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, and puts them in order. Reads a feature's documents into parts and works out where their links lead, which the window doesn't use yet |
+| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, and puts them in order. Reads a feature's documents into parts and works out where their links lead |
 | [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans from there and keeps a copy that survives a failed update |
 | [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it |
 
@@ -32,10 +32,13 @@ app brings its own store and a folder for the copy, and nothing else.
 
 **The window's pages are plain HTML, CSS and JavaScript,** in
 [`desktop/ui`](../app/desktop/ui), loaded as they are. There is no framework and
-no Node build step, because one list doesn't need them.
+no Node build step, because a list and a reader don't need them.
+[`app.js`](../app/desktop/ui/app.js) has the list and the sign-in, and
+[`reader.js`](../app/desktop/ui/reader.js) draws the documents. A document reaches
+the page as parts, such as a heading or a table, and never as Markdown.
 
-**Names from the plans are only ever set as text,** never as HTML, so a
-name can't run anything in the window. The content security policy in
+**Names and texts from the plans are only ever set as text,** never as HTML, so
+nothing in a document can run in the window. The content security policy in
 [`tauri.conf.json`](../app/desktop/tauri.conf.json) allows only the app's own
 files, and the page can call only the commands named in
 [`capabilities/default.json`](../app/desktop/capabilities/default.json). To open
@@ -86,7 +89,7 @@ When it opens, the app lists the plans it got last, and then gets the current on
 
 - It asks GitHub for the newest commit on `main`, and downloads the plans only if
   that isn't the one it has. It then gets all of them, as one archive, because
-  they are small and a built-in Git would be a lot for a list that only reads.
+  they are small and a built-in Git would be a lot for an app that only reads.
 - "Last updated" is when the app last asked with success, also when nothing had
   changed.
 - The copy is in `%LOCALAPPDATA%\dev.timlewis.tatty.desktop\plans`. That folder is
@@ -94,7 +97,7 @@ When it opens, the app lists the plans it got last, and then gets the current on
   The identity must therefore never change: everybody would have to sign in again.
 - A new version is unpacked beside the old one and takes its place only when it is
   whole. An update that fails or is interrupted leaves the plans as they were.
-- Names that start with a dot are left out, because the list never shows them.
+- Names that start with a dot are left out, because the app never shows them.
 - A file whose name Windows can't store is left out too, and a message names it.
 
 **When something goes wrong,** the last plans stay in the list, with their time and
@@ -150,9 +153,37 @@ own the format of the status line, so two tests read the status lines in the
 skills' own [templates](../.claude/skills/tatty-common/templates). They fail when
 the format changes and the app doesn't.
 
+## Opening and reading
+
+**Click a feature to open it.** Its plan is shown first, and a button for each of
+its other documents is above the text. A document is any file directly in the
+feature's folder that ends in `.md`, so one of a new kind appears by itself.
+Codes such as `R12` and links are plain text for now.
+
+**The document sits beside the list** when the window is at least 760 pixels wide.
+In a narrower one, it takes the place of the list until you go back. A table or a
+block of code that is too wide scrolls sideways by itself.
+
+**Back** leads to the document and the place where you were before, and from the
+first one to the list. **Sections** shows the headings of the document. Choose one
+to jump to it.
+
+**Reading doesn't wait for GitHub.** It uses the copy on your PC, so it works
+without a connection and while an update is under way. After an update, a document
+that has changed is shown from the top. Signing out closes what is open. The app
+opens with the list each time, and doesn't remember what you read last.
+
+| Message | What it means |
+|---|---|
+| `Tatty can't read this document` | The file is damaged or isn't text. The other documents still open |
+| `There is nothing to read here yet.` | The feature's folder has no documents |
+| `… isn't in your plans any more.` | The feature was removed or renamed, so the app went back to the list |
+| `… isn't there any more.` | The same for one document of a feature |
+| `Tatty can't read its copy of the plans` | The folder on your PC can't be read. **Refresh** tries again |
+
 ## It only reads
 
-The app changes no plan, on GitHub or on your PC, and shows no plan's text. A copy
+The app changes no plan, on GitHub or on your PC. A copy
 of `tatty-plans` that you keep yourself is neither read nor changed. Opening the app
 a second time brings the open window to the front, so there is only ever one.
 
