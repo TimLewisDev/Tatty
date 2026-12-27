@@ -37,10 +37,15 @@ checkout, and `<draft>` is `<folder>/.tt/<feature> - Task Breakdown`.
 2. In the `tatty-plans` checkout, run `git switch main` and
    `git pull --ff-only`. A thread's checkout starts on another branch, and plans
    are only saved from `main`.
-3. Read the header of `<folder>/<feature> - Tech Plan.md`. **Stop, and write
-   nothing, unless its Status starts with `Signed off`.** Say in one line that
-   the plan has to be signed off first, which `/tatty-plan` does. A shipped or
-   dropped plan is history: say that instead.
+3. Read the header of `<folder>/<feature> - Tech Plan.md`. **If it has a line
+   Waiting for approval, stop and write nothing,** whether this would be the first
+   breakdown, a new split or only the go-ahead. Say that the plan, or a change to
+   it, waits for a second person's approval, and link the pull request that the
+   line names. `/tatty-plan <identifier>` carries on with it, and units that the
+   line doesn't hold can still be built with `/tatty-build <identifier>`.
+   **Also stop, and write nothing, unless its Status starts with `Signed off`.**
+   Say in one line that the plan has to be signed off first, which `/tatty-plan`
+   does. A shipped or dropped plan is history: say that instead.
 4. Run `decide.sh pending "<folder>"`. Stop if a blocking decision is still
    open, and say which one.
 5. See what is already there:
@@ -204,7 +209,9 @@ Only the yes of the plan's owner counts. When someone else says it, do as
 
 When the owner says yes to the whole build:
 
-1. Pull `tatty-plans` again. If the plan's revision is no longer the one the
+1. Pull `tatty-plans` again. If the plan now has a line **Waiting for approval**,
+   stop as in step 1, part 3: record nothing, and ask again once the change is in
+   effect or given up. If the plan's revision is no longer the one the
    breakdown was made from, don't record the go-ahead. Say what changed, bring
    the breakdown up to date from step 3, and ask again.
 2. Set the skeleton's `Approved:` line to today's date. In

@@ -30,7 +30,8 @@ or else the plan's **ID** line. Only a feature with neither goes by
 
 `units.sh` below means `bash "<common>/scripts/units.sh" "<identifier>"`. It
 reads GitHub, so trust it over anything remembered or said in a message. If it
-exits 2, say what it could not read and stop. Never guess a state.
+exits 2, say what it could not read and stop, apart from the one case that
+[Report](#report) names. Never guess a state.
 
 - **With only a feature:** go to [Report](#report).
 - **With a unit:** start at step 1.
@@ -46,12 +47,13 @@ Run `units.sh` and find the unit's line.
 |---|---|
 | `ready` | Go to step 2 |
 | `building`, `in-review`, `out-of-date` | If the pull request's branch is this thread's own, carry on with it: read its description and commits, then resume at the first step that isn't finished. For `out-of-date`, that is step 6. If the branch is another thread's, link that pull request and stop |
-| `waiting` | Say which units it waits for, or that the breakdown has no dated go-ahead, and stop |
+| `waiting` | Say what it waits for, and stop: other units, a dated go-ahead, or a change to the plan that holds the unit. A change does if `units.sh` prints `# waiting for approval` and the plan's line **Waiting for approval** names the unit after `holds`. Link the pull request that it prints |
 | `done` | If this thread built it, go to step 8. Otherwise say it is merged and stop |
 
-If the breakdown doesn't have the unit, say so and stop. If `units.sh` prints
-`# shipped` or `# dropped`, nothing is left to build: say which of the two it is
-and when it happened, and stop.
+If `units.sh` prints only `# waiting for approval`, the plan itself isn't approved
+yet: say so with the link, and stop. If the breakdown doesn't have the unit, say so
+and stop. If `units.sh` prints `# shipped` or `# dropped`, nothing is left to build:
+say which of the two it is and when it happened, and stop.
 
 ## 2. Claim it
 
@@ -132,7 +134,12 @@ you can't tell whether it matters, it does. Never settle it yourself, even when
 the answer looks obvious.
 
 1. Push what you have. Leave the pull request a draft. If it was already ready,
-   turn it back into a draft.
+   turn it back into a draft:
+
+   ```
+   gh api -X POST repos/<owner>/<name>/pulls/<number>/ccr/convert_to_draft
+   ```
+
 2. Ask in this thread, once: what has to be decided, the options and what each
    leads to, and the one you recommend and why.
 3. Tell the project: "`<identifier>` `<unit>` is stopped on a question.
@@ -147,13 +154,15 @@ the answer looks obvious.
    over. If they do, pass that on in the same way, with their message and the
    answer they gave. If the plan has no owner, pass the answer on and say that
    its writer becomes the owner. Only the planning thread changes the plan. Never
-   edit the plan or the breakdown.
+   edit the plan or the breakdown. Putting an approved version into effect, as
+   [Report](#report) does, is no edit.
 6. Carry on once the plans repository has the answer. If the unit's **Needs
    revision** is now newer than the label, go to step 6. If the planning thread
    says that the plan needs no change, carry on from where you stopped.
 
 If you are told that the plan is changing in a way that affects this unit,
-stop in the same way and wait for the new revision.
+stop in the same way and wait for the new revision. If the change waits for a second
+approval, wait until it is in effect or given up.
 
 ## 5. Check the unit
 
@@ -178,8 +187,13 @@ stop in the same way and wait for the new revision.
 
 Always do this just before step 7, however short the build was. Fetch the plans
 repository again and look at what changed in the feature's folder since
-`PLAN_SHA`.
+`PLAN_SHA`. Run `units.sh` as well.
 
+- **`units.sh` shows the unit as `waiting`:** a change to the plan that waits for a
+  second approval holds it. The pull request must not be marked ready, and goes back
+  to a draft if it already was. Push what you have, tell the engineer what it waits
+  for, with the link that `units.sh` prints, and end the turn. There is nothing to
+  ask. Once the change is in effect or given up, do this step again.
 - **The unit needs a newer revision than the label names:** the pull request
   must not be marked ready yet, and goes back to a draft if it already was. Read
   the plan's Change Log and the changed cards, do the changed tasks, and repeat
@@ -209,7 +223,8 @@ If no other unit waits for this one, it is the last: do
 
    `gh pr ready` does not work in a cloud thread. If the call fails, tell the
    engineer the error and ask them to press "Ready for review".
-3. Run `units.sh` and confirm that the unit is `in-review`.
+3. Run `units.sh` and confirm that the unit is `in-review`. If it is `waiting`, a
+   change to the plan has just come up: go back to step 6.
 4. Send the engineer the link, what they get, and what they have to check. If
    there is nothing for them to check, say that merging is all that is left.
 
@@ -269,7 +284,9 @@ you are finishing it, and ship it.
 
 ### Ship the feature
 
-Only when every unit is `done`. Nobody is asked: the last merge was the approval.
+Only when every unit is `done` and `units.sh` prints no `# waiting for approval`. A
+change that still waits has to be put into effect or given up first, as
+[Report](#report) says. Nobody is asked: the last merge was the approval.
 Unticked boxes don't hold it up, because the record names them.
 
 1. Read the last unit's cards now, because the cut removes them. Fetch both
@@ -294,12 +311,38 @@ Unticked boxes don't hold it up, because the record names them.
 
 ## Report
 
-With only a feature, build nothing. Run `units.sh`, and first see whether the
-feature is at its end:
+With only a feature, build nothing. Run `units.sh`.
+
+**If it exits 2 because the feature has no breakdown,** read the plan's Status on
+`main`. For a draft, say that `/tatty-plan <identifier>` carries on with it. If that
+Status says that the plan waits for approval, add that the owner has signed it off
+and nobody was asked to approve it yet. For any other Status, and for any other
+error, say what `units.sh` could not read and stop.
+
+**If it prints `# waiting for approval`,** settle that first. Run
+`bash "<common>/scripts/approval.sh" check "<feature folder>"`. If it exits `2`, say
+what it could not read, and don't guess. Otherwise go by the state:
+
+- **`approved`:** do what "Put it into effect" in `<common>/owners.md` says. If a
+  held unit was merged meanwhile, the version has to be corrected first: say so, and
+  that `/tatty-plan <identifier>` does that. Once the version is in effect, tell the
+  project. For a change, ask it to have the held units' threads fetch the plan and
+  carry on. For a new plan, tell the engineer that `/tatty-breakdown <identifier>`
+  splits it into units, and stop. Otherwise run `units.sh` again and report as below.
+- **`changes`:** say who asked for changes, and link the pull request. Look at its
+  commits: if the version was already changed as the owner decided, it waits for that
+  person to look again. Otherwise `/tatty-plan <identifier>` brings the remarks to the
+  owner. Don't repeat the remarks or ask about them here.
+- **Any other state:** say what it waits for, with the link, and that
+  `/tatty-plan <identifier>` carries on with it. If nobody has approved it yet, only
+  the approval is missing.
+
+Then report the units, if there are any. First see whether the feature is at its end:
 
 - **`# shipped`:** say that it has shipped and when, link the record, and stop.
-- **Every unit is `done`:** the cut was missed. [Ship the feature](#ship-the-feature)
-  now, starting with any work for after the merge that was missed too.
+- **Every unit is `done`, and nothing waits for approval:** the cut was missed.
+  [Ship the feature](#ship-the-feature) now, starting with any work for after the
+  merge that was missed too.
 - **`# dropped`:** say that it was dropped and when. If the folder holds only the
   record, link that and stop. Otherwise the cut is still to come:
   - If a unit's pull request is open, or something that was merged isn't
@@ -317,6 +360,8 @@ only its ID:
 - **Waiting for you:** units `in-review`, with links;
 - **Under way:** units `building` or `out-of-date`, with links. An out-of-date
   unit's own thread has to fetch the plan and carry on;
+- **Held by a change to the plan:** the units that the waiting change holds, with the
+  link to its pull request;
 - **Waiting for other units:** what each one waits for. If nothing can start
   because the go-ahead is missing, say that instead;
 - **Done:** the merged units, and every check that was left unticked;

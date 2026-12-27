@@ -18,9 +18,8 @@ repository.
 setting  prints on or off, as the setting is on main. A project that has none is
          off. A setting that can't be read is an error, never off.
 turn     writes the setting to <project>/Settings.md, with who changed it and
-         when, and saves it with save-plan.sh. The checkout has to be on main.
-         Turning it on is refused for now, because the skills can't ask for an
-         approval yet.
+         when, and saves it with save-plan.sh. The checkout has to be on main. If
+         the setting on main says so already, it prints that and saves nothing.
 check    prints where the version of the plan stands that waits for its approval.
          It only reads.
 apply    puts that version into effect on main, if it is approved. The checkout has
@@ -519,10 +518,16 @@ put_back() {
 if [ $cmd = apply ]; then apply "$3"; fi
 
 # turn
-[ $to = off ] || refuse "the skills can't ask for an approval yet"
 on_main "the setting is"
-if [ ! -e "$top/$settings" ] && ! from_main "$settings" "$T/settings"; then
-	echo "the second approval is off already for $rel, which never turned it on"
+# Saving the same setting again would give it a new time, and an owner's sign-off
+# from before that time would no longer count. A setting that can't be read is
+# written anew, and one that was committed here but never sent is not left behind.
+now=$(read_setting 2>/dev/null; echo "$setting $changed") || now=
+if [ "${now%% *}" = $to ] && { g diff --quiet origin/main...HEAD -- "$settings" ||
+	g diff --quiet origin/main HEAD -- "$settings"; } 2>/dev/null; then
+	why=
+	[ "$now" != "off " ] || why=", which never turned it on"
+	echo "the second approval is $to already for $rel$why. Nothing was saved"
 	exit 0
 fi
 login=$(gh api user --jq .login 2>"$T/err") || die "can't tell who is asking: $(cat "$T/err")"

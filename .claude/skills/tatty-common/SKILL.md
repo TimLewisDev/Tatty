@@ -56,7 +56,7 @@ threads have.
 
 | Script | Use |
 |---|---|
-| `approval.sh` | Read or change whether a project wants a second approval for its plans, which can't be turned on yet, check on GitHub whether an approval counts, and put an approved version into effect |
+| `approval.sh` | Read or change whether a project wants a second approval for its plans, check on GitHub whether an approval counts, and put an approved version into effect |
 | `assemble.sh` | Build a document from part files; report which parts are missing or incomplete; append or insert parts |
 | `card-scaffold.sh` | Write a unit's block and cards from the skeleton and the plan, with `<!-- fill: -->` markers for the rest |
 | `challenges.sh` | The only writer of a Challenges document |

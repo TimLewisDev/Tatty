@@ -20,7 +20,8 @@ the rules, and what to do when the code and its documentation disagree.
 A card never overrides the plan. If a card and the plan disagree, the plan
 wins. If the plan and the codebase disagree, escalate a Critical Decision. Only
 the planning thread changes the plan or the breakdown (see "Changing the
-breakdown").
+breakdown"). Putting a version into effect that was approved on GitHub is no such
+change, and any thread may do it ([`owners.md`](owners.md), "Put it into effect").
 
 ## The breakdown and progress
 
@@ -45,7 +46,7 @@ name has none is named as `<project>/<folder>` instead.
 | Building | Its pull request is an open draft |
 | In review | Its pull request is open and ready |
 | Ready | No pull request, the go-ahead is given, and every unit it depends on is done |
-| Waiting | Anything else |
+| Waiting | Anything else, also a unit that a waiting change to the plan holds back |
 
 The breakdown's header holds the build repository as `<owner>/<name>`, never a
 path on one computer, and the **Go-ahead** line: `not yet` until the engineer

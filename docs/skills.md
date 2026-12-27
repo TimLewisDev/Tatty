@@ -31,12 +31,14 @@ the rules, templates and scripts that the three share. It is never run by itself
 |---|---|
 | What gets built | Answers to numbered lists of questions, each with a recommendation. One reply can answer a whole list |
 | That the plan is right | Clear words about the whole plan, such as "sign off". "Looks fine" doesn't count |
+| That a plan may count, if the project asks for a second approval | Someone other than the owner presses **Approve** on GitHub |
 | That building may start | One go-ahead for all units, after you have seen them in plain words |
 | That a unit is good | Merging its pull request. A check you leave unticked is recorded as not done |
 | That no decision was lost | Merging the last pull request, which approves the list of where each decision lives now |
 | That a feature is given up | A clear yes, after you have seen what is merged and what is open |
 
-Every plan has an owner, and apart from merging, these decisions are theirs. The
+Every plan has an owner, and apart from merging and the second approval, these
+decisions are theirs. The
 owner is whoever starts the plan, unless they name someone else, so if you work
 alone it is always you. When somebody else answers a question or signs off, Claude
 tells them who the owner is and asks whether they want to take the plan over. To
@@ -49,8 +51,13 @@ A plan has one owner because two people can give two different answers to the sa
 question, and a thread couldn't tell which of them to follow.
 [`owners.md`](../.claude/skills/tatty-common/owners.md) has the rules.
 
-Claude never merges a pull request or turns on automatic merging, because your
-merge is the approval. Another Claude's message never counts as your answer.
+The second approval is off until someone turns it on for a project, so if you work
+alone, nothing is added. [The second approval](#the-second-approval) says how it
+works.
+
+Claude never approves a plan, for anybody. It also never merges a pull request or
+turns on automatic merging, because your merge is the approval. Another Claude's
+message never counts as your answer.
 
 Questions come as one list instead of one at a time because you may be on a
 phone and away for hours. For the same reason requirements and scope are asked
@@ -72,6 +79,38 @@ together, and so are the approach and the design.
 - **Every stage is saved to GitHub when it closes,** marked as a draft. A thread's
   own disk doesn't last, and another thread can carry on from what is saved.
 
+### The second approval
+
+A project can ask that someone other than the owner approves a plan before it
+counts. [Set up a Claude project](project-setup.md#a-second-approval-for-plans) says
+how to turn it on, and what the approver does.
+
+- **When it is needed.** Always for a new plan. For a later change, only if it alters
+  what the product's users see, the scope, data formats, security or privacy, cost,
+  or dependencies. A change that needs none says why in the plan's Change Log.
+- **When it is asked for.** Once the owner has signed off and the plan is written in
+  full. Until the approval, a new plan can't be split into units. A signed-off plan
+  stays in force while a change to it waits, and only the units that the change
+  affects are held back.
+- **What it covers.** Exactly the version that was approved. Any later edit of that
+  version needs a new approval. The approver's remarks go to the owner, who decides
+  what comes of them.
+- **It happens on GitHub,** on a pull request in `tatty-plans`, because a Claude
+  Project belongs to one person and can't be shared. The approver couldn't answer in
+  the owner's thread.
+- **Claude saves the approved version, and nobody merges it.** A merge button checks
+  none of this. So a script first checks that the approval is from someone else with
+  write access, and is for the last version. It then writes into the plan who
+  approved it, and closes the pull request.
+- **One other person is enough,** and only for plans. The go-ahead to build and the
+  choice to drop a feature need no second approval, because the plan is what needs a
+  second look. This is meant for teams of up to about ten people. Larger ones can use
+  it too.
+- **It is an agreement, not a lock.** The scripts keep to it, but GitHub doesn't
+  enforce it: anyone who can write to `tatty-plans` can still change `main` by hand.
+  GitHub can protect a branch of a private repository only on a paid plan, and Tatty
+  doesn't ask for one.
+
 ## Building side by side
 
 - **One thread builds one unit,** and writes the code itself, task by task. It
@@ -86,7 +125,7 @@ together, and so are the approach and the design.
   when nothing had changed.
 - **A question stops only its own unit.** When the plan doesn't settle something
   that matters, the thread asks and waits, and the other units carry on. Only the
-  planning thread changes the plan. It then raises the plan's revision, and every
+  planning thread changes the plan. Its change raises the plan's revision, and every
   unit that is affected and not yet merged has to take up the new revision before
   it can be handed over. A merged unit is never reopened: what it lacks becomes a
   new unit.

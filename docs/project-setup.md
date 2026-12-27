@@ -102,6 +102,37 @@ Ideas for later are kept in one list for each project, `Ideas.md` in its folder 
 If a thread meets a decision that the plan doesn't settle, it stops and asks you
 in that thread. The other units carry on.
 
+## A second approval for plans
+
+In a team, a project can ask that someone other than the plan's owner approves a plan
+before it counts. It is off until you ask for it, for each project in `tatty-plans`
+by itself.
+
+**To turn it on,** write in the project's chat or in one of its threads: "Turn on the
+second approval for Recipe app." Turn it off in the same way. Either counts from the
+next sign-off or plan change. Plans that are signed off already stay signed off, and
+a plan that waits for its approval keeps waiting.
+
+**When you sign off a plan,** Claude asks who should approve it. Give their GitHub
+login, and GitHub notifies them. Without one you get a link to pass on.
+
+**The approver** needs a GitHub account with write access to `tatty-plans`, and no
+Tatty or Claude project of their own. They:
+
+1. Open the link, and read the plan that the description links to.
+2. Open **Files changed**, then **Review changes**, and choose **Approve**. A comment
+   alone doesn't count as an approval. To ask for something else, they choose
+   **Request changes** and write what.
+3. Leave the page open and don't merge it. Claude puts the plan into effect and
+   closes the page.
+
+Claude brings remarks to the plan's owner, who decides what changes. Each new version
+needs a new approval. If nothing happens after an approval, say "continue" in the
+project's chat.
+
+[How the second approval works](skills.md#the-second-approval) says which changes
+need it, and what it doesn't protect against.
+
 ## If something doesn't work
 
 - **A thread doesn't know a `/tatty-…` skill:** check that `Tatty` is in the
@@ -109,7 +140,8 @@ in that thread. The other units carry on.
   running don't pick it up.
 - **A thread asks whether it may save a plan:** the instructions from step 3 are
   missing, or the thread started before you saved them.
-- **No unit starts:** the breakdown has no go-ahead yet, or every remaining unit
-  waits for a pull request that you haven't merged. "Continue" tells you which.
+- **No unit starts:** the breakdown has no go-ahead yet, every remaining unit waits
+  for a pull request that you haven't merged, or a change to the plan waits for its
+  second approval. "Continue" tells you which.
 - **A finished feature still shows as signed off:** say "continue". That finishes
   what was missed after the last merge.
