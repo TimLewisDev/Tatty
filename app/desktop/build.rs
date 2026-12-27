@@ -1,8 +1,6 @@
 fn main() {
     // Naming the commands lets the capability allow them one by one.
     let commands = tauri_build::AppManifest::new().commands(&[
-        "plans_folder",
-        "choose_folder",
         "plans",
         "update",
         "start_sign_in",

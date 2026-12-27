@@ -4,38 +4,17 @@
 mod sign_in_store;
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use github_plans::{Plans, Problem, Shown, SignIn, Updated};
 use plan_reader::Status;
-use plans_folder::{Choice, Folder};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
 use sign_in_store::WindowsStore;
-
-/// Where the settings file is.
-struct SettingsFile(PathBuf);
-
-/// What the page shows about the plans folder.
-#[derive(Serialize)]
-struct FolderView {
-    /// The folder in use, if there is one.
-    folder: Option<String>,
-    message: Option<String>,
-}
-
-/// The list the page draws. It is empty when no folder can be used.
-#[derive(Serialize)]
-struct PlansView {
-    #[serde(flatten)]
-    folder: FolderView,
-    projects: Vec<ProjectView>,
-}
 
 #[derive(Serialize)]
 struct ProjectView {
@@ -48,63 +27,6 @@ struct FeatureView {
     name: String,
     /// The status in words.
     status: String,
-}
-
-/// The remembered folder, or a message that says why it can't be used.
-// Commands are async so that a slow disk doesn't freeze the window.
-#[tauri::command]
-async fn plans_folder(window: WebviewWindow) -> FolderView {
-    folder_in_use(&window.state::<SettingsFile>().0)
-}
-
-/// Asks for a folder. A choice that isn't accepted leaves the folder in use.
-#[tauri::command]
-async fn choose_folder(window: WebviewWindow) -> FolderView {
-    let picked = window
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .blocking_pick_folder();
-    let settings = &window.state::<SettingsFile>().0;
-    let choice = picked
-        .map(|folder| folder.into_path().map_err(io::Error::other))
-        .transpose()
-        .and_then(|folder| plans_folder::choose(settings, folder));
-
-    let view = folder_in_use(settings);
-    let message = match choice {
-        Ok(Choice::Accepted(_)) => return view,
-        Ok(Choice::Cancelled) => "No folder was chosen.".into(),
-        Ok(Choice::Refused(folder)) => no_plans(&folder),
-        Err(reason) => format!("Tatty couldn't remember that folder: {reason}."),
-    };
-    FolderView {
-        message: Some(message),
-        ..view
-    }
-}
-
-/// Reads the plans again, or says why the remembered folder can't be used.
-#[tauri::command]
-async fn plans(window: WebviewWindow) -> PlansView {
-    let remembered = plans_folder::remembered(&window.state::<SettingsFile>().0);
-    let Folder::Ready(folder) = remembered else {
-        return PlansView {
-            folder: folder_view(remembered),
-            projects: Vec::new(),
-        };
-    };
-    match plan_reader::read_plans(&folder) {
-        Ok(projects) => PlansView {
-            folder: folder_view(Folder::Ready(folder)),
-            projects: projects.into_iter().map(project_view).collect(),
-        },
-        // It went away since it was checked.
-        Err(_) => PlansView {
-            folder: folder_view(Folder::Missing(folder)),
-            projects: Vec::new(),
-        },
-    }
 }
 
 /// Everything the page draws, apart from a sign-in that is under way.
@@ -158,6 +80,12 @@ async fn with_plans<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(move || work(&app.state::<Plans>()))
         .await
         .expect("the work was broken off")
+}
+
+/// The plans that are on this PC. Makes no request.
+#[tauri::command]
+async fn plans(app: AppHandle) -> View {
+    with_plans(app, |plans| view(plans.shown(), None)).await
 }
 
 /// Gets the current plans from GitHub.
@@ -397,38 +325,6 @@ fn readable_date(date: &str) -> Option<String> {
     Some(format!("{day} {month} {year}"))
 }
 
-fn folder_in_use(settings: &Path) -> FolderView {
-    folder_view(plans_folder::remembered(settings))
-}
-
-fn folder_view(folder: Folder) -> FolderView {
-    let message = match folder {
-        Folder::Ready(folder) => {
-            return FolderView {
-                folder: Some(folder.display().to_string()),
-                message: None,
-            }
-        }
-        Folder::NotChosen => "Choose the folder that holds your plans.".into(),
-        Folder::Missing(folder) => format!(
-            "Tatty can't find {}. Choose the folder again.",
-            folder.display()
-        ),
-        Folder::NoPlans(folder) => no_plans(&folder),
-    };
-    FolderView {
-        folder: None,
-        message: Some(message),
-    }
-}
-
-fn no_plans(folder: &Path) -> String {
-    format!(
-        "There are no plans in {}. Choose the folder that holds your copy of tatty-plans.",
-        folder.display()
-    )
-}
-
 fn main() {
     tauri::Builder::default()
         // First, because plugins start in this order and a second Tatty should
@@ -441,19 +337,14 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let settings = app.path().app_config_dir()?.join("settings.json");
-            app.manage(SettingsFile(settings));
             let copy = app.path().app_local_data_dir()?.join("plans");
             app.manage(Plans::new(copy, Box::new(WindowsStore::new()?)));
             app.manage(CodePage::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            plans_folder,
-            choose_folder,
             plans,
             update,
             start_sign_in,
