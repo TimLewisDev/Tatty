@@ -30,7 +30,8 @@ or else the plan's **ID** line. Only a feature with neither goes by
 
 `units.sh` below means `bash "<common>/scripts/units.sh" "<identifier>"`. It
 reads GitHub, so trust it over anything remembered or said in a message. If it
-exits 2, say what it could not read and stop. Never guess a state.
+exits 2, say what it could not read and stop, apart from the one case that
+[Report](#report) names. Never guess a state.
 
 - **With only a feature:** go to [Report](#report).
 - **With a unit:** start at step 1.
@@ -51,9 +52,8 @@ Run `units.sh` and find the unit's line.
 
 If `units.sh` prints only `# waiting for approval`, the plan itself isn't approved
 yet: say so with the link, and stop. If the breakdown doesn't have the unit, say so
-and stop. If `units.sh` prints
-`# shipped` or `# dropped`, nothing is left to build: say which of the two it is
-and when it happened, and stop.
+and stop. If `units.sh` prints `# shipped` or `# dropped`, nothing is left to build:
+say which of the two it is and when it happened, and stop.
 
 ## 2. Claim it
 
@@ -340,8 +340,9 @@ what it could not read, and don't guess. Otherwise go by the state:
 Then report the units, if there are any. First see whether the feature is at its end:
 
 - **`# shipped`:** say that it has shipped and when, link the record, and stop.
-- **Every unit is `done`, and nothing waits for approval:** the cut was missed. [Ship the feature](#ship-the-feature)
-  now, starting with any work for after the merge that was missed too.
+- **Every unit is `done`, and nothing waits for approval:** the cut was missed.
+  [Ship the feature](#ship-the-feature) now, starting with any work for after the
+  merge that was missed too.
 - **`# dropped`:** say that it was dropped and when. If the folder holds only the
   record, link that and stop. Otherwise the cut is still to come:
   - If a unit's pull request is open, or something that was merged isn't

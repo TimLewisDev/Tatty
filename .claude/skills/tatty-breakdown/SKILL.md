@@ -43,9 +43,9 @@ checkout, and `<draft>` is `<folder>/.tt/<feature> - Task Breakdown`.
    it, waits for a second person's approval, and link the pull request that the
    line names. `/tatty-plan <identifier>` carries on with it, and units that the
    line doesn't hold can still be built with `/tatty-build <identifier>`.
-   **Also stop, and write nothing, unless its Status starts with `Signed off`.** Say in one line that
-   the plan has to be signed off first, which `/tatty-plan` does. A shipped or
-   dropped plan is history: say that instead.
+   **Also stop, and write nothing, unless its Status starts with `Signed off`.**
+   Say in one line that the plan has to be signed off first, which `/tatty-plan`
+   does. A shipped or dropped plan is history: say that instead.
 4. Run `decide.sh pending "<folder>"`. Stop if a blocking decision is still
    open, and say which one.
 5. See what is already there:
