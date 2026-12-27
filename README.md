@@ -31,8 +31,8 @@ Windows 11 includes.
 
 The first time, sign in to GitHub in Tatty:
 
-1. Press **Sign in**, then **Open GitHub**.
-2. Enter the code that Tatty shows, and approve it.
+1. Press **Sign in**, then **Copy code and open GitHub**.
+2. Paste the code, and approve it.
 3. Back in Tatty, press **Give access on GitHub**. Choose only your `tatty-plans`
    repository, and press **Install**.
 

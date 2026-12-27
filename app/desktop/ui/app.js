@@ -1,5 +1,9 @@
 const { invoke } = window.__TAURI__.core;
 
+/** Whether this is the app on a phone. What only a phone gets depends on this. */
+const onPhone = navigator.userAgent.includes("Android");
+document.documentElement.classList.toggle("phone", onPhone);
+
 const byId = (id) => document.getElementById(id);
 const message = byId("message");
 const code = byId("code");
@@ -206,6 +210,31 @@ async function endOnThisPc(over) {
   readAgain();
 }
 
+/** Puts the code on the clipboard. Without that, it can still be typed over. */
+async function copyCode() {
+  try {
+    await navigator.clipboard.writeText(code.textContent);
+  } catch {}
+}
+
+/** Copies before the browser opens, because that takes the focus away. */
+async function openCodePage() {
+  await copyCode();
+  await openPage("code");
+}
+
+/**
+ * Gets the current plans when the person comes back to the app. An action or a wait
+ * that is under way goes on instead, because `run` would end it.
+ */
+function comeBack() {
+  if (document.visibilityState !== "visible") return;
+  const signedIn = !signOut.hidden;
+  const running = refresh.disabled;
+  const waiting = !cancel.hidden;
+  if (signedIn && !running && !waiting) run(update);
+}
+
 /** Opens one of GitHub's pages. A wait that is under way goes on. */
 async function openPage(page) {
   try {
@@ -215,7 +244,7 @@ async function openPage(page) {
   }
 }
 
-openCode.addEventListener("click", () => openPage("code"));
+openCode.addEventListener("click", openCodePage);
 openAccess.addEventListener("click", () => openPage("access"));
 openAuthorizations.addEventListener("click", () => openPage("authorizations"));
 checkAgain.addEventListener("click", () => run(update));
@@ -223,6 +252,7 @@ cancel.addEventListener("click", stopWaiting);
 signIn.addEventListener("click", () => run(startSignIn));
 refresh.addEventListener("click", () => run(update));
 signOut.addEventListener("click", () => run(endOnThisPc));
+if (onPhone) document.addEventListener("visibilitychange", comeBack);
 
 // By then the reader is loaded too.
 document.addEventListener("DOMContentLoaded", () => {
