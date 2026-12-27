@@ -163,11 +163,10 @@ every merge:
 
 - on Linux, it checks the formatting, and runs the linter and the tests of the
   libraries;
-- for Android, it builds the libraries, which a phone app would share. This shows that they compile for a phone, not that they
-  have run on one;
-- on Windows, it runs the tests of the libraries. Then it builds
-  `Tatty.exe`, with the pages and Microsoft's C++ runtime inside it, and offers
-  it as a download.
+- for Android, it builds the libraries, which a phone app would share. This shows
+  that they compile for a phone, not that they have run on one;
+- on Windows, it runs the tests of the libraries. Then it builds `Tatty.exe`, with
+  the pages and Microsoft's C++ runtime inside it, and offers it as a download.
 
 GitHub builds the app because cloud threads can't make a Windows program. No test
 opens the window, so a change that can be seen has to be looked at on a Windows PC
