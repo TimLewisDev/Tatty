@@ -14,16 +14,32 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Tatty Trial is the same app under another identity, so that both fit on one phone.
+val trial = System.getenv("TATTY_TRIAL") == "true"
+
+// Without a key, the build makes an unsigned file.
+val keystore: String? = System.getenv("ANDROID_KEYSTORE")
+
 android {
     compileSdk = 37
     namespace = "dev.timlewis.tatty"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
+        manifestPlaceholders["appName"] = "Tatty"
+        manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
         applicationId = "dev.timlewis.tatty"
         minSdk = 24
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = "tatty"
+            keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -39,6 +55,12 @@ android {
             }
         }
         getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
+            if (trial) {
+                applicationIdSuffix = ".trial"
+                manifestPlaceholders["appName"] = "Tatty Trial"
+                manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_trial"
+            }
             optimization {
                enable = true
             }
