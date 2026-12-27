@@ -79,7 +79,27 @@ has "names the file" "$T/out" "shared	WU1	WU1 and WU2 both touch src/store.sh"
 cp "$T/skeleton.good" "$D/skeleton.md"
 sed -i 's/new `src\/greet.sh`/new `src\/greet.sh`; change `src\/store.sh`/' "$D/skeleton.md"
 expect "sharing is fine when one waits" 0 bash "$S/skeleton-check.sh" "$D"
+hasnt "one unit comes last" "$T/out" "last	"
 cp "$T/skeleton.good" "$D/skeleton.md"; cp "$PL" "$T/plan.good"
+# side_by_side <file>...: two units that don't wait for each other and both
+# change the files, and a third one after them
+side_by_side() {
+	local f files=
+	cp "$T/skeleton.good" "$D/skeleton.md"; cp "$T/plan.good" "$PL"
+	for f in "$@"; do files="$files; change \`$f\`"; sed -i "s#^| \`src/greet.sh\` .*#&\n| \`$f\` | changed | Shared |#" "$PL"; done
+	sed -i "s#new \`src/loader.sh\`#&$files#; s#new \`src/greet.sh\`#&$files#; s#^| WU2 .*#| WU2 | See a greeting | T03 | Agent | — | — |\n| WU3 | Check it | T04 | Engineer | WU1, WU2 | — |#" "$D/skeleton.md"
+}
+side_by_side README.md app/CLAUDE.md AGENTS.md docs/guide.md app/docs/img/map.svg docs/
+expect "units side by side may share documentation" 0 bash "$S/skeleton-check.sh" "$D"
+for f in src/both.sh skills/build/SKILL.md docs.md app/; do
+	side_by_side "$f"
+	expect "but not $f" 1 bash "$S/skeleton-check.sh" "$D"; has "  and it is named" "$T/out" "shared	WU1	WU1 and WU2 both touch $f"
+done
+side_by_side README.md; sed -i 's/| WU1, WU2 | — |$/| WU1 | — |/' "$D/skeleton.md"
+expect "two units that come last" 1 bash "$S/skeleton-check.sh" "$D"
+has "the second is reported" "$T/out" "last	WU3	no unit waits for it, and none waits for WU2	make one unit come last, or add a small closing one"
+[ "$(grep -c '^last' "$T/out")" = 1 ] && ok "and only that one" || bad "and only that one"
+cp "$T/skeleton.good" "$D/skeleton.md"; cp "$T/plan.good" "$PL"
 sed -i 's/^| `src\/greet.sh` .*/&\n| `LICENSE` | new | Top |/' "$PL"
 sed -i 's/new `src\/greet.sh`/new `src\/greet.sh`; new `LICENSE`/' "$D/skeleton.md"
 expect "a file with no extension at the top" 0 bash "$S/skeleton-check.sh" "$D"
@@ -706,9 +726,10 @@ on_main Acme/Ideas.md >"$T/out"; hasnt "without bringing an idea back" "$T/out" 
 
 echo "# units.sh"
 U="$T/units"; mkdir -p "$U/bin" "$U/plans"
-# A stand-in for gh: serves the breakdown from plans/<url path>, and page N of
-# the pull requests from page-N.json. A page that isn't there is empty, and a
-# file fail-N makes page N fail. Every request is logged.
+# A stand-in for gh: serves the plans and their list from plans/<url path>, or
+# from main of the repository GH_PLANS, and page N of the pull requests from
+# page-N.json. A page that isn't there is empty, a file fail-N makes page N
+# fail, and a file truncated cuts the list short. Every request is logged.
 cat >"$U/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 filter=
@@ -721,9 +742,18 @@ while [ $# -gt 0 ]; do
 	shift
 done
 echo "$url" >>"$GH_DIR/log"
+decode() { local s; while IFS= read -r s; do printf '%b\n' "${s//%/\\x}"; done; }
 case "$url" in
+	repos/acme/*/'git/trees/main?recursive=1')
+		cut=false; [ ! -e "$GH_DIR/truncated" ] || cut=true
+		if [ -n "${GH_PLANS:-}" ]; then git -C "$GH_PLANS" -c core.quotePath=false ls-tree -r --name-only main
+		else (cd "$GH_DIR/plans" && find . -type f | sed 's#^\./##' | decode); fi |
+			jq -R . | jq -s --argjson cut $cut '{truncated: $cut, tree: ([{type: "tree", path: "Acme"}] + map({type: "blob", path: .}))}' | jq -r "$filter"
+		exit ;;
 	repos/acme/*/contents/*'?ref=main')
-		f=${url#*/contents/}; f="$GH_DIR/plans/${f%\?ref=main}"
+		f=${url#*/contents/}; f=${f%\?ref=main}
+		if [ -n "${GH_PLANS:-}" ]; then git -C "$GH_PLANS" show "main:$(echo "$f" | decode)" && exit; fi
+		f="$GH_DIR/plans/$f"
 		[ -f "$f" ] && exec cat "$f" ;;
 	'repos/acme/demo/pulls?state=all&per_page=100&page='*)
 		n=${url##*=}
@@ -744,6 +774,12 @@ pr() {
 		merged_at: (if $s == "merged" then "2026-01-02T03:04:05Z" else null end), html_url: "https://example.test/\($n)",
 		base: {repo: {id: 1}}, head: {repo: (if $f == "" then {id: 1} else {id: 2} end)}}'
 }
+# uplan <project/folder> <status> [<identifier>]: a plan in the stand-in
+uplan() {
+	local d="$U/plans/${1// /%20}"
+	mkdir -p "$d"; printf '# Plan\r\n\r\n- **Status:** %s\r\n%s\r\n' "$2" "${3:+- **ID:** $3}" >"$d/$(basename "$d")%20-%20Tech%20Plan.md"
+}
+uplan "Acme/Big Map" "Signed off 2026-01-01 · **Revision:** 1"
 # The breakdown: every unit needs revision 1, and WU4 needs 2
 bd="$U/plans/Acme/Big%20Map"; mkdir -p "$bd"; bd="$bd/Big%20Map%20-%20Task%20Breakdown.md"
 {
@@ -775,13 +811,290 @@ has "an open pull request from a fork doesn't count" "$T/out" "WU6	waiting	-"
 has "an unknown unit is reported" "$T/out" "# WU9 is not in the breakdown: https://example.test/11"
 hasnt "one listed on two pages is not a second one" "$T/out" "# WU1"
 rm "$U/page-3.json"
+uplan Acme/Other "Draft"
 expect "a breakdown that isn't there" 2 units "Acme/Other"; has "says it can't be read" "$T/out" "can't read"
+expect "a feature that isn't there" 2 units "Acme/Nothing"; has "says so" "$T/out" "no feature Acme/Nothing"
+: >"$U/truncated"; expect "a list of files that was cut short" 2 units "Acme/Big Map"; has "says so" "$T/out" "too long"; rm "$U/truncated"
+
+# Finding a feature. found <name> <argument> <unit 1's pull request>
+found() { expect "$1" 0 units "$2"; has "  the right one" "$T/out" "WU1	done	https://example.test/$3"; }
+# ufeature <project/folder> <status> [<identifier>]: a plan with the breakdown
+ufeature() { local d="$U/plans/${1// /%20}"; uplan "$@"; cp "$bd" "$d/$(basename "$d")%20-%20Task%20Breakdown.md"; }
+so="Signed off 2026-01-01 · **Revision:** 1"
+ufeature "Acme/ACM-2 Lake" "$so" ACM-2; ufeature "Acme/ACM-21 Sea" "$so" ACM-21; uplan "Acme/Big Map" "$so" ACM-3
+ufeature "Zoo/ZOO-2 Lake" "$so" ZOO-2
+rm "$U"/page-*.json
+{ pr 32 merged "Tatty-Unit: ACM-2 WU1 r1"; pr 33 merged "Tatty-Unit: Acme/Big Map WU1 r1"; pr 34 open "Tatty-Unit: ACM-3 WU2 r1"; pr 35 merged "Tatty-Unit: ACM-21 WU1 r1"
+	pr 36 merged "Tatty-Unit: Acme/ACM-2 Lake WU2 r1"; pr 37 merged "Tatty-Unit: Acme/Lake WU2 r1"; pr 38 merged "Tatty-Unit: ZOO-2 WU1 r1"; } | jq -s . >"$U/page-1.json"
+found "by its identifier" ACM-2 32
+has "a label with the folder's name doesn't count when that has an identifier" "$T/out" "WU2	ready	-"
+found "by its folder" "Acme/ACM-2 Lake" 32
+found "by its name without the identifier" "Acme/Lake" 32
+found "the same name in another project" "Zoo/Lake" 38
+found "by an identifier that is only on the plan's ID line" ACM-3 33
+has "both labels count for it" "$T/out" "WU2	in-review	https://example.test/34"
+found "by its name, with an identifier only on the ID line" "Acme/Big Map" 33
+expect "an identifier that nobody has" 2 units ACM-9; has "says so" "$T/out" "no feature ACM-9"
+expect "something that isn't an identifier" 2 units acm-2
+mv "$U/plans/Acme/ACM-2%20Lake" "$U/plans/Acme/ACM-2%20Pond"
+(cd "$U/plans/Acme/ACM-2%20Pond" && for f in *; do mv "$f" "${f/Lake/Pond}"; done)
+found "a renamed feature keeps its units" ACM-2 32; found "under its new name too" "Acme/Pond" 32
+expect "but not under the old one" 2 units "Acme/Lake"
+uplan "Acme/ACM-1 Pond" "Shipped 2026-01-02" ACM-1; uplan "Acme/ACM-4 Pond" "Dropped 2026-01-03 · **Reason:** no need" ACM-4
+found "a name that finished features also have" "Acme/Pond" 32
+ufeature "Acme/ACM-5 Pond" "Draft" ACM-5
+expect "a name that two unfinished ones have" 2 units "Acme/Pond"; has "names the one" "$T/out" "Acme/ACM-2 Pond"; has "and the other" "$T/out" "Acme/ACM-5 Pond"
+# says <name> <argument> <output>: exactly that is printed
+says() { expect "$1" 0 units "$2"; [ "$(cat "$T/out")" = "$3" ] && ok "  and prints just that" || bad "  and prints just that" "$(cat "$T/out")"; }
+says "a shipped feature" ACM-1 "# shipped 2026-01-02"
+ufeature "Acme/ACM-1 Pond" "Shipped 2026-01-02" ACM-1; says "a shipped one with a breakdown" ACM-1 "# shipped 2026-01-02"
+says "a dropped feature without a breakdown" ACM-4 "# dropped 2026-01-03"
+ufeature "Acme/ACM-2 Pond" "Dropped 2026-01-04 · **Reason:** no need" ACM-2
+says "a dropped feature with a breakdown has nothing ready" ACM-2 "# dropped 2026-01-04
+WU1	done	https://example.test/32
+$(for n in 2 3 4 5 6; do printf 'WU%s\twaiting\t-\n' $n; done)"
+: >"$U/fail-1"; expect "a dropped one that can't be read" 2 units ACM-2; hasnt "prints no status either" "$T/out" "# dropped"; rm "$U/fail-1"
 sed -i '/Needs revision/d' "$bd"
 expect "a breakdown without the revisions" 2 units "Acme/Big Map"; has "says what is missing" "$T/out" "no Needs revision for WU1"
 expect "no project" 2 units "Big Map"
 : >"$U/log"; git init -q "$U/tatty"; git -C "$U/tatty" remote add origin https://github.com/acme/tatty.git; cp "$S/units.sh" "$U/tatty/"
 PATH="$U/bin:$PATH" GH_DIR="$U" expect "the plans repository by default" 2 env -u TATTY_PLANS_REPO bash "$U/tatty/units.sh" "Acme/Big Map"
 has "belongs to this repository's owner" "$U/log" "repos/acme/tatty-plans/contents/Acme/Big%20Map/Big%20Map%20-%20Task%20Breakdown.md?ref=main"
+
+echo "# ship-plan.sh"
+SH="$S/ship-plan.sh"
+DL="$T/ship/Map"; mkdir -p "$DL"; DP="$DL/Map - Tech Plan.md" DD="$DL/Map - Decisions.md"
+cat >"$DP" <<'EOF'
+# Map: Tech Plan
+
+- **Status:** Signed off 2026-01-01 · **Revision:** 1 (see Change Log)
+
+## Requirements
+- **R1:** The map opens. It is never empty, whatever the
+  screen: a phone | a PC. ^r1
+- **R2:** It shows:
+  - roads; and
+  - rivers. ^r2
+- **R3 (removed 2026-01-02, rev 1):** It sings. ^r3
+- **R4:** ~~It dances.~~ (removed 2026-01-02, rev 1) ^r4
+- **R5:** It prints. A removed road is gone (removed 2025-01-01, rev 9). ^r5
+
+## Approach
+- **A1** One file.
+
+Some other text, not part of it (R1).
+
+## Scope
+- **S1:** Not a globe. ^s1
+  - Why: too round.
+- **C1:** Fast. ^c1
+
+## Decisions
+| # | Decision | Outcome | Proposal |
+|---|---|---|---|
+| CD1 | Where tiles live | On disk, as `a\|b` | |
+| CD2 | ~~Whether to cache~~ (removed 2026-01-02, rev 1) | ~~Yes~~ | |
+| NB1 | Colours | Green | Blue | |
+
+### §1. Step
+- Uses **T1** and R1.
+EOF
+expect "a first list" 0 bash "$SH" list "$DL/"
+cat >"$T/want" <<'EOF'
+# Map: Decisions
+
+- **Plan:** revision 1
+
+## For you to judge
+
+| Entry | What was decided | Where it lives now, or why it ended |
+|---|---|---|
+| R1 | The map opens. It is never empty, whatever the screen: a phone \| a PC. | |
+| R2 | It shows: · roads; and · rivers. | |
+| R5 | It prints. A removed road is gone (removed 2025-01-01, rev 9). | |
+| A1 | One file. | |
+| S1 | Not a globe. · Why: too round. | |
+| C1 | Fast. | |
+| CD1 | Where tiles live: On disk, as `a\|b` | |
+| NB1 | Colours: Green | |
+
+## Shown by the code, or ended with the plan
+
+| Entry | What was decided | Where it lives now, or why it ended |
+|---|---|---|
+EOF
+cmp -s "$DD" "$T/want" && ok "has every entry in whole, without the removed ones" || bad "has every entry in whole, without the removed ones" "$(diff "$DD" "$T/want")"
+expect "a list with nothing filled in" 1 bash "$SH" check "$DL"
+[ "$(wc -l <"$T/out" | tr -d ' ')" = 8 ] && ok "has a line for each entry" || bad "has a line for each entry" "$(cat "$T/out")"
+has "that names it" "$T/out" "R1 has no place yet: The map opens."
+# Fill every cell, and move two rows to the second table
+sed -i -E '/^\| [A-Z]+[0-9]+ /s/\| \|$/| docs\/map.md |/' "$DD"
+sed -i 's/^\(| R2 .*\) docs.map.md |$/\1 [Map \\| roads](docs\/map.md#a) and `x\\|y` |/' "$DD"
+{ grep -vE '^\| (C1|S1) ' "$DD"; grep -E '^\| S1 ' "$DD"; grep -E '^\| C1 ' "$DD"; } >"$T/list" && cp "$T/list" "$DD"
+expect "a filled list" 0 bash "$SH" check "$DL"
+bash "$SH" list "$DL" >/dev/null; sort "$DD" >"$T/sorted"; sort "$T/list" | cmp -s - "$T/sorted" && ok "a second run changes nothing" || bad "a second run changes nothing" "$(diff "$T/list" "$DD")"
+has "not a cell with a link and a bar" "$DD" '| [Map \| roads](docs/map.md#a) and `x\|y` |'
+[ "$(sed -n '/^## Shown/,$p' "$DD" | grep -cE '^\| (S1|C1) ')" = 2 ] && ok "nor where a row was moved to" || bad "nor where a row was moved to"
+sed -i 's/never empty/never blank/; s/too round/too big/' "$DP"; bash "$SH" list "$DL" >/dev/null
+has "an entry with new words loses its place" "$DD" "| R1 | The map opens. It is never blank, whatever the screen: a phone \\| a PC. | |"
+sed -n '/^## Shown/,$p' "$DD" >"$T/out"; has "and stays in its table" "$T/out" "| S1 | Not a globe. · Why: too big. | |"
+has "the others keep theirs" "$DD" "| A1 | One file. | docs/map.md |"
+expect "it is reported" 1 bash "$SH" check "$DL"; [ "$(cut -d: -f1 "$T/out" | tr '\n' ,)" = "R1 has no place yet,S1 has no place yet," ] && ok "and nothing else is" || bad "and nothing else is" "$(cat "$T/out")"
+sed -i -E '/^\| [A-Z]+[0-9]+ /s/\| \|$/| docs\/map.md |/' "$DD"
+sed -i 's/Revision:\*\* 1/Revision:** 2/; s/One file\./Two files./; s/^- \*\*C1:/- **C2:** Small.\n&/' "$DP"
+expect "a list older than the plan" 1 bash "$SH" check "$DL"
+has "says so" "$T/out" "made from revision 1, but the plan is at revision 2"; has "and names the new entry" "$T/out" "C2 has no row: Small."
+sed -i 's/^- \*\*C1:\*\* Fast\./- **C1:** ~~Fast.~~ (removed 2026-01-05, rev 2)/' "$DP"
+bash "$SH" list "$DL" >/dev/null; has "a new list has the new revision" "$DD" "- **Plan:** revision 2"
+hasnt "no row for a removed entry" "$DD" "| C1 |"; has "no place for a reworded one" "$DD" "| A1 | Two files. | |"; has "and the other places" "$DD" "| CD1 | Where tiles live: On disk, as \`a\\|b\` | docs/map.md |"
+sed 's/$/\r/' "$DP" >"$T/crlf"; cp "$DD" "$T/list"; cp "$T/crlf" "$DP"; bash "$SH" list "$DL" >/dev/null; cmp -s "$T/list" "$DD" && ok "the same list from a CRLF plan" || bad "the same list from a CRLF plan"
+rm "$DD"; expect "no list" 1 bash "$SH" check "$DL"; has "says so" "$T/out" "there is no list"
+sed -i 's/Signed off.*/Draft/' "$DP"; expect "a draft needs no list" 1 bash "$SH" list "$DL"
+expect "a folder without a plan" 2 bash "$SH" list "$T/empty"
+
+# Cutting. The plans are on main of the stand-in repository of save-plan.sh, and
+# the pull requests are those of the stand-in for gh.
+# ship <arguments>: ship-plan.sh with both
+ship() { PATH="$U/bin:$PATH" GH_DIR="$U" GH_PLANS="$G/origin.git" TATTY_PLANS_REPO=acme/plans bash "$SH" "$@"; }
+clone s; C="$G/s/Acme"
+# feature <folder> <status> [<identifier>]: a plan with one entry, a breakdown of
+# three units, a draft folder and a filled list, all on main
+feature() {
+	local d="$C/$1" n
+	mkdir -p "$d/.tt/$1 - Plan/parts"; echo part >"$d/.tt/$1 - Plan/parts/1.md"; echo hidden >"$d/.note"
+	plan s "Acme/$1" "$2" "- **R1:** It works. ^r1" "${3:-}"
+	{
+		printf '# Task Breakdown\n\n- **Repo:** `acme/demo`\n- **Go-ahead:** 2026-01-01\n\n## Work Units\n\n| ID | Depends on |\n|---|---|\n| WU1 | — |\n| WU2 | WU1 |\n| WU3 | WU2 |\n'
+		for n in 1 2 3; do printf '\n## WU%s — Unit\n\n| | |\n|---|---|\n| **Needs revision** | 1 |\n' $n; done
+	} >"$d/$1 - Task Breakdown.md"
+	if [ "${2#Signed}" != "$2" ]; then bash "$SH" list "$d" >/dev/null; sed -i 's/^\(| R1 .*\)| |$/\1| docs |/' "$d/$1 - Decisions.md"; fi
+	bash "$SP" "$d" "$1" >"$T/out" 2>&1 || bad "save $1" "$(cat "$T/out")"
+}
+# cant <name> <words> <arguments>: the cut is refused, says why, and changes nothing
+cant() {
+	local n=$1 w=$2 main; shift 2; main=$(git -C "$G/origin.git" rev-parse main)
+	(cd "$C" && find . -type f -exec cksum {} + | sort) >"$T/before"
+	expect "$n" 1 ship cut "$@"; has "  and says why" "$T/out" "$w"
+	(cd "$C" && find . -type f -exec cksum {} + | sort) | cmp -s - "$T/before" && [ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && ok "  and changes nothing" || bad "  and changes nothing"
+}
+# pulls <pr output>...: the only pull requests there are
+pulls() { rm -f "$U"/page-*.json; printf '%s\n' "$@" | jq -s . >"$U/page-1.json"; }
+so="Signed off 2026-01-01 · **Revision:** 1"
+feature "ACM-30 Fire & Ice" "$so"; X="$C/ACM-30 Fire & Ice"; XP="$X/ACM-30 Fire & Ice - Tech Plan.md" XD="$X/ACM-30 Fire & Ice - Decisions.md"
+one=$(pr 41 merged "$(printf 'Tatty-Unit: ACM-30 WU1 r1\n\n## For you to check\n\n- [ ] It burns & freezes\n- [x] It opens')")
+two=$(pr 42 merged "$(printf 'Tatty-Unit: ACM-30 WU2 r1\n\n## For you to check\n\n- [ ] It melts')")
+three=$(pr 43 merged "Tatty-Unit: ACM-30 WU3 r1")
+OK=(--what "Fire & ice, with \\n in it." --docs "[Fire](https://example.test/fire)")
+pulls "$one" "$two"
+cant "a unit that was never built" "WU3 is ready" "$X" "${OK[@]}"
+pulls "$one" "$two" "$(pr 43 draft "Tatty-Unit: ACM-30 WU3 r1")"
+cant "a unit that isn't merged" "WU3 is building: https://example.test/43" "$X" "${OK[@]}"
+pulls "$one" "$two" "$three"
+cant "no documentation" "give at least one --docs" "$X" --what "Fire."
+echo more >>"$X/.note"; cant "a changed file" "Acme/ACM-30 Fire & Ice/.note" "$X" "${OK[@]}"; echo hidden >"$X/.note"
+echo x >"$X/new.md"; cant "a new file" "Acme/ACM-30 Fire & Ice/new.md" "$X" "${OK[@]}"
+echo new.md >>"$G/s/.git/info/exclude"; cant "even one that Git ignores" "Acme/ACM-30 Fire & Ice/new.md" "$X" "${OK[@]}"; rm "$X/new.md"
+mv "$X/.note" "$T/note"; cant "a deleted file" "Acme/ACM-30 Fire & Ice/.note" "$X" "${OK[@]}"; mv "$T/note" "$X/.note"
+echo late >>"$X/.note"; git -C "$G/s" commit -qam late; cant "a commit that is not on GitHub" "Acme/ACM-30 Fire & Ice/.note" "$X" "${OK[@]}"; git -C "$G/s" reset -q --hard origin/main
+clone t; echo else >"$G/t/Acme/ACM-30 Fire & Ice/other.md"; bash "$SP" "$G/t/Acme/ACM-30 Fire & Ice" x >/dev/null
+cant "a file that another thread saved since" "Acme/ACM-30 Fire & Ice/other.md" "$X" "${OK[@]}"; git -C "$G/s" pull -q origin main 2>/dev/null
+resave() { bash "$SP" "$X" x >"$T/out" 2>&1 || bad "save again" "$(cat "$T/out")"; }
+sed -i 's/| docs |$/| |/' "$XD"; resave; cant "an entry without a place" "R1 has no place yet" "$X" "${OK[@]}"
+sed -i '/^| R1/d' "$XD"; resave; cant "an entry without a row" "R1 has no row" "$X" "${OK[@]}"
+rm "$XD"; resave; cant "no list at all" "there is no list" "$X" "${OK[@]}"
+bash "$SH" list "$X" >/dev/null; sed -i 's/^\(| R1 .*\)| |$/\1| docs |/' "$XD"; sed -i 's/Revision:\*\* 1/Revision:** 2/' "$XP"; resave
+cant "a list older than the plan" "made from revision 1" "$X" "${OK[@]}"
+sed -i 's/Signed off/Draft, not signed off/' "$XP"; resave; cant "a draft" "its Status is: Draft" "$X" "${OK[@]}"
+sed -i 's/Draft, not signed off/Signed off/' "$XP"; rm "$XD"; resave; pulls "$one"; echo x >"$X/new.md"; sed -i '/ID:/d' "$XP"
+cant "several reasons" "new.md" "$X" --what "Fire."
+for w in "WU2 is ready" "there is no list" "at least one --docs"; do has "  all are given: $w" "$T/out" "$w"; done
+rm "$X/new.md"; git -C "$G/s" checkout -q -- Acme; cant "a new name without an identifier" "must start with an identifier" "$X" "${OK[@]}" --name "Fire"
+cant "a new name that exists" "already exists" "$X" "${OK[@]}" --name "Chat"
+expect "no sentence" 2 ship cut "$X" --docs x; expect "an option without its value" 2 ship cut "$X" --what
+expect "a project folder" 2 ship cut "$C" "${OK[@]}"
+bash "$SH" list "$X" >/dev/null; sed -i 's/^\(| R1 .*\)| |$/\1| docs |/' "$XD"; resave; pulls "$one" "$two" "$three"
+
+# A cut that can't be sent is undone, and the same command works afterwards
+echo loose >>"$C/Chat/Chat - Tech Plan.md"; echo '- Loose idea' >>"$C/Ideas.md"
+git -C "$G/s" status --porcelain >"$T/dirty"; head=$(git -C "$G/s" rev-parse HEAD); full=$(git -C "$G/origin.git" rev-parse main)
+: >"$G/shut"
+# undone <name>: the checkout is as it was
+undone() {
+	[ "$(git -C "$G/s" status --porcelain)" = "$(cat "$T/dirty")" ] && [ "$(git -C "$G/s" rev-parse HEAD)" = "$head" ] && [ "$(cat "$X/.tt/ACM-30 Fire & Ice - Plan/parts/1.md")" = part ] &&
+		ok "$1" || bad "$1" "$(git -C "$G/s" status --porcelain)"
+}
+expect "a cut that can't be sent" 2 ship cut "$X" "${OK[@]}"
+has "says that nothing was" "$T/out" "Nothing has reached GitHub"; has "and what to do" "$T/out" "run the same cut again"; undone "the folder is as it was"
+expect "nor under a new name" 2 ship cut "$X" "${OK[@]}" --name "ACM-31 Fire"; undone "and is as it was again"
+[ ! -e "$C/ACM-31 Fire" ] && ok "with no folder of the new name" || bad "with no folder of the new name"
+rm "$G/shut"
+expect "an identifier that is taken" 1 ship cut "$X" "${OK[@]}" --name "ACM-1 Fire"; has "is refused by the save" "$T/out" "ACM-1 already belongs to"; undone "which leaves it as it was too"
+
+expect "the same cut once it can be sent" 0 ship cut "$X" "${OK[@]}"
+has "links the record" "$T/out" "https://github.com/acme/plans/blob/main/Acme/ACM-30%20Fire%20%26%20Ice/ACM-30%20Fire%20%26%20Ice%20-%20Tech%20Plan.md"
+cat >"$T/want" <<EOF
+# Fire & Ice
+
+- **Status:** Shipped $(date +%F)
+- **ID:** ACM-30
+
+This is history. How it works now is in the code and its documentation, never here.
+
+- **What shipped:** Fire & ice, with \\n in it.
+- **Documented in:** [Fire](https://example.test/fire)
+- **Pull requests:** [#41](https://example.test/41), [#42](https://example.test/42), [#43](https://example.test/43)
+- **Left unticked:** It burns & freezes; It melts
+- **Full plan:** https://github.com/acme/plans/tree/$full/Acme/ACM-30%20Fire%20%26%20Ice
+EOF
+on_main "Acme/ACM-30 Fire & Ice/ACM-30 Fire & Ice - Tech Plan.md" | cmp -s - "$T/want" && ok "main has the record" || bad "main has the record" "$(diff "$XP" "$T/want")"
+[ "$(git -C "$G/origin.git" ls-tree -r --name-only main -- "Acme/ACM-30 Fire & Ice" | wc -l | tr -d ' ')" = 1 ] && ok "and nothing else of it" || bad "and nothing else of it"
+[ "$(git -C "$G/origin.git" ls-tree -r --name-only "$full" -- "Acme/ACM-30 Fire & Ice" | wc -l | tr -d ' ')" = 6 ] && ok "the linked commit has every file" || bad "the linked commit has every file"
+has "other changes stay" "$C/Chat/Chat - Tech Plan.md" "loose"
+main=$(git -C "$G/origin.git" rev-parse main)
+expect "cutting it again" 0 ship cut "$X" "${OK[@]}"; has "says it is done" "$T/out" "is cut already: Shipped"
+[ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && ok "and changes nothing" || bad "and changes nothing"
+expect "also from a checkout that is behind" 0 ship cut "$G/t/Acme/ACM-30 Fire & Ice" "${OK[@]}"; has "says so there" "$T/out" "is cut already"
+
+# A folder without an identifier gets one with the cut. It is on main from before.
+git -C "$G/s" checkout -q -- Acme; mkdir -p "$C/Old Mill"; plan s "Acme/Old Mill" "$so"; git -C "$G/s" add Acme; git -C "$G/s" commit -qm old; git -C "$G/s" push -q origin main 2>/dev/null
+feature "Old Mill" "$so"
+pulls "$(pr 51 merged "Tatty-Unit: Acme/Old Mill WU1 r1")" "$(pr 52 merged "Tatty-Unit: Acme/Old Mill WU2 r1")" "$(pr 53 merged "Tatty-Unit: Acme/Old Mill WU3 r1")"
+cant "a feature without an identifier" "the plan has no identifier" "$C/Old Mill" "${OK[@]}"
+full=$(git -C "$G/origin.git" rev-parse main)
+expect "with one in its new name" 0 ship cut "$C/Old Mill" "${OK[@]}" --docs second --name "ACM-32 Old Mill"
+on_main "Acme/ACM-32 Old Mill/ACM-32 Old Mill - Tech Plan.md" >"$T/out"
+has "the record has it" "$T/out" "- **ID:** ACM-32"; has "and the name" "$T/out" "# Old Mill"; has "both links" "$T/out" "- **Documented in:** [Fire](https://example.test/fire), second"
+has "no check was left" "$T/out" "- **Left unticked:** none"; has "the full plan is under the old name" "$T/out" "/tree/$full/Acme/Old%20Mill"
+git -C "$G/origin.git" ls-tree -r --name-only main >"$T/out"; hasnt "which main no longer has" "$T/out" "Acme/Old Mill/"
+expect "the same command again" 0 ship cut "$C/Old Mill" "${OK[@]}" --name "ACM-32 Old Mill"; has "says it is done" "$T/out" "ACM-32 Old Mill is cut already"
+
+# Dropped features
+feature "ACM-33 Barn" "$so"; B="$C/ACM-33 Barn"
+sed -i 's/Status:\*\*.*/Status:** Dropped 2026-02-03 · **Reason:** no cows/' "$B/ACM-33 Barn - Tech Plan.md"; rm "$B/ACM-33 Barn - Decisions.md"
+bash "$SP" "$B" dropped >/dev/null 2>&1
+one=$(pr 61 merged "Tatty-Unit: ACM-33 WU1 r1")
+for st in draft open; do
+	pulls "$one" "$(pr 62 $st "Tatty-Unit: ACM-33 WU2 r1")"
+	cant "a dropped feature with a pull request that is $st" "WU2 is $([ $st = draft ] && echo building || echo in-review): https://example.test/62" "$B" --what "The door."
+done
+pulls "$one" "$(pr 62 open "Tatty-Unit: ACM-33 WU2 r0")"; cant "or out of date" "WU2 is out-of-date" "$B" --what "The door."
+pulls "$one" "$(pr 62 closed "Tatty-Unit: ACM-33 WU2 r1")"
+expect "with merged and unbuilt units" 0 ship cut "$B" --what "The door."
+on_main "Acme/ACM-33 Barn/ACM-33 Barn - Tech Plan.md" >"$T/out"
+has "keeps its date and reason" "$T/out" "- **Status:** Dropped 2026-02-03 · **Reason:** no cows"; has "says what was merged" "$T/out" "- **What was merged:** The door."
+has "and links it" "$T/out" "- **Pull requests:** [#61](https://example.test/61)"; has "without documentation" "$T/out" "- **Documented in:** none"
+expect "cutting that again" 0 ship cut "$B" --what "The door."; has "is done too" "$T/out" "is cut already: Dropped"
+pulls; plan s "Acme/ACM-34 Pig" "Dropped 2026-02-04 · **Reason:** muddy"; bash "$SP" "$C/ACM-34 Pig" x >/dev/null 2>&1
+expect "a dropped draft with only its plan" 0 ship cut "$C/ACM-34 Pig" --what "nothing"
+on_main "Acme/ACM-34 Pig/ACM-34 Pig - Tech Plan.md" >"$T/out"; has "becomes a record" "$T/out" "- **Full plan:** https://github.com/acme/plans/tree/"; has "with no pull requests" "$T/out" "- **Pull requests:** none"
+
+# A checkout that is behind GitHub in other files compares with GitHub
+feature "ACM-35 Duck" "$so"; clone v
+echo loose >>"$G/v/Acme/Chat/Chat - Tech Plan.md"; plan s Acme/Chat "Draft" "Changed by s."; bash "$SP" "$C/Chat" x >/dev/null 2>&1
+echo note >>"$G/v/Acme/ACM-35 Duck/.note"; bash "$SP" "$G/v/Acme/ACM-35 Duck" x >"$T/out" 2>&1; has "a checkout that stays behind" "$T/out" "is behind GitHub"
+pulls "$(pr 71 merged "Tatty-Unit: ACM-35 WU1 r1")" "$(pr 72 merged "Tatty-Unit: ACM-35 WU2 r1")" "$(pr 73 merged "Tatty-Unit: ACM-35 WU3 r1")"
+expect "can still cut what it saved" 0 ship cut "$G/v/Acme/ACM-35 Duck" "${OK[@]}"
+on_main "Acme/ACM-35 Duck/ACM-35 Duck - Tech Plan.md" >"$T/out"; has "and the record is on main" "$T/out" "Shipped"
 
 echo
 echo "$pass passed, $fail failed"

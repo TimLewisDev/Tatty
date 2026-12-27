@@ -5,7 +5,12 @@ set -eu
 
 usage() {
 	cat >&2 <<'EOF'
-usage: units.sh "<project>/<feature>"
+usage: units.sh <identifier>
+       units.sh "<project>/<feature>"
+
+The identifier is the feature's own, such as ABC-4. <feature> is the name of its
+folder, with or without the identifier. If several features have the name, the
+one that is not shipped or dropped counts.
 
 Prints one tab-separated line per unit: unit, state, pull request link or "-",
 and for a merged unit one more column for each box left unticked under its
@@ -20,31 +25,37 @@ ready        no pull request, the go-ahead is given, and every unit it depends
              on is done
 waiting      anything else
 
-Lines starting with "# " report pull requests that need a look: a second one
+A shipped feature prints only "# shipped <date>". A dropped one prints
+"# dropped <date>", then its units if it still has a breakdown; none is ready.
+
+Other lines starting with "# " report pull requests that need a look: a second one
 for the same unit, one for a unit the breakdown doesn't have, and an open one
 from a fork, which is not counted.
+
+A pull request names its unit on a line "Tatty-Unit: <identifier> <unit>
+r<revision>". For a feature whose folder has no identifier in its name,
+"Tatty-Unit: <project>/<folder> <unit> r<revision>" counts as well.
 
 Everything is read from GitHub with gh, never from a local copy. The plans
 repository is tatty-plans, owned by the owner of the repository this script is
 in. Set TATTY_PLANS_REPO=<owner>/<name> to use another.
 
-Exit: 0 printed, 2 usage error, or something could not be read (no states are
-printed then).
+Exit: 0 printed, 2 usage error, no such feature or more than one, or something
+could not be read (no states are printed then).
 EOF
 	exit 2
 }
 
 die() { echo "units.sh: $*" >&2; exit 2; }
 
+ID='[A-Z][A-Z][A-Z]?[A-Z]?[A-Z]?-[1-9][0-9]*'
 [ $# -eq 1 ] || usage
 case "$1" in
 	-h | --help) usage ;;
 	*/*/* | /* | */) usage ;;
 	*/*) ;;
-	*) usage ;;
+	*) [[ $1 =~ ^$ID$ ]] || usage ;;
 esac
-feature=$1
-name=${feature#*/}
 
 plans=${TATTY_PLANS_REPO:-}
 if [ -z "$plans" ]; then
@@ -70,9 +81,77 @@ url_path() {
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
+# raw <path>: the file as it is on main of the plans repository
+raw() { gh api -H 'Accept: application/vnd.github.raw' "repos/$plans/contents/$(url_path "$1")?ref=main"; }
+# field <name> <plan>: the text of the plan's first line for that field
+field() {
+	F="- **$1:**" awk '
+		{ sub(/\r$/, "") }
+		index($0, ENVIRON["F"]) == 1 && !found {
+			$0 = substr($0, length(ENVIRON["F"]) + 1); gsub(/^[ \t]+|[ \t]+$/, ""); print; found = 1 }' "$2"
+}
+# read_plan <project>/<folder>: put its plan in $T/plan
+read_plan() {
+	raw "$1/${1#*/} - Tech Plan.md" >"$T/plan" 2>"$T/err" ||
+		die "can't read \"$1/${1#*/} - Tech Plan.md\" from main of $plans: $(cat "$T/err")"
+}
+finished='^(Shipped|Dropped)([^[:alnum:]]|$)'
+
+# Every file on main, and the features: the folders that hold their own plan
+gh api "repos/$plans/git/trees/main?recursive=1" --jq '
+	if .truncated then "truncated" else "complete", (.tree[] | select(.type == "blob") | .path) end' >"$T/files" 2>"$T/err" ||
+	die "can't read the list of files on main of $plans: $(cat "$T/err")"
+[ "$(head -n 1 "$T/files")" = complete ] || die "the list of files on main of $plans is too long to read in full"
+sed 1d "$T/files" | awk -F/ 'NF == 3 && $3 == $2 " - Tech Plan.md" { print $1 "/" $2 }' >"$T/features"
+
+# The features that the argument can mean
+case "$1" in
+	*/*)
+		F=$1 awk '$0 == ENVIRON["F"]' "$T/features" >"$T/found"
+		[ -s "$T/found" ] || F=$1 awk -v ID="^$ID " '
+			{ p = index($0, "/"); folder = substr($0, p + 1) }
+			sub(ID, "", folder) && substr($0, 1, p) folder == ENVIRON["F"]' "$T/features" >"$T/found" ;;
+	*)
+		F="$1 " awk '{ folder = $0; sub(/^[^\/]*\//, "", folder) } index(folder, ENVIRON["F"]) == 1' "$T/features" >"$T/found"
+		if [ ! -s "$T/found" ]; then
+			while IFS= read -r f; do
+				[[ ! ${f#*/} =~ ^$ID\  ]] || continue
+				read_plan "$f"
+				[ "$(field ID "$T/plan")" != "$1" ] || printf '%s\n' "$f"
+			done <"$T/features" >"$T/found"
+		fi ;;
+esac
+[ -s "$T/found" ] || die "no feature $1 on main of $plans"
+if [ "$(wc -l <"$T/found")" -gt 1 ]; then
+	while IFS= read -r f; do
+		read_plan "$f"
+		[[ $(field Status "$T/plan") =~ $finished ]] || printf '%s\n' "$f"
+	done <"$T/found" >"$T/unfinished"
+	[ "$(wc -l <"$T/unfinished")" -eq 1 ] || die "$1 can mean more than one feature:
+$(cat "$T/found")"
+	mv "$T/unfinished" "$T/found"
+fi
+feature=$(cat "$T/found")
+name=${feature#*/}
+
+read_plan "$feature"
+status=$(field Status "$T/plan")
+# The feature's identifier, and the other name that its labels may use
+label=$feature
+if [[ $name =~ ^($ID)\  ]]; then id=${BASH_REMATCH[1]} label=; else id=$(field ID "$T/plan"); fi
 doc="$feature/$name - Task Breakdown.md"
-gh api -H 'Accept: application/vnd.github.raw' "repos/$plans/contents/$(url_path "$doc")?ref=main" >"$T/doc" 2>"$T/err" ||
-	die "can't read \"$doc\" from main of $plans: $(cat "$T/err")"
+note= dropped=0
+if [[ $status =~ $finished ]]; then
+	note="# $(printf '%s' "${BASH_REMATCH[1]}" | tr SD sd)"
+	[[ ! $status =~ ^[A-Za-z]+\ +([0-9]{4}-[0-9]{2}-[0-9]{2}) ]] || note="$note ${BASH_REMATCH[1]}"
+	[ "${status#Dropped}" = "$status" ] || dropped=1
+	if [ $dropped = 0 ] || ! F=$doc awk '$0 == ENVIRON["F"] { found = 1 } END { exit !found }' "$T/files"; then
+		echo "$note"
+		exit 0
+	fi
+fi
+
+raw "$doc" >"$T/doc" 2>"$T/err" || die "can't read \"$doc\" from main of $plans: $(cat "$T/err")"
 
 # The breakdown as rows: repo, goahead, then per unit "unit <id> <needs> <deps>"
 tr -d '\r' <"$T/doc" | awk '
@@ -130,12 +209,13 @@ while :; do
 	page=$((page + 1))
 done
 
-tr -d '\r' <"$T/pulls" | FEATURE=$feature awk -F'\t' '
+tr -d '\r' <"$T/pulls" | LABEL=$label ID=$id DROPPED=$dropped awk -F'\t' '
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function note(s) { notes = notes "# " s "\n" }
-BEGIN { feature = ENVIRON["FEATURE"] }
+# ours <name>: whether a label with this name means the feature
+function ours(s) { return s != "" && (s == ENVIRON["ID"] || s == ENVIRON["LABEL"]) }
 FILENAME != "-" {
-	if ($1 == "goahead") go = $2
+	if ($1 == "goahead") go = $2 && ENVIRON["DROPPED"] == 0
 	if ($1 == "unit") { u[++nu] = $2; needs[$2] = $3; deps[$2] = $4 }
 	next
 }
@@ -155,7 +235,7 @@ pr == "" { next }
 	r = substr(l, RSTART + 2); l = substr(l, 1, RSTART - 1)
 	if (!match(l, / [^ ]+$/)) next
 	id = substr(l, RSTART + 1); l = trim(substr(l, 1, RSTART - 1))
-	if (l == feature && !((pr, id) in rev)) { rev[pr, id] = r; claims[pr] = claims[pr] " " id }
+	if (ours(l) && !((pr, id) in rev)) { rev[pr, id] = r; claims[pr] = claims[pr] " " id }
 }
 # better <a> <b>: whether a stands for the unit rather than b
 function better(a, b) {
@@ -190,4 +270,6 @@ END {
 		print id "\t" s "\t" link extra
 	}
 	printf "%s", notes
-}' "$T/units" -
+}' "$T/units" - >"$T/states"
+[ -z "$note" ] || echo "$note"
+cat "$T/states"
