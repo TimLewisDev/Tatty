@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{PoisonError, RwLock, RwLockWriteGuard};
 
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
@@ -33,11 +34,17 @@ pub(crate) struct State {
 
 pub(crate) struct Copy {
     root: PathBuf,
+    /// Held for reading while the plans are read, and for writing while others
+    /// are put in use or deleted. A thread must not take it twice.
+    in_use: RwLock<()>,
 }
 
 impl Copy {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            in_use: RwLock::default(),
+        }
     }
 
     /// A state file that is absent or can't be read counts as none.
@@ -46,9 +53,16 @@ impl Copy {
         serde_json::from_slice(&text).ok()
     }
 
+    pub fn save_state(&self, state: &State) -> io::Result<()> {
+        let _changing = self.change();
+        self.write_state(state)
+    }
+
+    /// For a caller that holds the lock.
+    ///
     /// Writes a new file and renames it over the old one, so that a failure
     /// halfway leaves the old state whole.
-    pub fn save_state(&self, state: &State) -> io::Result<()> {
+    fn write_state(&self, state: &State) -> io::Result<()> {
         let text = serde_json::to_vec_pretty(state)?;
         fs::create_dir_all(&self.root)?;
         let new = self.root.join("state.json.new");
@@ -60,6 +74,19 @@ impl Copy {
     pub fn folder(&self) -> Option<PathBuf> {
         let folder = self.root.join(self.state()?.commit?);
         folder.is_dir().then_some(folder)
+    }
+
+    /// Lends the folder with the plans in use, which stays whole until `work`
+    /// is done.
+    pub fn read<T>(&self, work: impl FnOnce(Option<&Path>) -> T) -> T {
+        let _reading = self.in_use.read().unwrap_or_else(PoisonError::into_inner);
+        work(self.folder().as_deref())
+    }
+
+    /// Waits until nobody reads the plans. A panic elsewhere doesn't matter,
+    /// because what is on the disk is always whole.
+    fn change(&self) -> RwLockWriteGuard<'_, ()> {
+        self.in_use.write().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Unpacks a gzipped tar archive from GitHub and puts it in use.
@@ -92,8 +119,11 @@ impl Copy {
         let new = self.root.join(format!("{commit}.new"));
         fs::create_dir(&new)?;
         state.left_out = unpack(archive, &new, most_bytes)?;
+
+        // Only now, because an archive can take long to arrive.
+        let _changing = self.change();
         fs::rename(&new, self.root.join(commit))?;
-        self.save_state(&state)?;
+        self.write_state(&state)?;
 
         // If this fails, the next update does it.
         let _ = self.remove_folders_except(self.folder().as_deref());
@@ -112,6 +142,7 @@ impl Copy {
 
     /// Deletes the plans and the state.
     pub fn clear(&self) -> io::Result<()> {
+        let _changing = self.change();
         match fs::remove_dir_all(&self.root) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
