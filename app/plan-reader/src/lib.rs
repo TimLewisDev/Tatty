@@ -66,6 +66,14 @@ pub enum Status {
     SignedOff {
         date: Option<String>,
     },
+    /// The date the feature shipped as written, YYYY-MM-DD.
+    Shipped {
+        date: Option<String>,
+    },
+    /// The date the feature was dropped as written, YYYY-MM-DD.
+    Dropped {
+        date: Option<String>,
+    },
     Unknown,
 }
 
@@ -83,10 +91,11 @@ impl Status {
         if let Some(rest) = status.strip_prefix("Draft") {
             Self::Draft { stage: stage(rest) }
         } else if let Some(rest) = status.strip_prefix("Signed off") {
-            let date = rest.split_whitespace().next().filter(|word| is_date(word));
-            Self::SignedOff {
-                date: date.map(str::to_owned),
-            }
+            Self::SignedOff { date: date(rest) }
+        } else if let Some(rest) = status.strip_prefix("Shipped") {
+            Self::Shipped { date: date(rest) }
+        } else if let Some(rest) = status.strip_prefix("Dropped") {
+            Self::Dropped { date: date(rest) }
         } else {
             Self::Unknown
         }
@@ -110,9 +119,11 @@ pub struct Project {
 /// The projects under `root` that have features, by name.
 ///
 /// In a project, drafts come first, then features with an unknown status, then
-/// signed-off ones, each by name. Capitals make no difference to the order. A
-/// plan that is missing or can't be read has an unknown status. Fails when
-/// [`feature_folders`] does.
+/// signed-off, shipped and dropped ones. Among those with the same status,
+/// features with a number, such as 4 in "GDN-4 Watering", come first, by that
+/// number, and then the others by name. Capitals make no difference to the order
+/// of names. A plan that is missing or can't be read has an unknown status. Fails
+/// when [`feature_folders`] does.
 pub fn read_plans(root: &Path) -> io::Result<Vec<Project>> {
     let mut projects: BTreeMap<_, Vec<Feature>> = BTreeMap::new();
     for folder in feature_folders(root)? {
@@ -129,7 +140,7 @@ pub fn read_plans(root: &Path) -> io::Result<Vec<Project>> {
     Ok(projects
         .into_iter()
         .map(|((_, name), mut features)| {
-            features.sort_by_cached_key(|f| (status_order(&f.status), name_order(&f.name)));
+            features.sort_by_cached_key(|f| (status_order(&f.status), feature_order(&f.name)));
             Project { name, features }
         })
         .collect())
@@ -141,11 +152,33 @@ fn name_order(name: &str) -> (String, String) {
     (name.to_lowercase(), name.to_owned())
 }
 
+/// Sorts by number, with the names that have none last. The name settles a tie.
+fn feature_order(name: &str) -> (bool, Option<u64>, (String, String)) {
+    let number = feature_number(name);
+    (number.is_none(), number, name_order(name))
+}
+
+/// The number in a name that starts like "GDN-4 ": two to five capital letters,
+/// a hyphen, digits and a space.
+fn feature_number(name: &str) -> Option<u64> {
+    let (identifier, _) = name.split_once(' ')?;
+    let (letters, digits) = identifier.split_once('-')?;
+    let is_identifier = (2..=5).contains(&letters.len())
+        && letters.bytes().all(|byte| byte.is_ascii_uppercase())
+        && digits.bytes().all(|byte| byte.is_ascii_digit());
+    if !is_identifier {
+        return None;
+    }
+    digits.parse().ok()
+}
+
 fn status_order(status: &Status) -> u8 {
     match status {
         Status::Draft { .. } => 0,
         Status::Unknown => 1,
         Status::SignedOff { .. } => 2,
+        Status::Shipped { .. } => 3,
+        Status::Dropped { .. } => 4,
     }
 }
 
@@ -154,6 +187,12 @@ fn stage(text: &str) -> Option<String> {
     let (_, after) = text.split_once("**Stage:**")?;
     let stage = after.split(" · ").next()?.trim();
     (!stage.is_empty()).then(|| stage.to_owned())
+}
+
+/// The word right after the status, if it is a date.
+fn date(text: &str) -> Option<String> {
+    let word = text.split_whitespace().next()?;
+    is_date(word).then(|| word.to_owned())
 }
 
 /// Whether `word` has the form YYYY-MM-DD.
@@ -316,6 +355,18 @@ mod tests {
         }
     }
 
+    fn shipped(date: Option<&str>) -> Status {
+        Status::Shipped {
+            date: date.map(Into::into),
+        }
+    }
+
+    fn dropped(date: Option<&str>) -> Status {
+        Status::Dropped {
+            date: date.map(Into::into),
+        }
+    }
+
     /// The status of a plan with this status line.
     fn status(line: &str) -> Status {
         Status::from_plan(&format!("# Watering\n\n{line}\n- **Owner:** Sam\n"))
@@ -374,6 +425,37 @@ mod tests {
     }
 
     #[test]
+    fn reads_shipped_with_and_without_a_date() {
+        assert_eq!(
+            status("- **Status:** Shipped 2025-03-14"),
+            shipped(Some("2025-03-14"))
+        );
+        assert_eq!(status("- **Status:** Shipped"), shipped(None));
+        assert_eq!(status("- **Status:** Shipped in March"), shipped(None));
+    }
+
+    #[test]
+    fn reads_dropped_with_and_without_a_date() {
+        assert_eq!(
+            status("- **Status:** Dropped 2025-03-14"),
+            dropped(Some("2025-03-14"))
+        );
+        assert_eq!(status("- **Status:** Dropped"), dropped(None));
+    }
+
+    #[test]
+    fn ignores_the_reason_a_feature_was_dropped() {
+        assert_eq!(
+            status("- **Status:** Dropped 2025-03-14 · **Reason:** Too much rain"),
+            dropped(Some("2025-03-14"))
+        );
+        assert_eq!(
+            status("- **Status:** Dropped · **Reason:** Too wet since 2025-04-02"),
+            dropped(None)
+        );
+    }
+
+    #[test]
     fn an_unknown_word_or_no_status_line_is_unknown() {
         assert_eq!(status("- **Status:** Paused"), Status::Unknown);
         assert_eq!(status("- **Status:**"), Status::Unknown);
@@ -401,17 +483,23 @@ mod tests {
         );
     }
 
-    /// Fails when the skills start to write a status that isn't understood here.
-    #[test]
-    fn reads_the_statuses_in_the_plan_template() {
+    /// Every status in one of the skills' templates, dated 2025-03-14.
+    fn template_statuses(file: &str) -> Vec<Status> {
         let template = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.claude/skills/tatty-common/templates/tech-plan.md");
-        let template = fs::read_to_string(template).unwrap();
-        let statuses: Vec<_> = template
+            .join("../../.claude/skills/tatty-common/templates")
+            .join(file);
+        fs::read_to_string(template)
+            .unwrap()
             .lines()
             .filter(|line| line.starts_with("- **Status:**"))
             .map(|line| Status::from_plan(&line.replace("<YYYY-MM-DD>", "2025-03-14")))
-            .collect();
+            .collect()
+    }
+
+    /// Fails when the skills start to write a status that isn't understood here.
+    #[test]
+    fn reads_the_statuses_in_the_plan_template() {
+        let statuses = template_statuses("tech-plan.md");
         assert!(
             matches!(
                 statuses.as_slice(),
@@ -419,6 +507,15 @@ mod tests {
                     if date == "2025-03-14"
             ),
             "{statuses:?}"
+        );
+    }
+
+    /// Fails when the skills start to write a status that isn't understood here.
+    #[test]
+    fn reads_the_statuses_in_the_record_template() {
+        assert_eq!(
+            template_statuses("record.md"),
+            [shipped(Some("2025-03-14")), dropped(Some("2025-03-14"))]
         );
     }
 
@@ -462,7 +559,7 @@ mod tests {
     }
 
     #[test]
-    fn lists_drafts_first_and_signed_off_plans_last() {
+    fn lists_drafts_then_unknown_then_signed_off_plans() {
         let root = TempFolder::new();
         root.plan("Garden", "Bulbs", "Signed off 2025-03-14");
         root.plan("Garden", "apples", "Signed off 2025-04-02");
@@ -482,6 +579,71 @@ mod tests {
                 "Cherries",
             ]
         );
+    }
+
+    #[test]
+    fn lists_shipped_and_dropped_features_last_and_each_status_by_number() {
+        let root = TempFolder::new();
+        for (word, status) in [
+            ("dropped", "Dropped 2025-03-14"),
+            ("shipped", "Shipped 2025-03-14"),
+            ("signed", "Signed off 2025-03-14"),
+            ("unknown", "Paused"),
+            ("draft", "Draft"),
+        ] {
+            root.plan("Garden", &format!("Arbour {word}"), status);
+            root.plan("Garden", &format!("GDN-10 {word}"), status);
+            root.plan("Garden", &format!("GDN-9 {word}"), status);
+        }
+        let projects = read_plans(&root.0).unwrap();
+        assert_eq!(
+            names(&projects[0]),
+            [
+                "GDN-9 draft",
+                "GDN-10 draft",
+                "Arbour draft",
+                "GDN-9 unknown",
+                "GDN-10 unknown",
+                "Arbour unknown",
+                "GDN-9 signed",
+                "GDN-10 signed",
+                "Arbour signed",
+                "GDN-9 shipped",
+                "GDN-10 shipped",
+                "Arbour shipped",
+                "GDN-9 dropped",
+                "GDN-10 dropped",
+                "Arbour dropped",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_name_settles_equal_numbers() {
+        let root = TempFolder::new();
+        root.plan("Garden", "GDN-4 watering", "Draft");
+        root.plan("Garden", "GDN-4 Bulbs", "Draft");
+        let projects = read_plans(&root.0).unwrap();
+        assert_eq!(names(&projects[0]), ["GDN-4 Bulbs", "GDN-4 watering"]);
+    }
+
+    #[test]
+    fn only_a_whole_identifier_gives_a_number() {
+        assert_eq!(feature_number("GD-4 Watering"), Some(4));
+        assert_eq!(feature_number("GARDN-12 Watering"), Some(12));
+        for name in [
+            "Watering",
+            "G-4 Watering",
+            "GARDEN-4 Watering",
+            "Gdn-4 Watering",
+            "GDN-4",
+            "GDN-4b Watering",
+            "GDN-+4 Watering",
+            "GDN- Watering",
+            "GDN 4 Watering",
+        ] {
+            assert_eq!(feature_number(name), None, "{name}");
+        }
     }
 
     #[test]

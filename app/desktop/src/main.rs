@@ -114,11 +114,18 @@ fn status_text(status: &Status) -> String {
     match status {
         Status::Draft { stage: Some(stage) } => format!("Draft · {stage}"),
         Status::Draft { stage: None } => "Draft".into(),
-        Status::SignedOff { date } => match date.as_deref().and_then(readable_date) {
-            Some(date) => format!("Signed off · {date}"),
-            None => "Signed off".into(),
-        },
+        Status::SignedOff { date } => dated("Signed off", date.as_deref()),
+        Status::Shipped { date } => dated("Shipped", date.as_deref()),
+        Status::Dropped { date } => dated("Dropped", date.as_deref()),
         Status::Unknown => "Status unknown".into(),
+    }
+}
+
+/// The word with its date, or alone if there is no date that can be read.
+fn dated(word: &str, date: Option<&str>) -> String {
+    match date.and_then(readable_date) {
+        Some(date) => format!("{word} · {date}"),
+        None => word.into(),
     }
 }
 
