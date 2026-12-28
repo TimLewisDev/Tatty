@@ -35,7 +35,8 @@ the rules, templates and scripts that the three share. It is never run by itself
 | That building may start | One go-ahead for all units, after you have seen them in plain words |
 | That a unit is good | Merging its pull request, or allowing automatic merging for those with nothing to check. A check you leave unticked is recorded as not done |
 | That no decision was lost | Merging the last pull request, which approves the list of where each decision lives now |
-| That a feature is given up | A clear yes, after you have seen what is merged and what is open |
+| Which feature goes first, when two change the same files | An answer in the usual list: this one waits, the other one waits, or both go ahead |
+| That a feature is given up | A clear yes, after you have seen what is merged, what is open, and which other features wait for it |
 
 Every plan has an owner, and apart from merging and the second approval, these
 decisions are theirs. The
@@ -50,6 +51,13 @@ a unit.
 A plan has one owner because two people can give two different answers to the same
 question, and a thread couldn't tell which of them to follow.
 [`owners.md`](../.claude/skills/tatty-common/owners.md) has the rules.
+
+A clash between two features is a warning, and never stops a feature. You can always
+decide that your own feature waits, or that both go ahead. The other one is made to wait
+at once if you own it too and none of its parts that change those files has been
+started. If it belongs to someone else, Claude gives you a sentence to pass on to them,
+and the clash stays undecided until they answer. Nobody can make another owner's feature
+wait.
 
 The second approval is off until someone turns it on for a project, so if you work
 alone, nothing is added. [The second approval](#the-second-approval) says how it
@@ -81,6 +89,11 @@ together, and so are the approach and the design.
   the conversation, so it judges what is written and not what was meant. A thread
   that checks its own plan tends to miss the assumptions it made itself. Every
   challenge reaches you, and only you settle it.
+- **Claude looks for other features that change the same files.** It asks which
+  unfinished features this one needs, and compares the lists of files before the
+  design is agreed, at the sign-off, when a feature is split and when a plan changes.
+  For each clash it says which feature it would let go first, and why. It asks this
+  early because the order is cheap to change while nothing is built.
 - **Every stage is saved to GitHub when it closes,** marked as a draft. A thread's
   own disk doesn't last, and another thread can carry on from what is saved.
 

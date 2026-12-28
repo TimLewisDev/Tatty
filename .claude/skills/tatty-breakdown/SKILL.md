@@ -106,8 +106,16 @@ Slicing the units:
   small closing unit that depends on each unit nothing else waits for. Its tasks
   go under the plan's last step, and their Files may be `—`.
 - A unit depends on every unit that holds a task its own tasks depend on.
-- Write a unit's Depends on as unit IDs separated by commas (`WU1, WU2`), or
-  `—`. `units.sh` can't read a range.
+- **Links to other features become waits.** Take them from the plan's **Other
+  Features**:
+  - every `needs` row gives a wait to each unit that needs it, and to one at least;
+  - every `after` row gives a wait to each unit that changes a file it names.
+
+  Wait for one unit of the other feature, as `ABC-2/WU3`, if that feature is split
+  and one unit is enough. Otherwise wait for the whole feature, as `ABC-2`. A row
+  for a feature that has shipped or was dropped needs no wait.
+- Write a unit's Depends on as units of this feature and waits for other features,
+  separated by commas (`WU1, WU2, ABC-2/WU3`), or `—`. `units.sh` can't read a range.
 - Never write a task for making a branch or opening a pull request. The build
   skill does both.
 
@@ -172,6 +180,17 @@ replaces the unit's block and all its cards, so fill them in again.
    ```
    bash "<scripts>/assemble.sh" build "<folder>/<feature> - Task Breakdown.md" "<draft>/manifest.txt"
    ```
+5. Compare it with the other features before it is saved:
+
+   ```
+   bash "<scripts>/features.sh" check "<folder>"
+   ```
+
+   `link`, `unheld` and `circle` have to be gone. Correct the waits in the skeleton and
+   build again. If the plan itself has to change, that is `/tatty-plan`'s work. Ask
+   about a `clash` that is new, or an `undecided` one, as **Other features** in
+   `<common>/../tatty-plan/SKILL.md` says. The answer goes into the plan the same way,
+   and raises its revision, so bring the breakdown up to date from step 3.
 
 ## 6. Save it
 
@@ -180,22 +199,43 @@ Run `save-plan.sh "<folder>" "<feature>: split into units"`, then
 must list every unit, and none as `ready`. If it exits `2`, the breakdown has a
 line it can't read: fix the part, build and save again.
 
+Then see which unfinished features wait for this one:
+
+```
+bash "<scripts>/features.sh" waiting "<plans checkout>" <identifier>
+```
+
+`<plans checkout>` is the top of the `tatty-plans` checkout. Step 7 needs the result.
+
 ## 7. Ask for the go-ahead
 
 Show the units in the thread, in plain words and in the order they can start.
 Don't make the engineer open the document, but link it. For each unit:
 
 - what they will have once it is merged;
-- what it waits for, by name, or that it can start straight away;
+- what it waits for, by name, or that it can start straight away. Name another
+  feature that it waits for, and which part of it;
 - what they will have to check before merging it, or that there is nothing.
 
 Then say how many units can be built side by side at the start, name anything
-the check against the code turned up that they should know, and ask one question:
-whether to start the whole build. Say that this is the only time they are asked,
+the check against the code turned up that they should know, and ask whether to start
+the whole build. Say that this is the only time they are asked,
 that each unit starts once the ones it waits for are merged, and that nothing is
 merged without them. If the project's instructions allow automatic merging, say
-instead that only units with nothing for them to check merge by themselves. End
-the turn.
+instead that only units with nothing for them to check merge by themselves.
+
+If step 6 found features that wait for the whole of this one (a unit there has this
+feature's identifier alone in its Depends on), add them to the message:
+
+- **The same owner:** offer, as a question of its own with a number, to let the
+  feature wait only for the units that matter. Name them, and say what could start
+  earlier. After a yes, do it as "Narrow a wait" in
+  `<common>/../tatty-plan/stages/change.md` says. The yes to the build doesn't answer
+  this question, and the build doesn't wait for it.
+- **Another owner:** name the feature and its owner, and say that they can narrow its
+  wait now. Change nothing there.
+
+End the turn.
 
 - **They want something changed.** Regroup or reorder the units and go through
   steps 3 to 7 again. If what they want changes what gets built, it belongs in
@@ -228,8 +268,9 @@ When the owner says yes to the whole build:
 3. Build with `--force`, and save with the message
    `<feature>: go-ahead for the build`.
 4. Run `units.sh "<project>/<feature>"`. After a first go-ahead, exactly the
-   units that wait for nothing must be `ready`. If not, find out why before
-   going on.
+   units that wait for nothing must be `ready`. A unit whose only waits are for other
+   features, and are over already, counts as one of them. If something else is
+   `ready`, or one of these isn't, find out why before going on.
 5. Tell the project's main chat to start one thread for each `ready` unit, and
    attach the owner's own go-ahead message. Name the feature, each unit's ID
    and its outcome, and say that each thread runs
