@@ -2,6 +2,7 @@
 
 const http = require("node:http");
 const path = require("node:path");
+const { createHash } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 
 const PLANS = path.join(__dirname, "plans");
@@ -18,6 +19,23 @@ const PULLS = [
   { label: "GDN-1 WU4 r1", open: true, draft: true, running: true },
   { label: "GDN-1 WU5 r1", open: true, byItself: true, running: true },
 ];
+
+/** Where the app for Android is published, and the file itself. */
+const RELEASE = "/TimLewisDev/Tatty/releases/download/phone-app";
+const APK = Buffer.from("a made-up app");
+
+/** What is new in a build: one more change than in the build before. */
+function aboutBuild(build) {
+  const titles = Array.from({ length: 30 }, (_, i) => `Made-up change ${build - i} of the garden`);
+  titles[1] = "Show in the list of seeds which beds are free this week, and which ones get too little water";
+  return {
+    version: `0.1.${build}`,
+    size: APK.length,
+    sha256: createHash("sha256").update(APK).digest("hex"),
+    count: build,
+    changes: titles,
+  };
+}
 
 const repository = { id: 1 };
 
@@ -51,14 +69,31 @@ function checkRuns({ failed = [], running = false }) {
  * Starts it. What it answers depends on these, which can be changed at any time:
  * - `approved`: the code has been entered;
  * - `plans`: the repositories with plans that Tatty may read;
- * - `offline`: no request gets an answer.
+ * - `offline`: no request gets an answer;
+ * - `build`: the build of the app that is published, or `null` if none is;
+ * - `broken`: the published app is cut short;
+ * - `held`: the download of the app waits for this.
+ *
+ * It counts in `looks` and `downloads` how often it was asked for a new version.
  */
 async function startGitHub() {
-  const github = { approved: false, plans: [], offline: false };
+  const github = {
+    approved: false,
+    plans: [],
+    offline: false,
+    build: null,
+    broken: false,
+    held: null,
+    looks: 0,
+    downloads: 0,
+  };
 
   function answer(address) {
     const { pathname, searchParams } = new URL(address, "http://github");
     const garden = pathname.match(/^\/repos\/acme\/garden\/(.*)$/)?.[1];
+    if (pathname.startsWith(`${RELEASE}/`) && github.build === null) return null;
+    if (pathname === `${RELEASE}/update.json`) return aboutBuild(github.build);
+    if (pathname === `${RELEASE}/Tatty.apk`) return github.broken ? APK.subarray(1) : APK;
     if (pathname === "/login/device/code") {
       return {
         user_code: "WDJB-MJHT",
@@ -95,7 +130,12 @@ async function startGitHub() {
     return null;
   }
 
-  const server = http.createServer((request, response) => {
+  const server = http.createServer(async (request, response) => {
+    if (request.url === `${RELEASE}/update.json`) github.looks++;
+    if (request.url === `${RELEASE}/Tatty.apk`) {
+      github.downloads++;
+      await github.held;
+    }
     if (github.offline) return request.socket.destroy();
     const body = answer(request.url);
     if (body === null) response.statusCode = 404;

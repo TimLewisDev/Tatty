@@ -34,7 +34,8 @@ goes into both.
 requests. `NewVersions`, in
 [`new_version.rs`](../app/github-plans/src/new_version.rs), finds a newer version of
 the Android app on its public release page, downloads it and checks that it arrived
-whole. It needs no sign-in. Behind them,
+whole. It needs no sign-in. In the window,
+[`new_version.rs`](../app/desktop/src/new_version.rs) turns what it finds into words. Behind them,
 [`github.rs`](../app/github-plans/src/github.rs) makes every request to GitHub,
 [`pulls.rs`](../app/github-plans/src/pulls.rs) puts together what is known about the
 pull requests, and [`copy.rs`](../app/github-plans/src/copy.rs) keeps the copy on the
@@ -53,6 +54,7 @@ Android loads an app as one. On Windows, a small program,
 - the store for the sign-in;
 - the word in the messages, which is `PC` or `phone`;
 - the guard against a second open Tatty, which only Windows needs;
+- [updating the app from itself](phone-app.md#updating-it), which only Android has;
 - the identity, `dev.timlewis.tatty.desktop` on Windows and `dev.timlewis.tatty`
   on Android. The one for Android is in
   [`tauri.android.conf.json`](../app/desktop/tauri.android.conf.json).
@@ -66,12 +68,16 @@ project that Tauri generated, with our changes to it:
 - [the activity](../app/desktop/gen/android/app/src/main/java/dev/timlewis/tatty/MainActivity.kt)
   pads the pages, so that nothing is behind the system bars or the camera. It
   doesn't pad for the keyboard, because the pages have no field to type in;
+- [`InstallPlugin`](../app/desktop/gen/android/app/src/main/java/dev/timlewis/tatty/InstallPlugin.kt)
+  hands an update to Android's `PackageInstaller`, which says why it refuses one. It is
+  called from `window.rs`, as a plugin of Tauri;
 - the icon is the face from `icon.ico`, drawn as a vector.
 
 **The window's pages are plain HTML, CSS and JavaScript,** in
 [`desktop/ui`](../app/desktop/ui), loaded as they are. There is no framework and
 no Node build step, because a list and a reader don't need them.
-[`app.js`](../app/desktop/ui/app.js) has the list and the sign-in, and
+[`app.js`](../app/desktop/ui/app.js) has the list, the sign-in and the line about a newer
+version, and
 [`reader.js`](../app/desktop/ui/reader.js) draws an opened feature: its units and its
 documents. A document reaches
 the page as parts, such as a heading or a table, and never as Markdown.
@@ -444,8 +450,8 @@ bash app/screens/upload.sh <picture.png>...
 ```
 
 **What the pictures can't show:** the window or the phone itself, such as its Back button, the
-space around the camera, opening the browser and keeping the sign-in, and what the real
-GitHub answers. The font is another one than on Windows, and the messages say `PC` on the
+space around the camera, opening the browser, keeping the sign-in and installing an
+update, and what the real GitHub answers. The font is another one than on Windows, and the messages say `PC` on the
 phone too.
 
 ### Building it yourself
