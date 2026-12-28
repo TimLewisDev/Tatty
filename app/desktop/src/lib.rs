@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use github_plans::{Plans, Problem, Shown, SignIn, Updated};
-use plan_reader::{FeatureDocuments, Status};
+use plan_reader::{FeatureDocuments, Link, LinkKind, Other, Status};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
@@ -31,6 +31,8 @@ struct FeatureView {
     name: String,
     /// The status in words.
     status: String,
+    /// What it waits for and clashes with, in words.
+    links: Vec<String>,
 }
 
 /// Everything the page draws, apart from a sign-in that is under way.
@@ -327,6 +329,7 @@ fn project_view(project: plan_reader::Project) -> ProjectView {
     let features = project.features.into_iter().map(|feature| FeatureView {
         name: feature.name,
         status: status_text(&feature.status),
+        links: feature.links.iter().map(link_text).collect(),
     });
     ProjectView {
         name: project.name,
@@ -342,6 +345,19 @@ fn status_text(status: &Status) -> String {
         Status::Shipped { date } => dated("Shipped", date.as_deref()),
         Status::Dropped { date } => dated("Dropped", date.as_deref()),
         Status::Unknown => "Status unknown".into(),
+    }
+}
+
+fn link_text(link: &Link) -> String {
+    let name = &link.feature;
+    match (link.kind, link.other) {
+        (_, Other::Missing) => format!("Waits for {name}, which isn't in your plans"),
+        (LinkKind::Needs, Other::Dropped) => format!("Waits for {name}, which was dropped"),
+        (LinkKind::Needs, Other::Unfinished) => format!("Waits for {name}"),
+        (LinkKind::After, _) => format!("Waits for {name}, same files"),
+        (LinkKind::Before, _) => format!("Goes before {name}, same files"),
+        (LinkKind::Beside, _) => format!("Clashes with {name}, both go ahead"),
+        (LinkKind::Undecided, _) => format!("Clashes with {name}, not decided yet"),
     }
 }
 
