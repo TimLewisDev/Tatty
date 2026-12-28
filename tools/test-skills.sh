@@ -1056,6 +1056,212 @@ cp -r "$root/tools/fixtures/demo-draft" "$T/waits"; sed "s#^| WU1 \(.*\) | — |
 expect "  passes its check" 0 bash "$S/skeleton-check.sh" "$T/waits"
 mv "$T/page-1.json" "$U/page-1.json"
 
+echo "# features.sh"
+FE="$S/features.sh"
+C="$T/compare"; mkdir -p "$C"
+git init -q --bare -b main "$C/origin.git"; git clone -q "$C/origin.git" "$C/a" 2>/dev/null
+git -C "$C/a" symbolic-ref HEAD refs/heads/main; git -C "$C/a" config user.email t@t; git -C "$C/a" config user.name t; git -C "$C/a" config core.autocrlf false
+# features <arguments>: features.sh with the stand-in, which serves the same plans
+features() { PATH="$U/bin:$PATH" GH_DIR="$U" GH_PLANS="$C/origin.git" TATTY_PLANS_REPO=acme/plans bash "$FE" "$@"; }
+# fplan <project/folder> <status> <repository or -> <files or -> [<row>...]: a plan with
+# these files, separated by spaces, and rows under Other Features
+fplan() {
+	local d="$C/a/$1" s=$2 r=$3 l=$4 f; shift 4; mkdir -p "$d"
+	{
+		printf '# Plan\r\n\r\n- **Status:** %s\r\n- **ID:** %s\r\n- **Owner:** robin (before: sam until 2026-01-01)\r\n' "$s" "$(basename "$d" | cut -d' ' -f1)"
+		[ "$r" = - ] || printf -- '- **Repository:** `%s`\r\n' "$r"
+		printf '\r\n## Other Features\r\n| Feature | Link | Files or reason |\r\n|---|---|---|\r\n'
+		[ $# = 0 ] || printf '| %s |\r\n' "$@"
+		printf '\r\n## Affected Files\r\n| File | Status | Area |\r\n|---|---|---|\r\n'
+		[ "$l" = - ] || for f in $l; do printf '| `%s` | changed | app |\r\n' "$f"; done
+	} >"$d/$(basename "$d") - Tech Plan.md"
+}
+# funits <project/folder> <Depends on>[ = <file>]...: a breakdown with a unit for each,
+# whose card changes the file
+funits() {
+	local d="$C/a/$1" n=0 c; shift
+	{
+		printf '# Breakdown\n\n- **Repo:** `acme/demo` · base `main`\n- **Go-ahead:** 2026-01-01, Sam: "go"\n\n## Work Units\n\n| ID | Depends on |\n|---|---|\n'
+		for c in "$@"; do n=$((n + 1)); printf '| WU%s | %s |\n' $n "${c%% = *}"; done
+		n=0
+		for c in "$@"; do
+			n=$((n + 1)); printf '\n## WU%s — Unit\n\n| | |\n|---|---|\n| **Needs revision** | 1 |\n' $n
+			[ "${c#* = }" = "$c" ] || printf '\n### T0%s — Task\n\n**Files** (nothing outside this list)\n- change `%s`: like `src/quoted.js`\n\n**Steps**\n- change `src/step.js`\n' $n "${c#* = }"
+		done
+	} >"$d/$(basename "$d") - Task Breakdown.md"
+}
+# publish: put every plan on main
+publish() { git -C "$C/a" add -A && git -C "$C/a" commit -q --allow-empty -m plans && git -C "$C/a" push -q origin main 2>/dev/null; }
+# finds <name> <project/folder> [<line>...]: check prints exactly these lines
+finds() {
+	local n=$1 d=$2 want; shift 2; want=$(printf '%s\n' "$@")
+	expect "$n" $(($# > 0)) features check "$C/a/$d"
+	[ "$(cat "$T/out")" = "$want" ] && ok "  and prints just that" || bad "  and prints just that" "$(cat "$T/out")"
+}
+# lists <name> <output> <arguments>: the command prints exactly that
+lists() { local n=$1 want=$2; shift 2; expect "$n" 0 features "$@"; [ "$(cat "$T/out")" = "$want" ] && ok "  and prints just that" || bad "  and prints just that" "$(cat "$T/out")"; }
+
+for w in check waiting overview files clash undecided link unheld circle feature before unit unread; do
+	bash "$FE" -h 2>&1 | grep -qw -- "$w" || bad "the usage describes $w"
+done
+expect "the usage" 2 bash "$FE" -h
+expect "no command" 2 features; expect "an unknown command" 2 features compare "$C/a"
+expect "an identifier in small letters" 2 features waiting "$C/a" cat-1
+
+# Clashes. CAT-1 is the feature that is checked, DOG another project
+boat="Cats/CAT-1 Boat" pond="Cats/CAT-2 Pond" kennel="Dogs/DOG-1 Kennel" so="Signed off 2026-01-01 · **Revision:** 1"
+fplan "$boat" "Draft (not signed off)" acme/demo "src/a.js src/b.js"
+fplan "$pond" "Draft · **Stage:** Scope" acme/demo "src/c.js"; publish
+finds "no shared file" "$boat"
+fplan "$pond" "Draft · **Stage:** Scope" acme/demo "src/c.js src/a.js"; publish
+c2="clash	CAT-2	$pond	Draft	robin"
+finds "a clash between two drafts" "$boat" "$c2	src/a.js"
+finds "  seen from the other side too" "$pond" "clash	CAT-1	$boat	Draft (not signed off)	robin	src/a.js"
+fplan "$pond" "Draft" acme/demo "lib/{x, a}.js"; publish; finds "the end of a path is not the path" "$boat"
+fplan "$pond" "Draft" acme/demo "src/"; publish; finds "a folder and the files in it" "$boat" "$c2	src/a.js, src/b.js"
+fplan "$pond" "Draft" acme/demo -; printf '| `src/{a, d}.js`, `src/{b, e}.js` | new |\r\n| `src/z.js` | **unchanged** |\r\n' >>"$C/a/$pond/CAT-2 Pond - Tech Plan.md"; publish
+finds "names in braces, twice in one cell" "$boat" "$c2	src/a.js, src/b.js"
+fplan "$boat" "Draft" acme/demo "src/z.js"; finds "a file that stays unchanged is no clash" "$boat"
+fplan "$boat" "Draft" acme/demo "src/a.js src/b.js"
+fplan "$pond" "Draft" acme/demo -; printf '\r\n## Steps\r\n````markdown\r\n```\r\n## Affected Files\r\n| File | Status |\r\n|---|---|\r\n| `src/a.js` | new |\r\n````\r\n' >>"$C/a/$pond/CAT-2 Pond - Tech Plan.md"; publish
+finds "a list that a plan only quotes" "$boat"
+finds "a plan without a list of files" "$pond" "files	this plan has no list of files yet"
+for s in "Shipped 2026-01-02" "Dropped 2026-01-02 · **Reason:** no need"; do
+	fplan "$pond" "$s" acme/demo "src/a.js"; publish; finds "no clash with one that is ${s%% *}" "$boat"
+done
+fplan "$pond" "Draft" acme/demo "README.md docs/a.md docs/"; fplan "$boat" "Draft" acme/demo "README.md docs/a.md"; publish
+finds "documentation that both change is no clash" "$boat"
+fplan "$boat" "Draft" acme/demo "src/a.js src/b.js"
+expect "a folder that isn't a feature's" 2 features check "$C/a/Cats"
+mkdir -p "$C/a/Cats/CAT-9 None"; expect "a folder without a plan" 2 features check "$C/a/Cats/CAT-9 None"; has "says so" "$T/out" "no \"CAT-9 None - Tech Plan.md\""
+
+# The same paths, one at a time, in two features and in two units side by side
+for f in README.md docs/a.md src/docs/a.md CLAUDE.md src/a.md; do
+	fplan "$pond" "Draft" acme/demo "$f"; publish; fplan "$boat" "Draft" acme/demo "$f"
+	features check "$C/a/$boat" >"$T/out" 2>&1; a=$?
+	side_by_side "$f"; bash "$S/skeleton-check.sh" "$D" >"$T/out" 2>&1; b=$?
+	want=0; [ $f != src/a.md ] || want=1
+	[ "$a $b" = "$want $want" ] && ok "both scripts agree whether $f is documentation" || bad "both scripts agree whether $f is documentation" "features.sh $a, skeleton-check.sh $b, wanted $want"
+done
+cp "$T/skeleton.good" "$D/skeleton.md"; cp "$T/plan.good" "$PL"
+
+# Repositories
+fplan "$pond" "Shipped 2026-01-02" - -; fplan "$boat" "Draft" acme/demo "src/a.js src/b.js"
+fplan "$kennel" "$so" Acme/Demo "src/b.js"; publish
+c1="clash	DOG-1	$kennel	Signed off 2026-01-01	robin"
+finds "a clash across projects, whatever the capitals" "$boat" "$c1	src/b.js"
+fplan "$kennel" "$so" acme/other "src/b.js"; publish; finds "none for another repository" "$boat"
+fplan "$kennel" "$so" - "src/b.js"; publish; finds "none with another project that names no repository" "$boat"
+funits "$kennel" —; publish; finds "the repository in the breakdown counts" "$boat" "$c1	src/b.js"
+rm "$C/a/$kennel/"*Breakdown.md
+fplan "Dogs/DOG-2 Leash" "Shipped 2026-01-02" acme/other -; fplan "Dogs/DOG-10 Bone" "Shipped 2026-01-02" acme/demo -; publish
+finds "or else that of the project's plan with the highest number" "$boat" "$c1	src/b.js"
+rm -r "$C/a/Dogs"; fplan "$pond" "Draft" - "src/a.js"; fplan "$boat" "Draft" - "src/a.js"; publish
+finds "without any, the plans of one project are compared" "$boat" "$c2	src/a.js"
+
+# Rows. A row covers its files from either side
+fplan "$boat" "Draft" acme/demo "src/a.js src/b.js"
+for k in after beside; do
+	fplan "$pond" "Draft" acme/demo "src/a.js" "CAT-1 | $k | \`src/a.js\`"; publish
+	finds "a clash that the other plan covers with $k" "$boat"; finds "  and from its own side" "$pond"
+done
+fplan "$pond" "Draft" acme/demo "src/a.js src/b.js" 'CAT-1 | beside | `src/a.js`'; publish
+finds "a new shared file is a clash again" "$boat" "$c2	src/b.js"
+fplan "$pond" "Draft" acme/demo "src/a.js" 'CAT-1 | needs | See `src/a.js`'; publish; finds "a needs row covers nothing" "$boat" "$c2	src/a.js"
+fplan "$pond" "Draft" acme/demo "src/a.js src/b.js" 'CAT-1 | undecided | `src/a.js` · asked: this one goes after CAT-1'; publish
+u2="undecided	CAT-2	$pond	Draft	robin	src/a.js	CAT-2 goes after CAT-1"
+finds "an undecided clash, beside a new one" "$boat" "$c2	src/b.js" "$u2"
+fplan "$pond" "Draft" acme/demo "src/a.js" 'CAT-1 | undecided | `src/a.js` · asked: this one goes after CAT-1'; publish
+finds "an undecided clash" "$boat" "$u2"
+finds "  from both sides" "$pond" "undecided	CAT-1	$boat	Draft	robin	src/a.js	CAT-2 goes after CAT-1"
+fplan "$pond" "Draft" acme/demo "src/a.js" 'CAT-1 | undecided | `src/a.js`'; publish; finds "  without an order" "$boat" "undecided	CAT-2	$pond	Draft	robin	src/a.js	-"
+fplan "$boat" "Draft" acme/demo "src/a.js src/b.js" 'CAT-2 | beside | `src/a.js`'; publish
+finds "once one plan has the answer, neither side reports it" "$boat"; finds "  nor the other" "$pond"
+
+# Links
+fplan "$pond" "$so" acme/demo "src/c.js"
+fplan "$boat" "$so" acme/demo "src/a.js" "CAT-7 | needs | A mast"; publish
+finds "a row that names a missing feature" "$boat" "link	row	CAT-7	there is no such feature"
+fplan "$boat" "$so" acme/demo "src/a.js" "CAT-2 | needs | Water"; finds "without a breakdown, waits are left out" "$boat"
+funits "$boat" — CAT-2/WU1 CAT-7
+finds "waits for a feature that isn't split and for a missing one" "$boat" "link	WU2	CAT-2/WU1	the feature isn't split into units yet" "link	WU3	CAT-7	there is no such feature"
+funits "$pond" — —; publish; funits "$boat" — CAT-2/WU2 CAT-2/WU9 WU8
+finds "waits for a missing unit" "$boat" "link	WU3	CAT-2/WU9	there is no such unit" "link	WU4	WU8	there is no such unit"
+fplan "$pond" "Dropped 2026-01-02" acme/demo -; rm "$C/a/$pond/"*Breakdown.md; publish; funits "$boat" — CAT-2/WU2
+finds "a dropped feature that is needed" "$boat" "link	row	CAT-2	it is needed, but was dropped"
+fplan "$boat" "$so" acme/demo "src/a.js" 'CAT-2 | after | `src/a.js`'; finds "but not one that it only clashed with" "$boat"
+fplan "$pond" "Shipped 2026-01-02" acme/demo -; publish; finds "nor a unit of one that has shipped" "$boat"
+
+# Rows that no unit waits for
+fplan "$pond" "$so" acme/demo "src/a.js"; funits "$pond" — —
+fplan "$boat" "$so" acme/demo "src/b.js" "CAT-2 | needs | Water"; publish
+funits "$boat" — WU1; finds "a needed feature that no unit waits for" "$boat" "unheld	CAT-2	needs	-	-"
+funits "$boat" — CAT-2/WU1; finds "a wait for one unit of it is enough" "$boat"
+fplan "$boat" "$so" acme/demo "src/a.js src/b.js" 'CAT-2 | after | `src/a.js`'
+funits "$boat" "— = src/a.js" "CAT-2 = src/a.js" "WU2 = src/a.js" "— = src/b.js"
+finds "a unit that changes a shared file and doesn't wait" "$boat" "unheld	CAT-2	after	WU1	src/a.js"
+funits "$boat" "— = src/b.js" "CAT-2 = src/a.js" "WU2 = src/a.js"; finds "all of them wait, one through another" "$boat"
+funits "$boat" "— = src/a.js"; finds "nobody waits after a clash" "$boat" "unheld	CAT-2	after	-	-" "unheld	CAT-2	after	WU1	src/a.js"
+
+# Circles
+fplan "$pond" "$so" acme/demo "src/c.js"; fplan "$boat" "$so" acme/demo "src/a.js"
+funits "$pond" — CAT-1/WU1; publish; funits "$boat" — CAT-2/WU1; finds "each needs an early unit of the other" "$boat"
+funits "$boat" CAT-2/WU2 WU1; finds "a real circle" "$boat" "circle	CAT-1/WU1, CAT-2/WU2"
+funits "$pond" — "WU1, CAT-1/WU2"; publish; funits "$boat" — CAT-2; finds "a circle through a whole feature" "$boat" "circle	CAT-1/WU2, CAT-2/WU2"
+funits "$boat" WU2 WU1 —; finds "a circle within the feature" "$boat" "circle	CAT-1/WU1, CAT-1/WU2"
+fplan "Cats/CAT-3 Reed" "$so" acme/demo "src/d.js"; funits "Cats/CAT-3 Reed" CAT-2/WU1; funits "$pond" CAT-3/WU1; publish
+funits "$boat" CAT-2; finds "a circle of other features only" "$boat"
+rm "$C/a/$pond/"*Breakdown.md; rm -r "$C/a/Cats/CAT-3 Reed"; publish; finds "a whole feature that isn't split leads nowhere" "$boat"
+
+# Who waits, and the overview
+heron="Cats/CAT-4 Heron" frog="Cats/CAT-5 Frog" newt="Cats/CAT-10 Newt"
+fplan "$boat" "$so" acme/demo "src/a.js src/b.js"; funits "$boat" — WU1
+fplan "$pond" "Signed off 2026-01-03 · **Revision:** 1" acme/demo "src/a.js" 'CAT-1 | after | `src/a.js`' "CAT-1 | needs | A mast"; funits "$pond" — CAT-1/WU1 "WU1, CAT-1"
+fplan "$heron" "Shipped 2026-01-02" - - "CAT-1 | needs | A mast"
+fplan "$frog" "$so" acme/gone "src/a.js"; funits "$frog" — CAT-1/WU2; sed -i 's#acme/demo#acme/gone#' "$C/a/$frog/"*Breakdown.md
+fplan "$newt" "Draft" acme/demo - "CAT-1 | needs | A mast" "CAT-7 | needs | A tail"
+fplan "$kennel" "Draft" acme/demo "src/b.js" 'CAT-1 | undecided | `src/b.js`'; publish
+expect "an older checkout" 0 git -C "$C/a" reset -q --hard HEAD~1; before=$(git -C "$C/a" rev-parse HEAD)
+lists "who waits, also in other ways than with a row" "CAT-10	$newt	robin	needs	-
+CAT-2	$pond	robin	after, needs	WU2, WU3
+CAT-5	$frog	robin	-	WU2" waiting "$C/a" CAT-1
+lists "nobody waits" "" waiting "$C/a" DOG-1
+mv "$U/page-1.json" "$T/page-1.json"; pulls "81 merged CAT-1 WU1" "82 open CAT-2 WU1"
+cat >"$T/dogs" <<EOF
+feature	Dogs	DOG-1 Kennel	Draft	robin
+link	undecided	$boat	\`src/b.js\`
+clash	CAT-1	$boat	Signed off 2026-01-01	robin	src/b.js
+EOF
+cat >"$T/cats" <<EOF
+feature	Cats	CAT-1 Boat	Signed off 2026-01-01	robin
+link	before	$pond	\`src/a.js\`
+clash	DOG-1	$kennel	Draft	robin	src/b.js
+unit	WU1	done	https://example.test/81
+unit	WU2	ready	-
+feature	Cats	CAT-2 Pond	Signed off 2026-01-03	robin
+link	after	$boat	\`src/a.js\`
+link	needs	$boat	A mast
+unit	WU1	in-review	https://example.test/82
+unit	WU2	ready	-
+unit	WU3	waiting	-
+unit	# WU3 waits for CAT-1, Boat: 1 of 2 units are merged
+feature	Cats	CAT-4 Heron	Shipped 2026-01-02	robin
+feature	Cats	CAT-5 Frog	Signed off 2026-01-01	robin
+unread	can't read page 1 of the pull requests of acme/gone: gh: Not Found (HTTP 404)
+feature	Cats	CAT-10 Newt	Draft	robin
+link	needs	$boat	A mast
+link	needs	CAT-7	A tail
+files	this plan has no list of files yet
+EOF
+lists "the overview of a project goes on past a feature that can't be read" "$(cat "$T/cats")" overview "$C/a" Cats
+lists "the overview of all projects" "$(cat "$T/cats" "$T/dogs")" overview "$C/a"
+[ -z "$(git -C "$C/a" status --porcelain)" ] && [ "$(git -C "$C/a" rev-parse HEAD)" = "$before" ] && ok "nothing is changed or saved" || bad "nothing is changed or saved" "$(git -C "$C/a" status --porcelain)"
+expect "a project that doesn't exist" 2 features overview "$C/a" Birds; has "says so" "$T/out" "no project Birds"
+mkdir "$C/a/Birds"; echo "- An idea" >"$C/a/Birds/Ideas.md"; publish; git -C "$C/a" pull -q --rebase origin main 2>/dev/null; publish
+lists "a project that has only ideas" "" overview "$C/a" Birds
+mv "$C/origin.git" "$C/away.git"; expect "plans that can't be fetched" 2 features check "$C/a/$boat"; has "says so" "$T/out" "can't read main"; mv "$C/away.git" "$C/origin.git"
+mv "$T/page-1.json" "$U/page-1.json"
+
 echo "# ship-plan.sh"
 SH="$S/ship-plan.sh"
 DL="$T/ship/Map"; mkdir -p "$DL"; DP="$DL/Map - Tech Plan.md" DD="$DL/Map - Decisions.md"
