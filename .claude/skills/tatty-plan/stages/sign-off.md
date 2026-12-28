@@ -28,6 +28,10 @@ applied, before section 3.
 
 ## 2. Ask for sign-off
 
+Run `features.sh check "<plan folder>"` first. A clash that came up since the design
+was agreed is asked and written down before you go on, as `SKILL.md`, **Other
+features**, says.
+
 No blocking proposal and no blocking question may be open. Set Sign-off to
 `In progress`, save, and send one message that a phone can show without much
 scrolling:
@@ -92,8 +96,13 @@ the plan is completed in a version that waits. Read "The second approval" in
    get their sign-off on the change. Never settle it quietly.
    Small details that were filled in, such as the wording of a message, need no
    new sign-off, but list them in the next message so that they can be changed.
-3. **The rest.** Fill in **Affected Files** and **Open Items**. Write **In short**: three to five plain
+3. **The rest.** Correct **Affected Files**, so that it names every file of the full
+   steps, and fill in **Open Items**. Write **In short**: three to five plain
    sentences that add nothing, ending with the IDs they cover.
+
+   Then run `features.sh check "<plan folder>"` again. Ask about a clash that is new
+   before step 5, as `SKILL.md`, **Other features**, says. The Status stays `Draft`
+   until it has a row.
 4. **Check.** Fix every problem:
    - `verify-refs.sh --ref "$BASE_SHA" --only-problems "<plan>"`
    - `check-planning-ids.sh --md "<plan>"`
