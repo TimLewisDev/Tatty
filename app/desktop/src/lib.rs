@@ -7,7 +7,10 @@ use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use github_plans::{Plans, Problem, RepositoryProblem, SignIn, Updated};
-use plan_reader::{FeatureDocuments, Link, LinkKind, Other, Progress, PullRequests, Status};
+use plan_reader::{
+    Checks, Conflict, FeatureDocuments, FeatureProgress, Link, LinkKind, Other, Progress, Project,
+    PullRequests, Status, Unit, UnitState, Wait,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
@@ -48,6 +51,42 @@ struct ProgressView {
     as_of: Option<u64>,
     /// The access that is missing to bring it up to date.
     access: Option<String>,
+}
+
+/// A feature that is opened.
+#[derive(Serialize)]
+struct OpenedView {
+    #[serde(flatten)]
+    documents: FeatureDocuments,
+    /// How far its build is, if it is signed off.
+    progress: Option<OpenedProgressView>,
+}
+
+#[derive(Serialize)]
+struct OpenedProgressView {
+    /// The same as in the list.
+    line: ProgressView,
+    /// Why the last try to bring it up to date failed, in words.
+    failure: Option<String>,
+    /// The access that the person has to give for it.
+    unread: Option<UnreadView>,
+    /// In the order of the breakdown. Empty if there is no progress to show.
+    units: Vec<UnitView>,
+}
+
+#[derive(Serialize)]
+struct UnitView {
+    /// The code that leads to its section.
+    id: String,
+    name: String,
+    /// How far it is, in words.
+    state: &'static str,
+    /// What it waits for, and how its pull request is, in words.
+    lines: Vec<String>,
+    /// The boxes that the person still has to check.
+    left: Vec<String>,
+    /// The page of its pull request.
+    address: Option<String>,
 }
 
 /// Why pull requests couldn't be read, by repository.
@@ -124,17 +163,20 @@ async fn plans(app: AppHandle) -> View {
     with_plans(app, |plans| view(plans, None)).await
 }
 
-/// Every document of a feature on this device, and `None` if it isn't there. Doesn't
-/// wait for an update.
+/// Every document of a feature on this device, with how far its build is, and `None` if
+/// it isn't there. Doesn't wait for an update.
 #[tauri::command]
 async fn read_feature(
     app: AppHandle,
     project: String,
     feature: String,
-) -> Result<Option<FeatureDocuments>, String> {
+) -> Result<Option<OpenedView>, String> {
     with_plans(app, move |plans| {
+        // Got first, because nothing else may be asked for while the folder is lent.
+        let pulls = plans.pull_requests();
+        let problems = plans.progress_problems();
         plans.read(|folder| match folder {
-            Some(folder) => plan_reader::read_feature(folder, &project, &feature),
+            Some(folder) => open(folder, &project, &feature, &pulls, &problems),
             None => Ok(None),
         })
     })
@@ -373,6 +415,32 @@ fn read(
     Ok((views.collect(), has_plan))
 }
 
+/// A feature in a folder with its documents and its progress, if it is there.
+fn open(
+    folder: &Path,
+    project: &str,
+    feature: &str,
+    pulls: &PullRequests,
+    problems: &Problems,
+) -> io::Result<Option<OpenedView>> {
+    let Some(documents) = plan_reader::read_feature(folder, project, feature)? else {
+        return Ok(None);
+    };
+    // All of them, because a unit can wait for another feature.
+    let projects = plan_reader::read_plans(folder, pulls)?;
+    let progress = projects
+        .iter()
+        .filter(|found| found.name == project)
+        .flat_map(|found| &found.features)
+        .find(|found| found.name == feature)
+        .and_then(|found| found.progress.as_ref())
+        .map(|progress| opened_progress_view(progress, &projects, problems));
+    Ok(Some(OpenedView {
+        documents,
+        progress,
+    }))
+}
+
 /// Why the plans on this device can't be read.
 fn unreadable_text(reason: &io::Error) -> String {
     format!("Tatty can't read its copy of the plans: {reason}.")
@@ -490,6 +558,124 @@ fn progress_view(progress: &Progress, problems: &Problems) -> ProgressView {
         text: parts.join(" · "),
         as_of: (!progress.current).then_some(progress.got * 1000),
         access: lacks_access.then(|| format!("needs access to {repository}")),
+    }
+}
+
+fn opened_progress_view(
+    progress: &Progress,
+    projects: &[Project],
+    problems: &Problems,
+) -> OpenedProgressView {
+    let (repository, known) = match progress {
+        Progress::NotSplit | Progress::Unreadable(_) => (None, None),
+        Progress::Unknown { repository } => (Some(repository), None),
+        Progress::Known(known) => (Some(&known.repository), Some(known)),
+    };
+    let problem = repository.and_then(|name| Some((name, problems.get(name)?)));
+    let failure = match problem {
+        // Without older progress, the line gives the reason.
+        Some((repository, RepositoryProblem::Other(problem))) if known.is_some() => {
+            let reason = problem_text(problem, Some(repository));
+            let reason = reason.trim_end_matches('.');
+            Some(format!("The last update failed: {reason}"))
+        }
+        _ => None,
+    };
+    let units = known.map_or(&[][..], |known| &known.units);
+    OpenedProgressView {
+        line: progress_view(progress, problems),
+        failure,
+        unread: problem.and_then(|(name, problem)| unread_view(name.clone(), problem)),
+        units: units
+            .iter()
+            .map(|unit| unit_view(unit, units, projects))
+            .collect(),
+    }
+}
+
+/// A unit in words. The state decides what is shown, because the library also says
+/// what a unit waits for once it is being built, for example.
+fn unit_view(unit: &Unit, units: &[Unit], projects: &[Project]) -> UnitView {
+    let state = match unit.state {
+        UnitState::Waiting => "Waiting",
+        UnitState::Ready => "Ready to start",
+        UnitState::Building => "Being built",
+        UnitState::OutOfDate => "Being built from an older version of the plan",
+        UnitState::NeedsFix => "Needs a fix",
+        UnitState::WaitsForYou => "Waits for you to merge",
+        UnitState::MergesByItself => "Merges by itself once its checks pass",
+        UnitState::Merged => "Merged",
+    };
+    let finished = matches!(
+        unit.state,
+        UnitState::NeedsFix | UnitState::WaitsForYou | UnitState::MergesByItself
+    );
+
+    let mut lines = Vec::new();
+    if unit.state == UnitState::Waiting {
+        let waits = unit
+            .waits
+            .iter()
+            .map(|wait| wait_text(wait, units, projects));
+        lines.push(format!(
+            "Waits for {}",
+            waits.collect::<Vec<_>>().join(" · ")
+        ));
+    }
+    match &unit.checks {
+        None => {}
+        Some(Checks::None) => lines.push("No checks".into()),
+        Some(Checks::Running) => lines.push("Checks are running".into()),
+        Some(Checks::Passed) => lines.push("Checks passed".into()),
+        Some(Checks::Failed(names)) => lines.push(format!("Failed: {}", names.join(" · "))),
+    }
+    match unit.conflict {
+        Some(Conflict::Yes) if finished => lines.push("Conflicts with the base branch".into()),
+        Some(Conflict::Unknown) if finished => {
+            lines.push("GitHub is still working out whether it conflicts".into());
+        }
+        _ => {}
+    }
+
+    UnitView {
+        id: unit.id.clone(),
+        name: unit_name(&unit.id, units),
+        state,
+        lines,
+        left: match unit.state {
+            UnitState::WaitsForYou => unit.left.clone(),
+            _ => Vec::new(),
+        },
+        address: unit.address.clone(),
+    }
+}
+
+/// The name of one of these units, or its ID if no name is known.
+fn unit_name(id: &str, units: &[Unit]) -> String {
+    let unit = units.iter().find(|unit| unit.id == id);
+    let name = unit.map(|unit| unit.name.as_str());
+    name.filter(|name| !name.is_empty()).unwrap_or(id).into()
+}
+
+/// What a unit waits for. `units` are those of its own feature.
+fn wait_text(wait: &Wait, units: &[Unit], projects: &[Project]) -> String {
+    match wait {
+        Wait::Unit(id) => unit_name(id, units),
+        Wait::Feature { name, unit: None } => name.clone(),
+        Wait::Feature {
+            name,
+            unit: Some(id),
+        } => {
+            let mut features = projects.iter().flat_map(|project| &project.features);
+            let other = features.find(|feature| feature.name == *name);
+            let units = match other.and_then(|feature| feature.progress.as_ref()) {
+                Some(Progress::Known(FeatureProgress { units, .. })) => units.as_slice(),
+                _ => &[],
+            };
+            format!("{name} ({})", unit_name(id, units))
+        }
+        Wait::GoAhead => "the go-ahead".into(),
+        Wait::Approval(_) => "the approval of a change to the plan".into(),
     }
 }
 
