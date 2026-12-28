@@ -157,8 +157,15 @@ header button {
   background: var(--shade);
 }
 
-.status {
+.status,
+.relation {
   opacity: 0.75;
+}
+
+/* A line of its own under the name and the status. */
+.relation {
+  flex-basis: 100%;
+  font-size: 0.875em;
 }
 
 #bar {

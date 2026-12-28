@@ -14,7 +14,7 @@ The code is in [`app/`](../app), a Rust workspace with three packages:
 
 | Package | Does |
 |---|---|
-| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, and puts them in order. Reads a feature's documents into parts, works out where their links lead, and finds what each code such as `R12` says |
+| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, puts them in order, and works out how they relate. Reads a feature's documents into parts, works out where their links lead, and finds what each code such as `R12` says |
 | [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans from there and keeps a copy that survives a failed update |
 | [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it. The same package also builds for Android |
 
@@ -186,6 +186,33 @@ A stage or date that can't be read is left out, and the rest is shown. The skill
 own the format of the status line, so two tests read the status lines in the
 skills' own [templates](../.claude/skills/tatty-common/templates). They fail when
 the format changes and the app doesn't.
+
+**Lines under a feature say what it waits for and clashes with.** Two features clash
+when both change the same file. Only drafts and signed-off features have such lines:
+
+| Shown | When |
+|---|---|
+| `Waits for ABC-2 Big map` | This feature needs the other one |
+| `Waits for ABC-2 Big map, which was dropped` | The same, but the other one was given up |
+| `Waits for ABC-2, which isn't in your plans` | It waits for a feature that the app can't find |
+| `Waits for ABC-2 Big map, same files` | The two clash, and this one waits |
+| `Goes before ABC-5 Small map, same files` | The two clash, and the other one waits |
+| `Clashes with ABC-2 Big map, both go ahead` | The two clash, and neither waits |
+| `Clashes with ABC-2 Big map, not decided yet` | The two clash, and nobody has decided who goes first |
+
+- The lines come from the table [Other Features](plan-files.md#links-to-other-features)
+  in the plans. The app shows what the plans say and compares nothing itself, so a
+  clash that no planning thread has looked at yet isn't shown.
+- A clash is shown under both features, also when only one of the two plans names it.
+- **A line disappears once the other feature has shipped.** The app can't see pull
+  requests, so a wait stays until then, even if the part that this feature waits for
+  is merged already.
+- A row of the table that can't be read is left out. The feature is still listed.
+- Claude can see the pull requests, so its overview of the features knows more than
+  the app.
+
+The skills own the format of this table too, and a test reads the one in their
+template for plans.
 
 ## Opening and reading
 

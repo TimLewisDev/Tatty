@@ -1,5 +1,5 @@
-//! Finds the features in a plans folder, and reads each plan's status and each
-//! feature's documents. The folder is laid out as
+//! Finds the features in a plans folder, and reads each plan's status, how the
+//! features relate, and each feature's documents. The folder is laid out as
 //! `<project>/<feature>/<feature> - Tech Plan.md`.
 
 mod codes;
@@ -117,6 +117,55 @@ impl Status {
 pub struct Feature {
     pub name: String,
     pub status: Status,
+    pub links: Vec<Link>,
+}
+
+/// How a feature relates to another one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub kind: LinkKind,
+    /// The other feature's name, or only its identifier if it isn't there.
+    pub feature: String,
+    pub other: Other,
+}
+
+/// What a link says. Links are listed in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LinkKind {
+    /// This feature needs the other one.
+    Needs,
+    /// Both change the same files, and this one waits.
+    After,
+    /// Both change the same files, and the other one waits.
+    Before,
+    /// Both change the same files, and both go ahead.
+    Beside,
+    /// Both change the same files, and nobody has decided yet.
+    Undecided,
+}
+
+/// What has become of the other feature. A shipped one has no links.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Other {
+    Unfinished,
+    Dropped,
+    Missing,
+}
+
+/// A row of a plan's table of other features.
+struct LinkRow {
+    /// The other feature's identifier.
+    other: String,
+    /// Never `Before`, which only the other feature's plan can lead to.
+    kind: LinkKind,
+    files: Vec<String>,
+}
+
+/// A feature whose links aren't worked out yet, with the rows of its plan.
+struct Plan {
+    name: String,
+    status: Status,
+    rows: Vec<LinkRow>,
 }
 
 /// A project and its features, of which there is at least one.
@@ -134,26 +183,145 @@ pub struct Project {
 /// number, and then the others by name. Capitals make no difference to the order
 /// of names. A plan that is missing or can't be read has an unknown status. Fails
 /// when [`feature_folders`] does.
+///
+/// Drafts and signed-off features have links to the features they need or clash
+/// with, also in other projects. A clash that only one of the two plans names is a
+/// link of both. There are no links to shipped features, and to a dropped one only
+/// if it is needed. A row that can't be read is passed over.
 pub fn read_plans(root: &Path) -> io::Result<Vec<Project>> {
-    let mut projects: BTreeMap<_, Vec<Feature>> = BTreeMap::new();
+    let mut projects: BTreeMap<_, Vec<Plan>> = BTreeMap::new();
     for folder in feature_folders(root)? {
-        let status = fs::read_to_string(plan_file(&folder.path, &folder.name))
-            .map_or(Status::Unknown, |text| Status::from_plan(&text));
+        let (status, rows) = fs::read_to_string(plan_file(&folder.path, &folder.name))
+            .map_or((Status::Unknown, Vec::new()), |text| {
+                (Status::from_plan(&text), link_rows(&text))
+            });
         projects
             .entry(name_order(&folder.project))
             .or_default()
-            .push(Feature {
+            .push(Plan {
                 name: folder.name,
                 status,
+                rows,
             });
     }
+    for plans in projects.values_mut() {
+        plans.sort_by_cached_key(|p| (status_order(&p.status), feature_order(&p.name)));
+    }
+    let all: Vec<&Plan> = projects.values().flatten().collect();
     Ok(projects
-        .into_iter()
-        .map(|((_, name), mut features)| {
-            features.sort_by_cached_key(|f| (status_order(&f.status), feature_order(&f.name)));
-            Project { name, features }
+        .iter()
+        .map(|((_, name), plans)| Project {
+            name: name.clone(),
+            features: plans
+                .iter()
+                .map(|plan| Feature {
+                    name: plan.name.clone(),
+                    status: plan.status.clone(),
+                    links: links(plan, &all),
+                })
+                .collect(),
         })
         .collect())
+}
+
+/// The rows under "Other Features" in the text of a plan file. Any line there that
+/// isn't such a row is passed over.
+fn link_rows(text: &str) -> Vec<LinkRow> {
+    text.lines()
+        .skip_while(|line| line.trim_end() != "## Other Features")
+        .skip(1)
+        .take_while(|line| !line.starts_with("## "))
+        .filter_map(link_row)
+        .collect()
+}
+
+fn link_row(line: &str) -> Option<LinkRow> {
+    let mut cells = line.trim().strip_prefix('|')?.splitn(3, '|').map(str::trim);
+    let other = cells.next().filter(|cell| is_identifier(cell))?;
+    let kind = match cells.next()? {
+        "needs" => LinkKind::Needs,
+        "after" => LinkKind::After,
+        "beside" => LinkKind::Beside,
+        "undecided" => LinkKind::Undecided,
+        _ => return None,
+    };
+    // Every second piece is between backticks.
+    let files = cells.next().unwrap_or("").split('`').skip(1).step_by(2);
+    Some(LinkRow {
+        other: other.to_owned(),
+        kind,
+        files: files.map(str::to_owned).collect(),
+    })
+}
+
+/// The links of one feature, from its own rows and from those that name it.
+fn links(plan: &Plan, all: &[&Plan]) -> Vec<Link> {
+    if !matches!(plan.status, Status::Draft { .. } | Status::SignedOff { .. }) {
+        return Vec::new();
+    }
+    let mut links = Vec::new();
+    for row in &plan.rows {
+        match all.iter().find(|other| row.names(other)) {
+            Some(other) if row.is_settled(plan, other) => {}
+            Some(other) => links.extend(link(row.kind, other)),
+            // Whoever isn't there can't clash, but can still be waited for.
+            None if matches!(row.kind, LinkKind::Needs | LinkKind::After) => links.push(Link {
+                kind: row.kind,
+                feature: row.other.clone(),
+                other: Other::Missing,
+            }),
+            None => {}
+        }
+    }
+    for other in all {
+        for row in other.rows.iter().filter(|row| row.names(plan)) {
+            let kind = match row.kind {
+                LinkKind::Needs => continue,
+                LinkKind::After => LinkKind::Before,
+                kind => kind,
+            };
+            if !row.is_settled(other, plan) {
+                links.extend(link(kind, other));
+            }
+        }
+    }
+    links.sort_by_cached_key(|link| (link.kind, feature_order(&link.feature)));
+    links.dedup();
+    links
+}
+
+/// The link to a feature that is there, unless its status leaves nothing to say.
+fn link(kind: LinkKind, other: &Plan) -> Option<Link> {
+    let state = match other.status {
+        Status::Shipped { .. } => return None,
+        Status::Dropped { .. } if kind == LinkKind::Needs => Other::Dropped,
+        Status::Dropped { .. } => return None,
+        _ => Other::Unfinished,
+    };
+    Some(Link {
+        kind,
+        feature: other.name.clone(),
+        other: state,
+    })
+}
+
+impl LinkRow {
+    fn names(&self, plan: &Plan) -> bool {
+        identifier(&plan.name) == Some(self.other.as_str())
+    }
+
+    /// Whether this is an undecided row of `plan` about `other`, and the two plans
+    /// have decided about all its files since. A row without files stays undecided.
+    fn is_settled(&self, plan: &Plan, other: &Plan) -> bool {
+        let decided = |file: &String| {
+            let here = plan.rows.iter().filter(|row| row.names(other));
+            let there = other.rows.iter().filter(|row| row.names(plan));
+            here.chain(there).any(|row| {
+                matches!(row.kind, LinkKind::After | LinkKind::Beside) && row.files.contains(file)
+            })
+        };
+        self.kind == LinkKind::Undecided && !self.files.is_empty() && self.files.iter().all(decided)
+    }
 }
 
 /// Sorts by name, ignoring capitals. The name itself settles a tie, so that two
@@ -168,18 +336,26 @@ fn feature_order(name: &str) -> (bool, Option<u64>, (String, String)) {
     (number.is_none(), number, name_order(name))
 }
 
-/// The number in a name that starts like "GDN-4 ": two to five capital letters,
-/// a hyphen, digits and a space.
+/// The number in a name that starts with an identifier.
 fn feature_number(name: &str) -> Option<u64> {
-    let (identifier, _) = name.split_once(' ')?;
-    let (letters, digits) = identifier.split_once('-')?;
-    let is_identifier = (2..=5).contains(&letters.len())
-        && letters.bytes().all(|byte| byte.is_ascii_uppercase())
-        && digits.bytes().all(|byte| byte.is_ascii_digit());
-    if !is_identifier {
-        return None;
-    }
+    let (_, digits) = identifier(name)?.split_once('-')?;
     digits.parse().ok()
+}
+
+/// The identifier in a name that starts with one and a space, like "GDN-4 ".
+fn identifier(name: &str) -> Option<&str> {
+    let (word, _) = name.split_once(' ')?;
+    is_identifier(word).then_some(word)
+}
+
+/// Whether `word` is two to five capital letters, a hyphen and digits.
+fn is_identifier(word: &str) -> bool {
+    word.split_once('-').is_some_and(|(letters, digits)| {
+        (2..=5).contains(&letters.len())
+            && letters.bytes().all(|byte| byte.is_ascii_uppercase())
+            && !digits.is_empty()
+            && digits.bytes().all(|byte| byte.is_ascii_digit())
+    })
 }
 
 fn status_order(status: &Status) -> u8 {
@@ -255,6 +431,24 @@ mod tests {
                 &format!("{project}/{name}/{name} - Tech Plan.md"),
                 format!("# {name}\n\n- **Status:** {status}\n").as_bytes(),
             );
+        }
+
+        /// Adds a feature to "Garden" whose plan has this status and these rows.
+        fn linked(&self, name: &str, status: &str, rows: &[&str]) {
+            let table = [
+                &["| Feature | Link | Files or reason |", "|---|---|---|"],
+                rows,
+            ]
+            .concat();
+            let status = format!("{status}\n\n## Other Features\n{}", table.join("\n"));
+            self.plan("Garden", name, &status);
+        }
+
+        /// The links of the feature `name`.
+        fn links(&self, name: &str) -> Vec<Link> {
+            let projects = read_plans(&self.0).unwrap();
+            let mut features = projects.into_iter().flat_map(|p| p.features);
+            features.find(|f| f.name == name).unwrap().links
         }
 
         /// What `feature_folders` finds, as sorted (project, name, has_plan).
@@ -493,12 +687,16 @@ mod tests {
         );
     }
 
+    /// The path of one of the skills' templates.
+    fn template(file: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.claude/skills/tatty-common/templates")
+            .join(file)
+    }
+
     /// Every status in one of the skills' templates, dated 2025-03-14.
     fn template_statuses(file: &str) -> Vec<Status> {
-        let template = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.claude/skills/tatty-common/templates")
-            .join(file);
-        fs::read_to_string(template)
+        fs::read_to_string(template(file))
             .unwrap()
             .lines()
             .filter(|line| line.starts_with("- **Status:**"))
@@ -548,6 +746,7 @@ mod tests {
             features: vec![Feature {
                 name: name.into(),
                 status,
+                links: Vec::new(),
             }],
         };
         assert_eq!(
@@ -672,5 +871,289 @@ mod tests {
             .features
             .iter()
             .all(|f| f.status == Status::Unknown));
+    }
+
+    /// A link to a feature that is unfinished.
+    fn to(kind: LinkKind, feature: &str) -> Link {
+        Link {
+            kind,
+            feature: feature.into(),
+            other: Other::Unfinished,
+        }
+    }
+
+    #[test]
+    fn reads_each_kind_of_link_in_order() {
+        let root = TempFolder::new();
+        for name in ["GDN-2 Pond", "GDN-3 Beds", "GDN-4 Paths", "GDN-10 Shed"] {
+            root.linked(name, "Draft", &[]);
+        }
+        root.linked(
+            "GDN-5 Watering",
+            "Signed off 2025-03-14",
+            &[
+                "| GDN-4 | undecided | `map.txt` · asked: GDN-4 goes after this one |",
+                "| GDN-3 | beside | `map.txt` |",
+                "| GDN-2 | after | `map.txt`, `tap.txt` |",
+                "| GDN-10 | needs | a place for the hose |",
+                "| GDN-2 | needs | water |",
+            ],
+        );
+        assert_eq!(
+            root.links("GDN-5 Watering"),
+            [
+                to(LinkKind::Needs, "GDN-2 Pond"),
+                to(LinkKind::Needs, "GDN-10 Shed"),
+                to(LinkKind::After, "GDN-2 Pond"),
+                to(LinkKind::Beside, "GDN-3 Beds"),
+                to(LinkKind::Undecided, "GDN-4 Paths"),
+            ]
+        );
+    }
+
+    #[test]
+    fn shows_a_clash_from_the_other_side_too() {
+        let root = TempFolder::new();
+        for name in ["GDN-2 Pond", "GDN-3 Beds", "GDN-4 Paths", "GDN-6 Shed"] {
+            root.linked(name, "Draft", &[]);
+        }
+        root.linked(
+            "GDN-5 Watering",
+            "Draft",
+            &[
+                "| GDN-2 | after | `map.txt` |",
+                "| GDN-3 | beside | `map.txt` |",
+                "| GDN-4 | undecided | `map.txt` |",
+                "| GDN-6 | needs | a place for the hose |",
+            ],
+        );
+        let watering = |kind| [to(kind, "GDN-5 Watering")];
+        assert_eq!(root.links("GDN-2 Pond"), watering(LinkKind::Before));
+        assert_eq!(root.links("GDN-3 Beds"), watering(LinkKind::Beside));
+        assert_eq!(root.links("GDN-4 Paths"), watering(LinkKind::Undecided));
+        assert_eq!(root.links("GDN-6 Shed"), []);
+    }
+
+    #[test]
+    fn links_features_of_different_projects() {
+        let root = TempFolder::new();
+        root.plan("Kitchen", "KIT-1 Herbs", "Draft");
+        root.linked("GDN-1 Beds", "Draft", &["| KIT-1 | after | `map.txt` |"]);
+        assert_eq!(
+            root.links("KIT-1 Herbs"),
+            [to(LinkKind::Before, "GDN-1 Beds")]
+        );
+        assert_eq!(
+            root.links("GDN-1 Beds"),
+            [to(LinkKind::After, "KIT-1 Herbs")]
+        );
+    }
+
+    #[test]
+    fn says_the_same_link_once() {
+        let root = TempFolder::new();
+        root.linked(
+            "GDN-1 Beds",
+            "Draft",
+            &[
+                "| GDN-2 | beside | `map.txt` |",
+                "| GDN-2 | beside | `tap.txt` |",
+            ],
+        );
+        root.linked("GDN-2 Pond", "Draft", &["| GDN-1 | beside | `map.txt` |"]);
+        assert_eq!(
+            root.links("GDN-1 Beds"),
+            [to(LinkKind::Beside, "GDN-2 Pond")]
+        );
+        assert_eq!(
+            root.links("GDN-2 Pond"),
+            [to(LinkKind::Beside, "GDN-1 Beds")]
+        );
+    }
+
+    #[test]
+    fn an_answer_for_all_files_wins_over_an_undecided_row() {
+        let root = TempFolder::new();
+        root.linked(
+            "GDN-1 Beds",
+            "Draft",
+            &[
+                "| GDN-2 | undecided | `map.txt`, `tap.txt` |",
+                "| GDN-2 | beside | `map.txt` |",
+            ],
+        );
+        root.linked("GDN-2 Pond", "Draft", &["| GDN-1 | after | `tap.txt` |"]);
+        assert_eq!(
+            root.links("GDN-1 Beds"),
+            [
+                to(LinkKind::Before, "GDN-2 Pond"),
+                to(LinkKind::Beside, "GDN-2 Pond"),
+            ]
+        );
+        assert_eq!(
+            root.links("GDN-2 Pond"),
+            [
+                to(LinkKind::After, "GDN-1 Beds"),
+                to(LinkKind::Beside, "GDN-1 Beds"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_row_stays_undecided_until_all_its_files_are_answered() {
+        let root = TempFolder::new();
+        root.linked(
+            "GDN-1 Beds",
+            "Draft",
+            &[
+                "| GDN-2 | undecided | `map.txt`, `tap.txt` |",
+                "| GDN-2 | needs | `tap.txt` |",
+                "| GDN-3 | after | `tap.txt` |",
+                "| GDN-3 | undecided | no file is named |",
+            ],
+        );
+        root.linked("GDN-2 Pond", "Draft", &["| GDN-1 | after | `map.txt` |"]);
+        root.linked("GDN-3 Shed", "Draft", &[]);
+        assert_eq!(
+            root.links("GDN-2 Pond"),
+            [
+                to(LinkKind::After, "GDN-1 Beds"),
+                to(LinkKind::Undecided, "GDN-1 Beds"),
+            ]
+        );
+        assert_eq!(
+            root.links("GDN-3 Shed"),
+            [
+                to(LinkKind::Before, "GDN-1 Beds"),
+                to(LinkKind::Undecided, "GDN-1 Beds"),
+            ]
+        );
+    }
+
+    /// One row of each kind about the feature with this identifier.
+    fn rows_about(identifier: &str) -> [String; 4] {
+        ["needs", "after", "beside", "undecided"]
+            .map(|word| format!("| {identifier} | {word} | `{word}.txt` |"))
+    }
+
+    #[test]
+    fn leaves_out_links_to_a_shipped_feature() {
+        let root = TempFolder::new();
+        let about_pond = rows_about("GDN-2");
+        root.linked("GDN-1 Beds", "Draft", &about_pond.each_ref().map(|r| &**r));
+        root.linked(
+            "GDN-2 Pond",
+            "Shipped 2025-03-14",
+            &["| GDN-1 | after | `map.txt` |"],
+        );
+        assert_eq!(root.links("GDN-1 Beds"), []);
+        assert_eq!(root.links("GDN-2 Pond"), []);
+    }
+
+    #[test]
+    fn keeps_only_a_need_for_a_dropped_feature() {
+        let root = TempFolder::new();
+        let about_pond = rows_about("GDN-2");
+        root.linked("GDN-1 Beds", "Draft", &about_pond.each_ref().map(|r| &**r));
+        root.linked(
+            "GDN-2 Pond",
+            "Dropped 2025-03-14",
+            &["| GDN-1 | after | `map.txt` |"],
+        );
+        assert_eq!(
+            root.links("GDN-1 Beds"),
+            [Link {
+                kind: LinkKind::Needs,
+                feature: "GDN-2 Pond".into(),
+                other: Other::Dropped,
+            }]
+        );
+        assert_eq!(root.links("GDN-2 Pond"), []);
+    }
+
+    #[test]
+    fn names_a_missing_feature_that_is_waited_for() {
+        let root = TempFolder::new();
+        let about_pond = rows_about("GDN-2");
+        root.linked("GDN-1 Beds", "Draft", &about_pond.each_ref().map(|r| &**r));
+        // It starts with other digits, so it is another feature.
+        root.linked("GDN-20 Fence", "Draft", &[]);
+        let missing = |kind| Link {
+            kind,
+            feature: "GDN-2".into(),
+            other: Other::Missing,
+        };
+        assert_eq!(
+            root.links("GDN-1 Beds"),
+            [missing(LinkKind::Needs), missing(LinkKind::After)]
+        );
+    }
+
+    #[test]
+    fn a_feature_with_an_unknown_status_counts_as_unfinished() {
+        let root = TempFolder::new();
+        root.linked("GDN-1 Beds", "Draft", &["| GDN-2 | needs | water |"]);
+        root.linked("GDN-2 Pond", "Paused", &["| GDN-1 | after | `map.txt` |"]);
+        assert_eq!(
+            root.links("GDN-1 Beds"),
+            [
+                to(LinkKind::Needs, "GDN-2 Pond"),
+                to(LinkKind::Before, "GDN-2 Pond"),
+            ]
+        );
+        assert_eq!(root.links("GDN-2 Pond"), []);
+    }
+
+    #[test]
+    fn a_table_that_cannot_be_read_hides_no_feature() {
+        let root = TempFolder::new();
+        root.linked("GDN-2 Pond", "Draft", &[]);
+        root.linked(
+            "GDN-1 Beds",
+            "Draft",
+            &[
+                "| GDN-2 | maybe | `map.txt` |",
+                "| the pond | needs | water |",
+                "| GDN- | needs | water |",
+                "| GDN-2",
+                "GDN-2 | needs | water |",
+                "|",
+                "",
+                "## Constraints",
+                "| GDN-2 | needs | water |",
+            ],
+        );
+        let projects = read_plans(&root.0).unwrap();
+        assert_eq!(names(&projects[0]), ["GDN-1 Beds", "GDN-2 Pond"]);
+        assert!(projects[0].features.iter().all(|f| f.links.is_empty()));
+    }
+
+    #[test]
+    fn reads_links_with_windows_line_endings() {
+        let rows = link_rows(
+            "# Beds\r\n\r\n## Other Features\r\n| GDN-2 | after | `map.txt` |\r\n\r\n## Scope\r\n",
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].other, "GDN-2");
+        assert_eq!(rows[0].kind, LinkKind::After);
+        assert_eq!(rows[0].files, ["map.txt"]);
+    }
+
+    /// Fails when the skills start to write a row that isn't understood here.
+    #[test]
+    fn reads_the_links_in_the_plan_template() {
+        let rows = link_rows(&fs::read_to_string(template("tech-plan.md")).unwrap());
+        let kinds: Vec<_> = rows.iter().map(|row| row.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                LinkKind::Needs,
+                LinkKind::After,
+                LinkKind::Beside,
+                LinkKind::Undecided,
+            ]
+        );
+        let files: Vec<_> = rows.iter().map(|row| row.files.len()).collect();
+        assert_eq!(files, [0, 2, 1, 1]);
     }
 }

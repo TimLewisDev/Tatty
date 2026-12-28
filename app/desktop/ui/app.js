@@ -40,6 +40,13 @@ function setText(place, text) {
   if (place.textContent !== text) place.textContent = text;
 }
 
+/** Draws what a feature waits for or clashes with, as a line of its own. */
+function drawRelation(text) {
+  const line = element("span", text);
+  line.className = "relation";
+  return line;
+}
+
 function drawProject(project) {
   const section = document.createElement("section");
   const features = document.createElement("ul");
@@ -49,7 +56,7 @@ function drawProject(project) {
     const status = element("span", feature.status);
     status.className = "status";
     button.type = "button";
-    button.append(element("span", feature.name), status);
+    button.append(element("span", feature.name), status, ...feature.links.map(drawRelation));
     button.addEventListener("click", () => openFeature(project.name, feature.name, button));
     item.append(button);
     features.append(item);
