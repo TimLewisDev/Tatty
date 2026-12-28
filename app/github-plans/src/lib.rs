@@ -1,5 +1,6 @@
 //! Gets the plans from GitHub and keeps a copy of them on the device, with the pull
-//! requests that tell how far their build is.
+//! requests that tell how far their build is. Also finds and downloads a newer
+//! version of the app.
 //!
 //! Holds no window code, so that any app can use it.
 
@@ -7,9 +8,11 @@ use std::io;
 
 mod copy;
 mod github;
+mod new_version;
 mod plans;
 mod pulls;
 
+pub use new_version::{App, Download, NewVersion, NewVersions};
 pub use plans::{CodeToEnter, Plans, Shown, SignIn, Updated};
 pub use pulls::RepositoryProblem;
 
@@ -40,7 +43,7 @@ pub trait SignInStore: Send + Sync {
     fn clear(&self) -> io::Result<()>;
 }
 
-/// Why the plans or the pull requests could not be updated.
+/// Why the plans, the pull requests or the app could not be updated.
 #[derive(Debug)]
 pub enum Problem {
     SignInEnded,
@@ -49,7 +52,7 @@ pub enum Problem {
     Unreachable,
     /// GitHub answered with something unexpected, in its own words.
     GitHub(String),
-    /// The archive is broken or unsafe.
+    /// The archive is broken or unsafe, or a new version of the app isn't whole.
     Archive(String),
     Device(io::Error),
 }

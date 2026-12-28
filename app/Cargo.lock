@@ -1315,6 +1315,7 @@ dependencies = [
  "plan-reader",
  "serde",
  "serde_json",
+ "sha2",
  "tar",
  "ureq",
 ]
