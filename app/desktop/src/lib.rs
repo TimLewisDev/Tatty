@@ -1,12 +1,13 @@
 mod sign_in_store;
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use github_plans::{Plans, Problem, RepositoryProblem, SignIn, Updated};
-use plan_reader::{FeatureDocuments, Link, LinkKind, Other, PullRequests, Status};
+use plan_reader::{FeatureDocuments, Link, LinkKind, Other, Progress, PullRequests, Status};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
@@ -33,7 +34,24 @@ struct FeatureView {
     status: String,
     /// What it waits for and clashes with, in words.
     links: Vec<String>,
+    /// How far its build is, if it is signed off.
+    progress: Option<ProgressView>,
 }
+
+/// The line about the progress. The page writes the time between the two texts,
+/// because it knows how the person writes one.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProgressView {
+    text: String,
+    /// When it was got, in milliseconds since 1970, if it may be out of date.
+    as_of: Option<u64>,
+    /// The access that is missing to bring it up to date.
+    access: Option<String>,
+}
+
+/// Why pull requests couldn't be read, by repository.
+type Problems = BTreeMap<String, RepositoryProblem>;
 
 /// A code repository that Tatty can't read until the person allows it on GitHub.
 #[derive(Serialize)]
@@ -253,8 +271,9 @@ async fn open_link(app: AppHandle, address: String) -> Result<(), String> {
 /// Turns what is on this device, and how an update went, into what the page draws.
 fn view(plans: &Plans, updated: Option<Result<Updated, Problem>>) -> View {
     let shown = plans.shown();
+    let problems = plans.progress_problems();
     let read = match &shown.folder {
-        Some(folder) => read(folder, &plans.pull_requests()),
+        Some(folder) => read(folder, &plans.pull_requests(), &problems),
         None => Ok((Vec::new(), false)),
     };
     let (projects, has_plan, unreadable) = match read {
@@ -309,8 +328,7 @@ fn view(plans: &Plans, updated: Option<Result<Updated, Problem>>) -> View {
         }),
         repositories,
         no_access,
-        unread: plans
-            .progress_problems()
+        unread: problems
             .into_iter()
             .filter_map(|(repository, problem)| unread_view(repository, &problem))
             .collect(),
@@ -340,12 +358,19 @@ fn unread_view(repository: String, problem: &RepositoryProblem) -> Option<Unread
 }
 
 /// The projects in a folder, and whether any feature there has a plan.
-fn read(folder: &Path, pulls: &PullRequests) -> io::Result<(Vec<ProjectView>, bool)> {
+fn read(
+    folder: &Path,
+    pulls: &PullRequests,
+    problems: &Problems,
+) -> io::Result<(Vec<ProjectView>, bool)> {
     let has_plan = plan_reader::feature_folders(folder)?
         .iter()
         .any(|feature| feature.has_plan);
     let projects = plan_reader::read_plans(folder, pulls)?;
-    Ok((projects.into_iter().map(project_view).collect(), has_plan))
+    let views = projects
+        .into_iter()
+        .map(|project| project_view(project, problems));
+    Ok((views.collect(), has_plan))
 }
 
 /// Why the plans on this device can't be read.
@@ -388,11 +413,14 @@ fn problem_text(problem: &Problem, repository: Option<&str>) -> String {
     }
 }
 
-fn project_view(project: plan_reader::Project) -> ProjectView {
+fn project_view(project: plan_reader::Project, problems: &Problems) -> ProjectView {
     let features = project.features.into_iter().map(|feature| FeatureView {
         name: feature.name,
         status: status_text(&feature.status),
         links: feature.links.iter().map(link_text).collect(),
+        progress: feature
+            .progress
+            .map(|progress| progress_view(&progress, problems)),
     });
     ProjectView {
         name: project.name,
@@ -408,6 +436,60 @@ fn status_text(status: &Status) -> String {
         Status::Shipped { date } => dated("Shipped", date.as_deref()),
         Status::Dropped { date } => dated("Dropped", date.as_deref()),
         Status::Unknown => "Status unknown".into(),
+    }
+}
+
+fn progress_view(progress: &Progress, problems: &Problems) -> ProgressView {
+    let only = |text: String| ProgressView {
+        text,
+        as_of: None,
+        access: None,
+    };
+    let progress = match progress {
+        Progress::NotSplit => return only("Not split into units yet".into()),
+        Progress::Unreadable(reason) => return only(format!("Progress can't be read: {reason}")),
+        Progress::Unknown { repository } => {
+            return only(match problems.get(repository) {
+                None => "Progress not known yet".into(),
+                Some(RepositoryProblem::NotChosen | RepositoryProblem::NotApproved) => {
+                    format!("Tatty needs access to {repository} to show the progress")
+                }
+                Some(RepositoryProblem::Other(problem)) => {
+                    let reason = problem_text(problem, Some(repository));
+                    format!("Progress can't be read: {}", reason.trim_end_matches('.'))
+                }
+            })
+        }
+        Progress::Known(progress) => progress,
+    };
+
+    let all = progress.units.len();
+    let units = if all == 1 { "unit" } else { "units" };
+    let mut parts = vec![format!("{} of {all} {units} merged", progress.merged())];
+    match progress.ready() {
+        0 => {}
+        ready => parts.push(format!("{ready} ready to start")),
+    }
+    match progress.waiting_for_you() {
+        0 => {}
+        1 => parts.push("1 waits for you".into()),
+        several => parts.push(format!("{several} wait for you")),
+    }
+    if !progress.go_ahead {
+        parts.push("Waits for the go-ahead".into());
+    }
+    if progress.approval.is_some() {
+        parts.push("Waits for approval".into());
+    }
+    let repository = &progress.repository;
+    let lacks_access = matches!(
+        problems.get(repository),
+        Some(RepositoryProblem::NotChosen | RepositoryProblem::NotApproved)
+    );
+    ProgressView {
+        text: parts.join(" · "),
+        as_of: (!progress.current).then_some(progress.got * 1000),
+        access: lacks_access.then(|| format!("needs access to {repository}")),
     }
 }
 

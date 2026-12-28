@@ -224,7 +224,8 @@ pub struct Project {
 /// Drafts and signed-off features have links to the features they need or clash
 /// with, also in other projects. A clash that only one of the two plans names is a
 /// link of both. There are no links to shipped features, and to a dropped one only
-/// if it is needed. A row that can't be read is passed over.
+/// if it is needed. A row that can't be read is passed over. A wait is left out under
+/// both features once it is over, as far as `pulls` tells that.
 ///
 /// A signed-off feature has its progress, as far as `pulls` tells it.
 pub fn read_plans(root: &Path, pulls: &PullRequests) -> io::Result<Vec<Project>> {
@@ -248,7 +249,7 @@ pub fn read_plans(root: &Path, pulls: &PullRequests) -> io::Result<Vec<Project>>
                 .map(|plan| Feature {
                     name: plan.name.clone(),
                     status: plan.status.clone(),
-                    links: links(plan, &all),
+                    links: links(plan, &all, pulls),
                     progress: progress::progress(plan, &all, pulls),
                 })
                 .collect(),
@@ -298,8 +299,9 @@ fn link_row(line: &str) -> Option<LinkRow> {
     })
 }
 
-/// The links of one feature, from its own rows and from those that name it.
-fn links(plan: &Plan, all: &[&Plan]) -> Vec<Link> {
+/// The links of one feature, from its own rows and from those that name it. A wait that
+/// is over has none.
+fn links(plan: &Plan, all: &[&Plan], pulls: &PullRequests) -> Vec<Link> {
     if !matches!(plan.status, Status::Draft { .. } | Status::SignedOff { .. }) {
         return Vec::new();
     }
@@ -307,7 +309,12 @@ fn links(plan: &Plan, all: &[&Plan]) -> Vec<Link> {
     for row in &plan.rows {
         match all.iter().find(|other| row.names(other)) {
             Some(other) if row.is_settled(plan, other) => {}
-            Some(other) => links.extend(link(row.kind, other)),
+            Some(other) => {
+                let link = link(row.kind, other);
+                // One that was dropped is still needed.
+                let can_end = |link: &Link| link.other == Other::Unfinished;
+                links.extend(link.filter(|link| !(can_end(link) && row.is_over(plan, all, pulls))));
+            }
             // Whoever isn't there can't clash, but can still be waited for.
             None if matches!(row.kind, LinkKind::Needs | LinkKind::After) => links.push(Link {
                 kind: row.kind,
@@ -324,7 +331,7 @@ fn links(plan: &Plan, all: &[&Plan]) -> Vec<Link> {
                 LinkKind::After => LinkKind::Before,
                 kind => kind,
             };
-            if !row.is_settled(other, plan) {
+            if !row.is_settled(other, plan) && !row.is_over(other, all, pulls) {
                 links.extend(link(kind, other));
             }
         }
@@ -352,6 +359,12 @@ fn link(kind: LinkKind, other: &Plan) -> Option<Link> {
 impl LinkRow {
     fn names(&self, plan: &Plan) -> bool {
         identifier(&plan.name) == Some(self.other.as_str())
+    }
+
+    /// Whether this is a row of `plan` about a wait, and that is over.
+    fn is_over(&self, plan: &Plan, all: &[&Plan], pulls: &PullRequests) -> bool {
+        matches!(self.kind, LinkKind::Needs | LinkKind::After)
+            && progress::no_longer_waits(plan, &self.other, all, pulls)
     }
 
     /// Whether this is an undecided row of `plan` about `other`, and the two plans

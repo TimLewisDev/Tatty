@@ -16,12 +16,17 @@ pub enum Progress {
     /// Its breakdown can't be read, for this reason.
     Unreadable(String),
     /// The pull requests of its repository have never been read.
-    Unknown,
+    Unknown {
+        /// As in [`FeatureProgress`].
+        repository: String,
+    },
     Known(FeatureProgress),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeatureProgress {
+    /// Where it is built, as "owner/name" in small letters.
+    pub repository: String,
     /// In the order of the breakdown. There is at least one.
     pub units: Vec<Unit>,
     /// Whether the build has been approved.
@@ -32,6 +37,28 @@ pub struct FeatureProgress {
     pub got: u64,
     /// Whether the last try to get them went well. `false` before the first one.
     pub current: bool,
+}
+
+impl FeatureProgress {
+    /// How many units are merged.
+    pub fn merged(&self) -> usize {
+        self.count(UnitState::Merged)
+    }
+
+    /// How many units can start now.
+    pub fn ready(&self) -> usize {
+        self.count(UnitState::Ready)
+    }
+
+    /// How many units wait for the person to merge them. One that needs a fix, or that
+    /// merges by itself, doesn't.
+    pub fn waiting_for_you(&self) -> usize {
+        self.count(UnitState::WaitsForYou)
+    }
+
+    fn count(&self, state: UnitState) -> usize {
+        self.units.iter().filter(|unit| unit.state == state).count()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,8 +119,9 @@ pub(crate) fn progress(plan: &Plan, all: &[&Plan], pulls: &PullRequests) -> Opti
         Some(Err(reason)) => return Some(Progress::Unreadable(reason.clone())),
         Some(Ok(breakdown)) => breakdown,
     };
-    let Some(repository) = pulls_of(&breakdown.repository, pulls) else {
-        return Some(Progress::Unknown);
+    let name = breakdown.repository.to_ascii_lowercase();
+    let Some(repository) = pulls.get(&name) else {
+        return Some(Progress::Unknown { repository: name });
     };
     let approval = plan.text.as_deref().and_then(Approval::from_plan);
     let units = breakdown.units.iter().map(|planned| {
@@ -105,6 +133,7 @@ pub(crate) fn progress(plan: &Plan, all: &[&Plan], pulls: &PullRequests) -> Opti
         unit(planned, pull, waits)
     });
     Some(Progress::Known(FeatureProgress {
+        repository: name,
         units: units.collect(),
         go_ahead: breakdown.go_ahead,
         approval: approval.map(|approval| approval.address),
@@ -233,20 +262,8 @@ fn waits(
             if own(wait) {
                 return (!is_merged(plan, wait, repository)).then(|| Wait::Unit(wait.clone()));
             }
-            let (id, unit) = match wait.split_once('/') {
-                Some((id, unit)) => (id, Some(unit)),
-                None => (wait.as_str(), None),
-            };
-            let named: Vec<&Plan> = all
-                .iter()
-                .copied()
-                .filter(|other| other.has_file && identifier(&other.name) == Some(id))
-                .collect();
-            // If several have the identifier, nobody can tell which one is meant.
-            let other = match named[..] {
-                [other] => Some(other),
-                _ => None,
-            };
+            let (id, unit) = split_wait(wait);
+            let other = the_one_named(id, all);
             let over = other.is_some_and(|other| is_over(plan, id, other, unit, pulls));
             (!over).then(|| Wait::Feature {
                 name: other.map_or(id, |other| &other.name).to_owned(),
@@ -261,6 +278,62 @@ fn waits(
         waits.push(Wait::Approval(approval.address.clone()));
     }
     waits
+}
+
+/// The feature with this identifier. If several have it, nobody can tell which one is
+/// meant.
+fn the_one_named<'a>(id: &str, all: &[&'a Plan]) -> Option<&'a Plan> {
+    let mut named = all
+        .iter()
+        .copied()
+        .filter(|other| other.has_file && identifier(&other.name) == Some(id));
+    named.next().filter(|_| named.next().is_none())
+}
+
+/// Whether nothing of `plan` waits any more for the feature with this identifier, which
+/// its table of other features names. That is so once each unit that names the other
+/// feature is merged or has nothing left to wait for there. If no unit does, all of the
+/// other feature has to be merged. What isn't known isn't over.
+pub(crate) fn no_longer_waits(plan: &Plan, id: &str, all: &[&Plan], pulls: &PullRequests) -> bool {
+    let Some(other) = the_one_named(id, all) else {
+        return false;
+    };
+    let is_known = match &other.breakdown {
+        Some(Ok(breakdown)) => pulls_of(&breakdown.repository, pulls).is_some(),
+        _ => false,
+    };
+    if !is_known {
+        return false;
+    }
+    let breakdown = match &plan.breakdown {
+        None => return is_over(plan, id, other, None, pulls),
+        Some(Err(_)) => return false,
+        Some(Ok(breakdown)) => breakdown,
+    };
+    let repository = pulls_of(&breakdown.repository, pulls);
+    let mut names_it = false;
+    for unit in &breakdown.units {
+        let is_unit_merged = repository.is_some_and(|pulls| is_merged(plan, &unit.id, pulls));
+        for wait in &unit.waits {
+            let (named, part) = split_wait(wait);
+            if named != id {
+                continue;
+            }
+            names_it = true;
+            if !is_unit_merged && !is_over(plan, id, other, part, pulls) {
+                return false;
+            }
+        }
+    }
+    names_it || is_over(plan, id, other, None, pulls)
+}
+
+/// The identifier in a wait for another feature, and the unit if it names one.
+fn split_wait(wait: &str) -> (&str, Option<&str>) {
+    match wait.split_once('/') {
+        Some((id, unit)) => (id, Some(unit)),
+        None => (wait, None),
+    }
 }
 
 /// Whether `plan` no longer has to wait for `other`, which has the identifier `id`, or
@@ -469,6 +542,7 @@ mod tests {
             left: Vec::new(),
         };
         let expected = FeatureProgress {
+            repository: "acme/demo".into(),
             units: vec![
                 unit("WU1", "Part 1", UnitState::Ready, vec![]),
                 unit(
@@ -665,6 +739,136 @@ mod tests {
     }
 
     #[test]
+    fn counts_what_is_merged_can_start_and_waits_for_you() {
+        let mut garden = Garden::new();
+        garden.plan("GDN-1 Beds", SIGNED_OFF, "");
+        garden.breakdown("GDN-1 Beds", &["—", "—", "—", "—", "—", "—", "—", "WU7"]);
+        let conflicting = |conflict, unit: &str, number| PullRequest {
+            conflict,
+            ..pull(number, "GDN-1", unit)
+        };
+        garden.pulls(
+            "acme/demo",
+            [
+                merged(1, "GDN-1", "WU1"),
+                pull(2, "GDN-1", "WU2"),
+                // GitHub is still working it out.
+                conflicting(Conflict::Unknown, "WU3", 3),
+                conflicting(Conflict::Yes, "WU4", 4),
+                PullRequest {
+                    merges_by_itself: true,
+                    ..pull(5, "GDN-1", "WU5")
+                },
+                PullRequest {
+                    draft: true,
+                    ..pull(6, "GDN-1", "WU6")
+                },
+            ],
+        );
+        let progress = garden.known("GDN-1 Beds");
+        assert_eq!(progress.merged(), 1);
+        assert_eq!(progress.ready(), 1);
+        assert_eq!(progress.waiting_for_you(), 2);
+    }
+
+    /// Two features that are built, of which "GDN-1 Beds" has these rows about
+    /// "GDN-2 Pond", which has two units.
+    fn waiting_for_the_pond(rows: &str) -> Garden {
+        let garden = Garden::new();
+        let rows = format!("\n## Other Features\n{rows}");
+        garden.plan("GDN-1 Beds", SIGNED_OFF, &rows);
+        garden.plan("GDN-2 Pond", SIGNED_OFF, "");
+        garden.breakdown("GDN-2 Pond", &["—", "—"]);
+        garden
+    }
+
+    const NEEDS: &str = "| GDN-2 | needs | water |";
+    const AFTER: &str = "| GDN-2 | after | `map.txt` |";
+
+    impl Garden {
+        /// The kinds of the links of the two features.
+        fn links(&self) -> (Vec<LinkKind>, Vec<LinkKind>) {
+            let projects = read_plans(&self.root.0, &self.pulls).unwrap();
+            let kinds = |name: &str| {
+                let mut features = projects.iter().flat_map(|project| &project.features);
+                let feature = features.find(|f| f.name == name).unwrap();
+                feature.links.iter().map(|link| link.kind).collect()
+            };
+            (kinds("GDN-1 Beds"), kinds("GDN-2 Pond"))
+        }
+
+        fn assert_waits(&self) {
+            let both = vec![LinkKind::Needs, LinkKind::After];
+            assert_eq!(self.links(), (both, vec![LinkKind::Before]));
+        }
+
+        fn assert_waits_no_more(&self) {
+            assert_eq!(self.links(), (vec![], vec![]));
+        }
+    }
+
+    #[test]
+    fn a_wait_ends_under_both_features_once_the_needed_unit_is_merged() {
+        for (rows, kinds) in [
+            (NEEDS, (vec![LinkKind::Needs], vec![])),
+            (AFTER, (vec![LinkKind::After], vec![LinkKind::Before])),
+        ] {
+            let mut garden = waiting_for_the_pond(rows);
+            garden.breakdown("GDN-1 Beds", &["GDN-2/WU1", "—"]);
+            assert_eq!(garden.links(), kinds);
+            garden.pulls("acme/demo", [merged(1, "GDN-2", "WU2")]);
+            assert_eq!(garden.links(), kinds);
+            garden.pulls("acme/demo", [merged(1, "GDN-2", "WU1")]);
+            garden.assert_waits_no_more();
+        }
+    }
+
+    #[test]
+    fn a_wait_stays_until_every_unit_that_has_it_is_done_with_it() {
+        let mut garden = waiting_for_the_pond(&format!("{NEEDS}\n{AFTER}"));
+        garden.breakdown("GDN-1 Beds", &["GDN-2/WU1", "WU1, GDN-2"]);
+        let first = merged(1, "GDN-2", "WU1");
+        garden.pulls("acme/demo", [first.clone()]);
+        garden.assert_waits();
+        // The unit that still waited is merged itself.
+        garden.pulls("acme/demo", [first.clone(), merged(2, "GDN-1", "WU2")]);
+        garden.assert_waits_no_more();
+        garden.pulls("acme/demo", [first, merged(2, "GDN-2", "WU2")]);
+        garden.assert_waits_no_more();
+    }
+
+    #[test]
+    fn a_wait_that_no_unit_has_ends_with_the_whole_feature() {
+        let mut garden = waiting_for_the_pond(&format!("{NEEDS}\n{AFTER}"));
+        let one = merged(1, "GDN-2", "WU1");
+        let both = [one.clone(), merged(2, "GDN-2", "WU2")];
+        // First it isn't split, and then no unit names the other one.
+        for _ in 0..2 {
+            garden.pulls("acme/demo", [one.clone()]);
+            garden.assert_waits();
+            garden.pulls("acme/demo", both.clone());
+            garden.assert_waits_no_more();
+            garden.breakdown("GDN-1 Beds", &["—", "WU1"]);
+        }
+        garden.write_breakdown("GDN-1 Beds", "nothing");
+        garden.assert_waits();
+    }
+
+    #[test]
+    fn a_wait_stays_while_the_progress_of_the_other_feature_is_not_known() {
+        let mut garden = waiting_for_the_pond(&format!("{NEEDS}\n{AFTER}"));
+        garden.breakdown("GDN-1 Beds", &["GDN-2/WU1"]);
+        garden.breakdown_in("acme/pond", "GDN-2 Pond", &["—"]);
+        // Also if the unit that waited is merged itself.
+        garden.pulls("acme/demo", [merged(1, "GDN-1", "WU1")]);
+        garden.assert_waits();
+        garden.pulls("acme/pond", []);
+        garden.assert_waits_no_more();
+        garden.write_breakdown("GDN-2 Pond", "nothing");
+        garden.assert_waits();
+    }
+
+    #[test]
     fn nothing_is_known_without_the_pull_requests() {
         let mut garden = Garden::new();
         garden.plan("GDN-1 Beds", SIGNED_OFF, "");
@@ -679,7 +883,11 @@ mod tests {
         garden.pulls.get_mut("acme/demo").unwrap().current = false;
         assert!(!garden.known("GDN-1 Beds").current);
         garden.pulls.clear();
-        assert_eq!(garden.progress("GDN-1 Beds"), Some(Progress::Unknown));
+        let repository = "acme/demo".into();
+        assert_eq!(
+            garden.progress("GDN-1 Beds"),
+            Some(Progress::Unknown { repository })
+        );
     }
 
     #[test]

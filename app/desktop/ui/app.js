@@ -41,11 +41,31 @@ function setText(place, text) {
   if (place.textContent !== text) place.textContent = text;
 }
 
-/** Draws what a feature waits for or clashes with, as a line of its own. */
-function drawRelation(text) {
+/** Draws a line of its own under a feature: how far it is, or what it waits for. */
+function drawLine(text) {
   const line = element("span", text);
-  line.className = "relation";
+  line.className = "line";
   return line;
+}
+
+/** Writes a time as the person is used to. */
+function timeText(time) {
+  return new Date(time).toLocaleString();
+}
+
+/** Says how far a feature is, and from when that is if it may be out of date. */
+function progressText({ text, asOf, access }) {
+  const time = asOf === null ? null : `as of ${timeText(asOf)}`;
+  return [text, time, access].filter((part) => part !== null).join(" · ");
+}
+
+/** Writes what is known about a feature into its button. */
+function fillFeature(button, feature) {
+  const status = element("span", feature.status);
+  status.className = "status";
+  const progress = feature.progress === null ? [] : [progressText(feature.progress)];
+  const lines = [...progress, ...feature.links].map(drawLine);
+  button.replaceChildren(element("span", feature.name), status, ...lines);
 }
 
 function drawProject(project) {
@@ -54,10 +74,7 @@ function drawProject(project) {
   for (const feature of project.features) {
     const item = document.createElement("li");
     const button = document.createElement("button");
-    const status = element("span", feature.status);
-    status.className = "status";
     button.type = "button";
-    button.append(element("span", feature.name), status, ...feature.links.map(drawRelation));
     button.addEventListener("click", () => openFeature(project.name, feature.name, button));
     item.append(button);
     features.append(item);
@@ -92,12 +109,22 @@ function drawUnread({ repository, message, button: words }) {
 /** The projects in the list, to see whether they have changed. */
 let drawnProjects;
 
-/** Makes the list anew only if it changed, so that no button goes while it is used. */
+/** The names in the list, in their order. */
+let drawnNames;
+
+/**
+ * Draws the list only if it changed. While it has the same features, their buttons
+ * stay, so that the one in use keeps the focus when the progress arrives.
+ */
 function drawProjects(found) {
   const next = JSON.stringify(found);
   if (next === drawnProjects) return;
   drawnProjects = next;
-  projects.replaceChildren(...found.map(drawProject));
+  const names = JSON.stringify(found.map((p) => [p.name, p.features.map((f) => f.name)]));
+  if (names !== drawnNames) projects.replaceChildren(...found.map(drawProject));
+  drawnNames = names;
+  const buttons = projects.querySelectorAll("button");
+  found.flatMap((p) => p.features).forEach((feature, i) => fillFeature(buttons[i], feature));
 }
 
 /** What is drawn of the code repositories without access, to see the same. */
@@ -115,7 +142,7 @@ function draw(view) {
   setText(message, view.message ?? "");
   setText(code, "");
   setText(leftOut, view.leftOut ?? "");
-  setText(got, view.got === null ? "" : `Last updated ${new Date(view.got).toLocaleString()}`);
+  setText(got, view.got === null ? "" : `Last updated ${timeText(view.got)}`);
   repositories.replaceChildren(...view.repositories.map(drawRepository));
   drawAllUnread(view.unread);
   drawProjects(view.projects);

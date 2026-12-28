@@ -210,5 +210,6 @@ when another thread saved first, it puts its own commit on top of theirs, and it
 stops if the two changed the same lines. The ideas list is the one file that it
 settles by itself.
 
-The desktop app reads these files too, and never writes them. See
+The desktop app reads these files too, and never writes them. From the breakdown it
+takes the units, to show how far each feature is. See
 [The desktop app](desktop-app.md).
