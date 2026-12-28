@@ -438,8 +438,9 @@ error, or if something is cut off or too small for a thumb. A change that can be
 its own step there, and what it needs to the made-up [plans](../app/screens/plans) or
 pull requests.
 
-The app's own code answers the pages, so the words are the real ones. Only GitHub is
-replaced, by [`github.js`](../app/screens/github.js). It needs Linux, Node and Playwright,
+The app's own code answers the pages, so the words are the real ones. Only two things are
+replaced: GitHub, by [`github.js`](../app/screens/github.js), and what Android answers to an
+update, by [`stand_in.rs`](../app/desktop/src/stand_in.rs). It needs Linux, Node and Playwright,
 which cloud threads have.
 
 To show the pictures in a pull request, run this in the place of the last push. It pushes
