@@ -10,6 +10,7 @@ const code = byId("code");
 const leftOut = byId("left-out");
 const got = byId("got");
 const repositories = byId("repositories");
+const unread = byId("unread");
 const openCode = byId("open-code");
 const openAccess = byId("open-access");
 const openAuthorizations = byId("open-authorizations");
@@ -77,6 +78,17 @@ function drawRepository(name) {
   return button;
 }
 
+/** Draws why a code repository can't be read, with the button that helps. */
+function drawUnread({ repository, message, button: words }) {
+  const place = document.createElement("div");
+  const button = element("button", words);
+  button.type = "button";
+  // Not an action of its own, because it must not end one that is under way.
+  button.addEventListener("click", () => openOnGitHub("open_repository_access", { repository }));
+  place.append(element("p", message), button);
+  return place;
+}
+
 /** The projects in the list, to see whether they have changed. */
 let drawnProjects;
 
@@ -88,6 +100,16 @@ function drawProjects(found) {
   projects.replaceChildren(...found.map(drawProject));
 }
 
+/** What is drawn of the code repositories without access, to see the same. */
+let drawnUnread;
+
+function drawAllUnread(found) {
+  const next = JSON.stringify(found);
+  if (next === drawnUnread) return;
+  drawnUnread = next;
+  unread.replaceChildren(...found.map(drawUnread));
+}
+
 /** Draws the header and the list, without a sign-in or a wait that is under way. */
 function draw(view) {
   setText(message, view.message ?? "");
@@ -95,6 +117,7 @@ function draw(view) {
   setText(leftOut, view.leftOut ?? "");
   setText(got, view.got === null ? "" : `Last updated ${new Date(view.got).toLocaleString()}`);
   repositories.replaceChildren(...view.repositories.map(drawRepository));
+  drawAllUnread(view.unread);
   drawProjects(view.projects);
 
   openCode.hidden = cancel.hidden = openAuthorizations.hidden = true;
@@ -143,7 +166,10 @@ async function showPlans(over) {
   if (view.signedIn) await update(over);
 }
 
-/** Gets the current plans. Without access, it checks again until `end`. */
+/**
+ * Gets the current plans, and then how far they are built. Without access, it checks
+ * again until `end`.
+ */
 async function update(over, end = Date.now() + LONGEST_WAIT) {
   const view = await invoke("update");
   if (over()) return;
@@ -155,6 +181,21 @@ async function update(over, end = Date.now() + LONGEST_WAIT) {
     cancel.hidden = false;
     timer = setTimeout(() => update(over, end), ACCESS_SECONDS * 1000);
   }
+  const hasPlans = !view.noAccess && view.repositories.length === 0;
+  if (view.signedIn && hasPlans) await updateProgress(over);
+}
+
+/**
+ * Gets how far the plans are built. This can take a while, so the buttons work
+ * meanwhile, and whatever they start takes its place.
+ */
+async function updateProgress(over) {
+  setBusy(false);
+  const view = await invoke("update_progress");
+  if (over()) return;
+  // Its message would wipe out what the update has just said.
+  drawAllUnread(view.unread);
+  drawProjects(view.projects);
 }
 
 async function startSignIn(over) {
@@ -232,7 +273,8 @@ async function openCodePage() {
 
 /**
  * Gets the current plans when the person comes back to the app. An action or a wait
- * that is under way goes on instead, because `run` would end it.
+ * that is under way goes on instead, because `run` would end it. Getting the progress
+ * is no reason to wait: the buttons are on by then, and it starts over.
  */
 function comeBack() {
   if (document.visibilityState !== "visible") return;
@@ -243,9 +285,13 @@ function comeBack() {
 }
 
 /** Opens one of GitHub's pages. A wait that is under way goes on. */
-async function openPage(page) {
+function openPage(page) {
+  return openOnGitHub("open_page", { page });
+}
+
+async function openOnGitHub(command, names) {
   try {
-    await invoke("open_page", { page });
+    await invoke(command, names);
   } catch (problem) {
     setText(message, String(problem));
   }

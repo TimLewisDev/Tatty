@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
-use github_plans::{Plans, Problem, Shown, SignIn, Updated};
+use github_plans::{Plans, Problem, RepositoryProblem, SignIn, Updated};
 use plan_reader::{FeatureDocuments, Link, LinkKind, Other, Status};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -35,6 +35,16 @@ struct FeatureView {
     links: Vec<String>,
 }
 
+/// A code repository that Tatty can't read until the person allows it on GitHub.
+#[derive(Serialize)]
+struct UnreadView {
+    /// As "owner/name", to open its page on GitHub.
+    repository: String,
+    message: String,
+    /// The words on the button that opens the page.
+    button: &'static str,
+}
+
 /// Everything the page draws, apart from a sign-in that is under way.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +60,8 @@ struct View {
     repositories: Vec<String>,
     /// Tatty can't see a plans repository, so the person has to give it access.
     no_access: bool,
+    /// The code repositories that need the person to give access.
+    unread: Vec<UnreadView>,
     /// The update went wrong. What is shown is from before it.
     failed: bool,
 }
@@ -91,7 +103,7 @@ async fn with_plans<T: Send + 'static>(
 /// The plans that are on this device. Makes no request.
 #[tauri::command]
 async fn plans(app: AppHandle) -> View {
-    with_plans(app, |plans| view(plans.shown(), None)).await
+    with_plans(app, |plans| view(plans, None)).await
 }
 
 /// Every document of a feature on this device, and `None` if it isn't there. Doesn't
@@ -117,7 +129,19 @@ async fn read_feature(
 async fn update(app: AppHandle) -> View {
     with_plans(app, |plans| {
         let updated = plans.update();
-        view(plans.shown(), Some(updated))
+        view(plans, Some(updated))
+    })
+    .await
+}
+
+/// Gets from GitHub how far the plans on this device are built. Everything else works
+/// meanwhile.
+#[tauri::command]
+async fn update_progress(app: AppHandle) -> View {
+    with_plans(app, |plans| {
+        // What went wrong is noted for each repository.
+        let _ = plans.update_progress();
+        view(plans, None)
     })
     .await
 }
@@ -179,7 +203,7 @@ async fn sign_out(app: AppHandle) -> View {
         };
         View {
             message: Some(message),
-            ..view(plans.shown(), None)
+            ..view(plans, None)
         }
     })
     .await
@@ -195,6 +219,18 @@ async fn open_page(app: AppHandle, page: String) -> Result<(), String> {
         "authorizations" => Some("https://github.com/settings/apps/authorizations".into()),
         _ => None,
     };
+    open_on_github(&app, address)
+}
+
+/// Opens the page on GitHub where the person gives Tatty the access to a code
+/// repository that it lacks.
+#[tauri::command]
+async fn open_repository_access(app: AppHandle, repository: String) -> Result<(), String> {
+    let address = app.state::<Plans>().repository_access_page(&repository);
+    open_on_github(&app, address)
+}
+
+fn open_on_github(app: &AppHandle, address: Option<String>) -> Result<(), String> {
     let address = address
         .filter(|address| address.starts_with("https://github.com/"))
         .ok_or("Tatty can't open that page.")?;
@@ -215,7 +251,8 @@ async fn open_link(app: AppHandle, address: String) -> Result<(), String> {
 }
 
 /// Turns what is on this device, and how an update went, into what the page draws.
-fn view(shown: Shown, updated: Option<Result<Updated, Problem>>) -> View {
+fn view(plans: &Plans, updated: Option<Result<Updated, Problem>>) -> View {
+    let shown = plans.shown();
     let read = match &shown.folder {
         Some(folder) => read(folder),
         None => Ok((Vec::new(), false)),
@@ -272,8 +309,34 @@ fn view(shown: Shown, updated: Option<Result<Updated, Problem>>) -> View {
         }),
         repositories,
         no_access,
+        unread: plans
+            .progress_problems()
+            .into_iter()
+            .filter_map(|(repository, problem)| unread_view(repository, &problem))
+            .collect(),
         failed,
     }
+}
+
+/// What the person can do on GitHub about a repository that can't be read, if there
+/// is anything.
+fn unread_view(repository: String, problem: &RepositoryProblem) -> Option<UnreadView> {
+    let (message, button) = match problem {
+        RepositoryProblem::NotChosen => (
+            format!("Tatty can't read {repository} yet. Choose it on GitHub."),
+            "Choose it on GitHub",
+        ),
+        RepositoryProblem::NotApproved => (
+            format!("Tatty needs new permissions to read {repository}. Approve them on GitHub."),
+            "Approve on GitHub",
+        ),
+        RepositoryProblem::Other(_) => return None,
+    };
+    Some(UnreadView {
+        repository,
+        message,
+        button,
+    })
 }
 
 /// The projects in a folder, and whether any feature there has a plan.
@@ -409,12 +472,14 @@ pub fn run() {
             plans,
             read_feature,
             update,
+            update_progress,
             start_sign_in,
             check_sign_in,
             cancel_sign_in,
             choose_repository,
             sign_out,
             open_page,
+            open_repository_access,
             open_link
         ])
         .run(tauri::generate_context!())
