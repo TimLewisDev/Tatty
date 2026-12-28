@@ -86,6 +86,35 @@ Use the unit's own revision number in the label, not the plan's latest. The
 plan can be ahead of the breakdown while a change is being written, and a label
 that is too new would hide that change from `units.sh`.
 
+## 2a. See whether the code has changed
+
+Other work may have changed the code since the plan was checked against it. Read
+the unit's cards first, as step 3 says, and do this before writing any code.
+
+1. Take the commit from the breakdown's line **Plan verified against**, and every
+   file of the build repository that the unit's cards name under **Files** and under
+   **Read first**, without line numbers.
+2. Fetch the base. If the clone is shallow and doesn't have the commit, fetch it
+   too. Then run, from the top of the build repository's checkout:
+
+   ```
+   git log --oneline "<commit>..origin/<base>" -- <files>
+   ```
+
+3. Leave out the commits of this feature's own merged units, whose pull requests
+   `units.sh` links. This prints the pull request that a commit came with:
+
+   ```
+   gh api repos/<owner>/<name>/commits/<sha>/pulls --jq '.[].number'
+   ```
+
+4. If nothing is left, go on and say nothing. Otherwise read the changes, and judge
+   whether the cards still fit: their steps, the names and lines they rely on, and
+   their checks.
+   - **They still fit:** go on and say nothing. A moved line is no reason to stop.
+   - **They don't:** that is an unsettled decision (step 4). Name the change that the
+     plan no longer fits, with its pull request.
+
 ## 3. Build the tasks
 
 Fetch the plans repository and note the commit you read, `PLAN_SHA`. Read from
@@ -205,10 +234,24 @@ automatic merging is on, [turn it off](#automatic-merging) before anything else.
   corrections and repeat step 5.
 - **Nothing changed for this unit:** carry on.
 
-Whenever something changed, note the new `PLAN_SHA` and do this step again. If
-the base branch has moved and conflicts with yours, merge it into your branch
-and repeat step 5. Where another unit changed the same page of documentation,
+Then look again [whether the code has changed](#2a-see-whether-the-code-has-changed),
+in the same way and with the same files. This time, start from the base commit that
+the unit was built on, which `git merge-base HEAD "origin/<base>"` prints after the
+fetch:
+
+- **Nothing is left, or nothing that matters to this unit:** carry on, and say
+  nothing.
+- **Something relevant changed, and the cards still fit:** merge the base into your
+  branch, also when Git sees no conflict, and repeat step 5. If automatic merging is
+  on, turn it off before you push.
+- **The cards no longer fit:** stop, as step 4 says.
+
+If the base branch has moved and conflicts with yours for any other reason, merge it
+and repeat step 5 too. Where another unit changed the same page of documentation,
 keep what both say. Never force a push.
+
+Whenever something changed in the plan or was merged from the base, note the new
+`PLAN_SHA` and do this step again.
 
 ## 7. Hand it over
 
