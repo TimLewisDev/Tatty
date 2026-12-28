@@ -103,15 +103,25 @@ about units is settled in section 5.
 This is how a signed-off plan gets an `after` row, whether it is the plan you are
 changing or another one that the same person owns.
 
-1. Run `units.sh` for the plan that will wait. It can be made to wait only if no unit
-   of it that changes a shared file has a pull request. If one has, or if a version of
-   that plan waits for approval, change nothing there: the clash stays `undecided`.
+1. Run `units.sh` for the plan that will wait, and look at its units that change a
+   shared file. One is merged if it is `done`, being built if it has an open pull
+   request, draft or not, and otherwise not started.
+   - **A version of that plan waits for approval:** change nothing there. The clash
+     stays `undecided`.
+   - **All of these units are merged:** nothing is left that could wait. Say so, and
+     ask for one of the other answers.
+   - **It is the plan you are changing:** it can always wait when its owner says so.
+   - **It is another plan of the same owner:** it can wait if none of these units is
+     being built. Merged ones don't count. If one is being built, change nothing
+     there: the clash stays `undecided` until its pull request is merged or closed.
+     Then write the answer that the owner gave, starting again from this step.
 2. Add the `after` row with the shared files to its **Other Features**, and give it a
    new revision and a Change Log row, as above.
 3. In its breakdown, add the other feature to **Depends on** of each unit that changes
-   a shared file: `ABC-2`, or `ABC-2/WU3` if one unit of it is enough. Set those
-   units' **Needs revision** to the new number, as section 5 says. A plan that isn't
-   split yet gets its waits when it is.
+   a shared file and hasn't started: `ABC-2`, or `ABC-2/WU3` if one unit of it is
+   enough. Set those units' **Needs revision** to the new number. For the wait alone, a
+   unit that is being built carries on and keeps its number, and a merged one stays as
+   it is. A plan that isn't split yet gets its waits when it is.
 
 If the project asks for a second approval, sort the change like any other. Which files
 change and the order of the work need none.
@@ -157,9 +167,9 @@ breakdown", has the rules. Edit the finished document only, card by card.
 1. Run `ids.sh xref "<plan>" "<plan>" "<proposals>" "<challenges>" "<breakdown>"`
    and `ids.sh anchor "<plan>"`, and fix each `UNDEFINED` or missing row. Then run
    `features.sh check "<plan folder>"`: `link` and `circle` have to be gone, and
-   `unheld` for each unit that isn't merged. The script can't see which are. Leave a
-   merged unit that `unheld` names alone, which `units.sh` shows as `done`. It needs
-   no question.
+   `unheld` for each unit that hasn't started. The script can't see which have. If
+   `unheld` names a unit that is being built or merged, which `units.sh` shows, leave
+   it alone. It needs no wait and no question.
 2. Run `units.sh` again. If an affected unit was merged in the meantime, treat it
    as merged: put it back as it was, and add a new unit instead.
 3. Save the plan and the breakdown together: `save-plan.sh "<plan folder>"

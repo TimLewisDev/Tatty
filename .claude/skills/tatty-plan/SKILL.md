@@ -192,7 +192,7 @@ and don't treat the plan as clean.
 | `clash` | Ask who goes first, as below |
 | `undecided` | See "An undecided clash" below |
 | `link` | A row or a unit names something that isn't there, or needs a feature that was dropped. Correct a wrong name. Otherwise ask the owner what this feature does without it |
-| `unheld` | A unit has to wait for the other feature and doesn't. Give it the wait |
+| `unheld` | A unit has to wait for the other feature and doesn't. Give it the wait if it hasn't started. Leave it alone if it is being built or merged, which `units.sh` shows |
 | `circle` | These units wait for each other, so none could start. Ask which wait gives way |
 
 The last two need a breakdown.
@@ -219,15 +219,19 @@ A clash is a warning. It never stops a feature by itself.
 
 | Answer | Row |
 |---|---|
-| This feature waits | `after` in this plan |
+| This feature waits. Its owner can always decide that | `after` in this plan. If it is split already, each unit that changes the files and hasn't started gets a wait |
 | Both go ahead | `beside` in this plan |
 | The other one waits. It has the same owner and is still a draft | `after` in the other plan, saved at once |
-| The other one waits. It has the same owner and is signed off, and no unit of it that changes the files has a pull request | `after` in the other plan, as a change by [`stages/change.md`](stages/change.md), with a wait for each unit that changes the files |
-| The other one waits, in any other case: it has another owner, a unit that changes the files has a pull request, or a version of it waits for approval | `undecided` in this plan, with the order that was asked for |
+| The other one waits. It has the same owner and is signed off, and no unit of it that changes the files has an open pull request. Merged ones don't count | `after` in the other plan, as a change by [`stages/change.md`](stages/change.md), with a wait for each unit that changes the files and hasn't started |
+| The other one waits, in any other case: it has another owner, a unit that changes the files has an open pull request, or a version of it waits for approval | `undecided` in this plan, with the order that was asked for |
 
-- **For the last row,** give the owner a sentence that they can pass on to the other
-  plan's owner. If a version of the other plan waits for approval, say that instead:
-  the plan is left alone until that is settled, also while it is a draft.
+- **If every unit that changes the files is merged** in the feature that should wait,
+  nothing is left that could wait. Say so, and ask for one of the other answers.
+- **For the last row,** if the other plan has another owner, give this one a sentence to
+  pass on to them. If the same person owns both and a unit has an open pull request, say
+  that their answer is written once that is merged or closed. If a version of the other
+  plan waits for approval, say that instead: the plan is left alone until that is
+  settled, also while it is a draft.
 - **A row in a signed-off plan,** this one included, is a change by
   `stages/change.md`. A draft gets its row without a new revision.
 - **When both plans change,** save each one with `save-plan.sh` on its own folder,
@@ -240,7 +244,9 @@ A clash is a warning. It never stops a feature by itself.
 - **Ask only an owner who hasn't asked for an order yet,** and tell them which order
   the other one asked for. An owner who has asked isn't asked again.
 - **If one person owns both plans** and what stood in the way is over, write the
-  answer they already gave.
+  answer they already gave. A pull request stands in the way until it is merged or
+  closed. If every unit that changes the files is merged by then, ask for one of the
+  other answers instead.
 - **Once the pair has an answer,** take the `undecided` row for those files out of
   this plan. Leave another owner's plan alone: the answer wins over a row there.
 

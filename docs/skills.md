@@ -56,10 +56,10 @@ question, and a thread couldn't tell which of them to follow.
 
 A clash between two features is a warning, and never stops a feature. You can always
 decide that your own feature waits, or that both go ahead. The other one is made to wait
-at once if you own it too and none of its parts that change those files has been
-started. If it belongs to someone else, Claude gives you a sentence to pass on to them,
-and the clash stays undecided until they answer. Nobody can make another owner's feature
-wait.
+at once if you own it too and none of its parts that change those files is being built.
+Finished parts don't matter. If it belongs to someone else, Claude gives you a sentence
+to pass on to them, and the clash stays undecided until they answer. Nobody can make
+another owner's feature wait.
 
 The second approval is off until someone turns it on for a project, so if you work
 alone, nothing is added. [The second approval](#the-second-approval) says how it
