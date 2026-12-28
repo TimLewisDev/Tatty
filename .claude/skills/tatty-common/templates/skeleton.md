@@ -51,6 +51,9 @@ Rules:
   ending in it. An Engineer task with no files has `—`.
 - Tasks: a unit's tasks are consecutive, given as a list (`T01, T02`) or a
   range (`T01–T03`, by the order of the Tasks rows).
+- A unit's Depends on holds units of this feature (`WU1`), a whole other feature
+  (`ABC-2`) or one unit of another feature (`ABC-2/WU3`), separated by commas, or
+  `—`. Never a range.
 - "May run in parallel" lists only Agent tasks that the plan allows in parallel,
   whose Files lists don't overlap, and that don't depend on each other.
 - **Done-when items** are numbered exactly as `donewhen.sh <plan>` numbers
