@@ -21,10 +21,8 @@ If the feature has a breakdown, see where each unit stands:
 bash "<common>/scripts/units.sh" "<project>/<Prefix>"
 ```
 
-Without a breakdown nothing was built, so skip whatever is about this feature's units
-and their pull requests below.
-
-Then see which unfinished features wait for this one, with or without a breakdown:
+Without one nothing was built, so skip what is about units and pull requests below. Then
+see which unfinished features wait for this one:
 
 ```
 bash "<common>/scripts/features.sh" waiting "<plans checkout>" <identifier>

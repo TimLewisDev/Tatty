@@ -31,8 +31,8 @@ the rules, templates and scripts that the skills share. It is never run by itsel
 
 | Decision | How you give it |
 |---|---|
-| What gets built | Answers to numbered lists of questions, each with a recommendation. One reply can answer a whole list |
-| That the plan is right | Clear words about the whole plan, such as "sign off". "Looks fine" doesn't count |
+| What gets built | Answers to one numbered list of questions at the start, each with a recommendation |
+| That the plan is right | Clear words about the whole plan, such as "sign off". "Looks fine" doesn't count. The same message lists the choices that are yours, and "sign off, but 2 is B" answers both |
 | That a plan may count, if the project asks for a second approval | Someone other than the owner presses **Approve** on GitHub |
 | That building may start | One go-ahead for all units, after you have seen them in plain words |
 | That a unit is good | Merging its pull request, or allowing automatic merging for those with nothing to check. A check you leave unticked is recorded as not done |
@@ -76,8 +76,20 @@ GitHub's checks pass. All others wait for you, and so does a feature's last one.
 [Set up a Claude project](project-setup.md#automatic-merging) says how to allow it.
 
 Questions come as one list instead of one at a time because you may be on a
-phone and away for hours. For the same reason requirements and scope are asked
-together, and so are the approach and the design.
+phone and away for hours. For the same reason Claude asks you only twice while planning:
+at the start, and once the whole plan is ready. It asks in between only if your answer
+would change much of what comes next.
+
+### What Claude settles itself
+
+You decide whatever alters what users see, the scope, cost, dependencies, security or
+privacy, stored data and interfaces, or something you agreed to. Claude settles the rest,
+if one answer is clearly the sensible one, and tells you: in the message that asks for
+your sign-off, or in the pull request. While building, that is for example another test
+file that has to change. If it can't tell whether something is yours to decide, it asks.
+
+It works this way because earlier plans stopped four to six times each, and nearly every
+recommendation was accepted as it was. The waiting took far longer than the work.
 
 ## Planning
 
@@ -88,16 +100,25 @@ together, and so are the approach and the design.
   moment that has passed.
   [`source-of-truth.md`](../.claude/skills/tatty-common/source-of-truth.md) has
   the rules.
-- **A fresh helper challenges each stage.** It gets file paths and nothing from
-  the conversation, so it judges what is written and not what was meant. A thread
-  that checks its own plan tends to miss the assumptions it made itself. Every
-  challenge reaches you, and only you settle it.
+- **A fresh helper challenges the plan, twice.** The first challenge attacks the whole
+  draft: what it must do, its scope and its design. The second looks at the plan after
+  the fixes. A redesign gets a third. The helper gets file paths and nothing from the
+  conversation, so it judges what is written and not what was meant. A thread that checks
+  its own plan tends to miss the assumptions it made itself.
+- **Every challenge is answered, and you hear about all of them.** Claude works in what
+  has one clear answer. What is yours to decide comes to you with a recommendation, and
+  so you also see what Claude kept although a challenge questioned it.
+- **A script checks the finished plan.** The first save as signed off is refused if a
+  requirement has no block id, a step has no check, a file is missing from the list, a
+  decision is still open, or a clash has no answer.
+  [`plan-check.sh`](../.claude/skills/tatty-common/scripts/plan-check.sh) has the whole
+  list. What a script can check doesn't depend on a thread remembering it.
 - **Claude looks for other features that change the same files.** It asks which
-  unfinished features this one needs, and compares the lists of files before the
-  design is agreed, at the sign-off, when a feature is split and when a plan changes.
+  unfinished features this one needs, and compares the lists of files once the
+  design is written, at the sign-off, when a feature is split and when a plan changes.
   For each clash it says which feature it would let go first, and why. It asks this
   early because the order is cheap to change while nothing is built.
-- **Every stage is saved to GitHub when it closes,** marked as a draft. A thread's
+- **Every step is saved to GitHub,** marked as a draft. A thread's
   own disk doesn't last, and another thread can carry on from what is saved.
 
 ### The second approval
@@ -149,11 +170,19 @@ how to turn it on, and what the approver does.
   reports which units are now ready, also those of other features that waited for it.
   If a report is missed, "continue" for either feature finds them again. There is no
   timed check, because it would use up your allowance even when nothing had changed.
+- **One Claude Project can wake another.** Features of one codebase can be built in
+  several of your Claude Projects. If a merge frees a unit that is built in another one,
+  the chat sends that project a message through
+  [Claude's own messages between projects](https://code.claude.com/docs/en/claude-projects#message-another-project).
+  The other project then looks at GitHub itself and starts what is ready. The first time,
+  Claude asks you whether it may send the message. It reaches only your own projects, so
+  a teammate still says "continue" in theirs.
 - **Each unit is checked against the newest code.** When a thread starts, and again
   before it hands over, it looks whether other work has changed the files that its
   unit relies on. If the plan still fits, it says nothing. If not, it stops and asks.
 - **A question stops only its own unit.** When the plan doesn't settle something
-  that matters, the thread asks and waits, and the other units carry on. Only the
+  that is [yours to decide](#what-claude-settles-itself), the thread asks and waits, and
+  the other units carry on. Only the
   planning thread changes the plan. Its change raises the plan's revision, and every
   unit that is affected and not yet merged has to take up the new revision before
   it can be handed over. A merged unit is never reopened: what it lacks becomes a
@@ -205,6 +234,12 @@ merge. `tatty-overview` reads the plans and the pull requests each time you ask.
   other by itself.
 
 ## Changing the skills
+
+**Say each rule once, and keep it short.** A thread reads its rules before every piece of
+work, so length costs time and attention each time. A rule that only some projects or
+moments need has a page of its own, which is read only then. What a script can check
+belongs in a script. The tests limit how many words each skill may load; shorten
+something before you raise a limit.
 
 The scripts use only bash, git, standard tools and GitHub's `gh`, because a cloud
 thread has those by default. They have to work with `mawk`, the `awk` of a cloud

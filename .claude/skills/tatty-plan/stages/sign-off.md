@@ -1,136 +1,95 @@
-# Stage: whole plan and sign-off
+# Challenges and sign-off
 
-Looks at the plan as a whole, asks the engineer to sign it off, and then
-completes it. `SKILL.md` says how the challenge and saving work.
+## 1. Two challenges
 
-## 1. Challenge the whole plan
+| | When | Lens | Stage name |
+|---|---|---|---|
+| First | The draft is complete: requirements, scope, approach and steps | `lenses/draft.md` | `Draft` |
+| Second | The first one's fixes are in the plan | `lenses/whole-plan.md` | `Whole plan` |
 
-Every earlier row must be `Closed`. If one isn't, finish it first. Run the
-challenge with `lenses/whole-plan.md`; its stage name is `Whole plan`.
+A third one, with the second lens and the name `Redesign`, only if the plan was
+redesigned after the second: another approach, or steps that were replaced and not just
+corrected. Skip one only if the owner says so. Its rows then read
+`Closed (challenge skipped: <reason>)`.
 
-If the engineer skipped this challenge or an earlier one, check what it would
-have: go through the plan's sections and confirm that every statement about how
-things work today points to a line that says so at `BASE_SHA`, or says what was
-searched and at which commit.
+For each:
 
-Record your view of every challenge. Then sort them:
+1. Save, so that the helper reads what is on disk.
+2. Start one fresh helper with a short prompt that holds only this: "Read
+   `<skill>/briefs/challenge.md` and follow it", the stage name, `BASE_SHA`, the first
+   free `CH` number, and the absolute paths of the lens, the plan, its proposals and
+   challenges, the documents the engineer provided, the repository, `<common>`, and the
+   output file `<draft>/challenges/<stage name>.md`. Say nothing about the conversation
+   or your own view.
+3. Check that the file ends with `<!-- tt:end -->`.
+4. Follow `<common>/planning-rules.md`, "Challenges". Settle what is yours, correct the
+   plan, and keep what is the owner's for the message below. If a challenge shows that
+   the plan can't work without an answer from the owner, ask now.
+5. Close the rows, and save.
 
-- **A real choice, or a change to something the engineer agreed:** put them all
-  to the engineer in one list. Apply the answers and close the row before you
-  ask for sign-off.
-- **Only fixes with one sensible answer:** they can go out with the sign-off
-  request below, each with exactly what would change. The sign-off then accepts
-  them. Until it comes, they stay open and unapplied.
+## 2. Check it
 
-Close Whole plan and save ("<Feature>: whole plan challenged (draft)"). When its
-fixes went out with the sign-off request, do this once they are accepted and
-applied, before section 3.
+Write **In short**: three to five plain sentences that add nothing to the plan, ending
+with the IDs they cover. Then run this, and correct every `problem` apart from the Stages
+table and what waits for the owner's answers. Judge each `look`:
 
-## 2. Ask for sign-off
+```
+bash "<common>/scripts/plan-check.sh" "<plan folder>" --repo "<repository>"
+```
 
-Run `features.sh check "<plan folder>"` first. A clash that came up since the design
-was agreed is asked and written down before you go on, as `SKILL.md`, **Other
-features**, says.
+## 3. The one message
 
-No blocking proposal and no blocking question may be open. Set Sign-off to
-`In progress`, save, and send one message that a phone can show without much
-scrolling:
+Set Sign-off to `In progress`, save, and send:
 
 - the link to the plan on GitHub;
-- what gets built, in three to five plain sentences or bullets;
-- what is left out;
-- what changed since they last saw it, and each fix that the sign-off accepts;
+- what gets built, in three to five plain sentences or bullets, and what is left out;
+- **what they have to choose,** as one numbered list: each open choice of theirs, a
+  clash with another feature, and each challenge that only they can settle. Each has your
+  recommendation, which the plan already follows;
+- **what you settled,** in short lines: the choices worth knowing, what the challenges
+  changed, and what you kept or put off although a challenge questioned it, with why;
 - anything not proven yet;
-- the request: "If you're happy with the whole plan, reply **sign off**. Or tell
-  me what to change."
+- the request: "If you're happy with the whole plan, reply **sign off**, which also takes
+  my recommendations. Or, for example, 'sign off, but 2 is B'. Or tell me what to change."
 
-Run `bash "<common>/scripts/approval.sh" setting "<plans checkout>/<project>"`
-before you send it. If it prints `on`, add one line: someone else has to approve
-the plan on GitHub afterwards, and whom should you ask? Say that you need their
-GitHub login, and that without one the owner gets a link to pass on. If it prints
-`off`, add nothing.
+If `approval.sh setting "<plans checkout>/<project>"` prints `on`, add that someone else
+has to approve the plan on GitHub afterwards, and ask for that person's GitHub login.
+Without one, the owner gets a link to pass on.
 
 **What counts.** Only clear words from the plan's owner about the whole plan, such as
-"sign off", "signed off" or "I approve the plan". "Looks fine", "ok", "agree to
-all", a thumbs-up and silence do not. When the reply is warm but unclear, ask
-once: "Is that your sign-off for the whole plan?" A yes to that question counts.
-When someone other than the owner signs off, do as `<common>/owners.md` says.
+"sign off" or "I approve the plan". "Agree to all", "looks fine", a thumbs-up and silence
+do not. When the reply is warm but unclear, ask once: "Is that your sign-off for the
+whole plan?" A yes to that counts.
 
-"Sign off, but change X" is a change first. Make it, show it, and ask again,
-unless X is exact and leaves nothing to decide. Then make it, sign off, and say
-what you changed.
+**"Sign off, but …"** counts if what they want is exact, or one of the options you gave,
+and the plan needs no redesign for it. Make the change, and say what you changed.
+Otherwise it is a change first: make it, have it challenged again if it is a redesign,
+and send the message again with only what is new.
 
-## 3. Complete the plan
+## 4. Complete it
 
-Do this after the sign-off, in the same turn if you can. Until step 5 the Status
-line stays `Draft`, with `Next: complete the plan (signed off by <login>,
-<time>)`, so that another thread can finish it without asking again. `<time>` is
-when the owner wrote the words that count, in UTC, such as
-`2026-03-04T09:30:00Z`. If you can't see when that was, use the time you read
-them.
+Do this in the same turn. Until the last step the Status stays `Draft`, with
+`Next: complete the plan (signed off by <login>, <time>)`, so that another thread can
+finish without asking again. `<time>` is when the owner wrote the words that count, in
+UTC, such as `2026-03-04T09:30:00Z`.
 
-**If the project asks for a second approval** (`approval.sh setting` prints `on`),
-the plan is completed in a version that waits. Read "The second approval" in
-`<common>/owners.md`, and follow "Asking for it" there. These are the differences:
+**If the project asks for a second approval,** read `<common>/second-approval.md`, and do
+the steps below in the version that waits, as "Asking for it" there says.
 
-- Before step 1, save the waiting Status and the Signed off by line on `main`, and
-  start this thread's branch. Do steps 1 to 6 on that branch. Where you would save,
-  commit and push it instead.
-- In step 5, leave the waiting Status as it is. The Signed off by line is there
-  already. The rest of the step stays the same.
-- In step 6, don't touch `Ideas.md`. Write each change to
-  `<draft>/ideas.md`, as `add: - <idea>` or `remove: - <idea>`.
-- In place of step 7, open the pull request, add the waiting line, and ask for the
-  approval. Tell the owner that the plan is finished, who has to approve it, and
-  the link. Then end the turn. Section 4 comes once the version is in effect.
+1. Record the owner's answers in the proposals and challenges, and work them into the
+   plan. Write out any step that was only outlined. If that brings up a new choice of
+   theirs, stop and ask. List smaller things you filled in when you report back.
+2. Run `plan-check.sh` again as above, until no problem but the Stages table is left. A
+   clash that is new is asked first.
+3. Set the Status line to `Signed off <YYYY-MM-DD> · **Revision:** 1 (see Change Log)`.
+   Add `- **Signed off by:** <login>, <time>` under the Owner line, delete the Stages
+   table, fix the header's links, and add the first Change Log row.
+4. Only now, because any save takes the list along, bring `<project>/Ideas.md` up to date
+   (from `templates/ideas.md` if there is none). Add each idea from `fi-notes.md` that is
+   worth doing later. If this feature came from an idea, copy that line to the plan's
+   **Idea** line and take it off the list.
+5. Save ("<Feature>: signed off at revision 1").
 
-1. **Steps.** Turn each outline entry into the full step that
-   `templates/tech-plan.md` shows, one per response: write
-   `<draft>/parts/§<N>.md`, remove the outline, then `assemble.sh insert` them
-   before `## Affected Files`. Each step holds what its builder needs:
-   signatures, constants, exact strings, precedents at `path:line`, and a **Done
-   when** list of checks someone can observe, each citing what it proves. Leave
-   planning IDs out of code snippets. Leave out test plans, rollout plans,
-   monitoring and unrelated clean-up unless they were asked for.
-2. **A decision nobody made.** If writing a step brings one up, stop, ask, and
-   get their sign-off on the change. Never settle it quietly.
-   Small details that were filled in, such as the wording of a message, need no
-   new sign-off, but list them in the next message so that they can be changed.
-3. **The rest.** Correct **Affected Files**, so that it names every file of the full
-   steps, and fill in **Open Items**. Write **In short**: three to five plain
-   sentences that add nothing, ending with the IDs they cover.
-
-   Then run `features.sh check "<plan folder>"` again. Ask about a clash that is new
-   before step 5, as `SKILL.md`, **Other features**, says. The Status stays `Draft`
-   until it has a row.
-4. **Check.** Fix every problem:
-   - `verify-refs.sh --ref "$BASE_SHA" --only-problems "<plan>"`
-   - `check-planning-ids.sh --md "<plan>"`
-   - `ids.sh anchor "<plan>"`
-   - `ids.sh xref "<plan>" "<plan>" "<proposals>" "<challenges>"`: no
-     `UNDEFINED` row
-   - `donewhen.sh "<plan>"`: every step is listed and every item cites an ID
-   - every file a step names is in **Affected Files**, and the reverse
-   - no accepted challenge or decided proposal is still waiting to be applied
-     (`challenges.sh status`, `proposals.sh status`)
-5. **Mark it.** Set the Status line to `Signed off <YYYY-MM-DD> · **Revision:** 1
-   (see Change Log)`, add `- **Signed off by:** <login>, <time>` under the
-   Owner line, with the login and time from `Next`, delete the draft-only Stages
-   table, fix the header links, and add the first Change Log row.
-6. **Bring the ideas list up to date.** Not before this step, because any save
-   takes the list along. In `<project>/Ideas.md`, made from `templates/ideas.md`
-   if there is none:
-   - add each idea in `fi-notes.md` that is worth doing later and isn't on the
-     list yet, as one line, using only what the notes and the plan say. Something
-     that was decided against for good is not an idea;
-   - if this feature came from an idea on the list, copy that line to the plan's
-     **Idea** line and take it off the list.
-7. **Save** ("<Feature>: signed off at revision 1"). The plan and the list go in
-   the same save.
-
-## 4. Offer the breakdown
-
-Tell the engineer that the plan is finished, with its link, in two or three
-lines. Offer to split it into units that threads can build, which is
-`tatty-breakdown`, and start it when they say yes. Nothing is built yet: that
-needs a separate go-ahead, asked for at the end of the breakdown.
+Tell the engineer that the plan is finished, with its link. Offer to split it into units
+that threads can build, which is `tatty-breakdown`, and start that when they say yes.
+Nothing is built before a separate go-ahead at its end.

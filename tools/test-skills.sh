@@ -28,6 +28,32 @@ mkdir -p "$T/repo/src"
 for f in "$F"/*.md; do sed "s#REPO#acme/demo#g" "$f" >"$T/$(basename "$f")"; done
 BD="$T/Demo - Task Breakdown.md"
 
+echo "# the skills' own text"
+K="$root/.claude/skills"
+# Threads read these files before they do anything, so their length costs time and
+# attention on every run. If a limit is reached, shorten something before raising it.
+words() { cat "$@" | wc -w | tr -d ' '; }
+# at_most <name> <words> <file>...
+at_most() { local n=$1 max=$2 is; shift 2; is=$(words "$@"); [ "$is" -le "$max" ] && ok "$n: $is of $max words" || bad "$n" "$is words, at most $max. Shorten a rule, or say it in one place only"; }
+C="$K/tatty-common"; every=("$C/orchestration.md" "$C/source-of-truth.md" "$C/owners.md")
+at_most "to plan a feature" 7800 "${every[@]}" "$C/planning-rules.md" "$K/tatty-plan/SKILL.md" "$K/tatty-plan/stages/"{draft,sign-off}.md "$C/templates/"{tech-plan,proposals,challenges}.md
+at_most "to split a plan" 6500 "${every[@]}" "$C/breakdown-rules.md" "$K/tatty-breakdown/SKILL.md" "$C/templates/"{skeleton,task-breakdown,work-unit,task-card}.md
+at_most "to build a unit" 4900 "${every[@]}" "$K/tatty-build/"{SKILL,pull-request}.md
+find "$K" -name '*.md' -print0 | xargs -0 cat >"$T/all.md"; at_most "all of the skills" 25000 "$T/all.md"
+# Every Markdown link and every file named in backticks has to exist
+find "$K" "$root/docs" "$root/README.md" "$root/CLAUDE.md" -name '*.md' | while IFS= read -r f; do
+	awk '/^ *```/ { code = !code; next } !code' "$f" | grep -oE '\]\([^)#: ]+\.(md|sh)(#[^)]*)?\)' | sed 's/^](//; s/)$//; s/#.*//' | sort -u | while IFS= read -r l; do
+		[ -e "$(dirname "$f")/$l" ] || echo "${f#"$root"/}: $l"
+	done
+	grep -oE '`[^` ]*(stages|lenses|briefs|templates)/[a-z-]+\.md`|`<(common|skill)>/[^` ]+\.(md|sh)`' "$f" | tr -d '`' | sed 's#.*tatty-common/\(templates\)#\1#; s#^<common>/\.\./##; s#^<common>/##; s#^<skill>/##' | sort -u | while IFS= read -r l; do
+		for d in "$(dirname "$f")" "$(dirname "$f")/.." "$K" "$C" "$K/tatty-plan"; do [ ! -e "$d/$l" ] || continue 2; done
+		echo "${f#"$root"/}: $l"
+	done
+done >"$T/dead"
+[ ! -s "$T/dead" ] && ok "every file they name is there" || bad "every file they name is there" "$(cat "$T/dead")"
+for s in "$C/scripts/"*.sh; do s=${s##*/}; grep -qF "$s" "$C/SKILL.md" || echo "$s"; done >"$T/unlisted"
+[ ! -s "$T/unlisted" ] && ok "every script is in the list" || bad "every script is in the list" "$(cat "$T/unlisted")"
+
 echo "# run-checks.sh"
 RC="$S/run-checks.sh"
 # in_dir <folder> <command...>: the command, started from the folder
@@ -497,8 +523,53 @@ expect "nothing to save" 0 bash "$SP" "$G/a/Acme/Big Map" "again"; has "says so"
 plan a "Acme/Big Map" "Approved"
 expect "a wrong status" 1 bash "$SP" "$G/a/Acme/Big Map" x; has "names the status" "$T/out" "but is: Approved"
 plan a "Acme/Big Map" "Drafted"; expect "a status that only begins like one" 1 bash "$SP" "$G/a/Acme/Big Map" x
-plan a "Acme/Big Map" "Signed off 2026-01-02 · **Revision:** 1"
+# whole <line>: what a finished plan holds below its header. The line comes first.
+whole() { printf '%s\n' "${1:-}" "" "## In short" "Trips on a map. (R1)" "" "## Requirements" "- **R1:** The map shows every trip. ^r1" "- **R2:** The map can be moved. ^r2" "" "## Implementation Plan" "" "### §1. Draw it" "**Files:**" '- new `src/{map, tiles}.js`: the map' "" "**Done when:**" "- Every trip is on the map. (R1–R2)" "" "## Affected Files" "| File | Status | Area |" "|---|---|---|" '| `src/map.js` | new | Map |' '| `src/tiles.js` | new | Map |' '| `src/old.js` | **unchanged** | Map |'; }
+so="Signed off 2026-01-02 · **Revision:** 1"
+plan a "Acme/Big Map" "$so"
+expect "a sign-off of a plan with faults" 1 bash "$SP" "$G/a/Acme/Big Map" x; has "names them" "$T/out" "- the plan has no steps"
+[ -z "$(git -C "$G/a" log origin/main..HEAD --format=%s)" ] && ok "and commits nothing" || bad "and commits nothing"
+plan a "Acme/Big Map" "$so" "$(whole)"
 expect "a signed-off plan, from inside its folder" 0 in_dir "$G/a/Acme/Big Map" bash "$SP" . "Big Map: signed off"
+
+echo "# plan-check.sh"
+MP="$G/a/Acme/Big Map/Big Map - Tech Plan.md"; cp "$MP" "$T/good.md"
+# fault <name> <sed script> <line>: the good plan, edited, has exactly this finding
+fault() {
+	sed "$2" "$T/good.md" >"$MP"; bash "$S/plan-check.sh" "$G/a/Acme/Big Map" >"$T/out" 2>&1
+	local rc=$?; case "$3" in look*) want=0 ;; *) want=1 ;; esac
+	[ "$rc $(cat "$T/out")" = "$want $3" ] && ok "$1" || bad "$1" "exit $rc: $(cat "$T/out")"
+}
+expect "a plan without faults" 0 bash "$S/plan-check.sh" "$G/a/Acme/Big Map"; [ ! -s "$T/out" ] && ok "prints nothing" || bad "prints nothing" "$(cat "$T/out")"
+fault "no block id" 's/ ^r1$//' "problem	R1 has no block id at its end (line $(grep -n 'R1:' "$MP" | cut -d: -f1)); ids.sh anchor --fix adds it"
+fault "an ID that nothing defines" 's/on a map. (R1)/on a map. (R1, C4)/' "problem	C4 is cited but not defined (line $(grep -n 'on a map' "$MP" | cut -d: -f1))"
+fault "a unit of another feature" 's/on a map. (R1)/on a map, after ABC-2\/WU3. (R1)/' "look	WU3 is cited but not defined (line $(grep -n 'on a map' "$MP" | cut -d: -f1))"
+fault "a check that cites nothing" 's/on the map. (R1–R2)/on the map./' "problem	the check §1 #1 cites no ID
+look	no check cites R1
+look	no check cites R2"
+fault "a requirement that no check cites" 's/(R1–R2)/(R1)/' "look	no check cites R2"
+fault "a step without checks" '/^- Every trip/d; /^\*\*Done when/d' "problem	§1 has no \"Done when\" check
+look	no check cites R1
+look	no check cites R2"
+fault "a file that the table leaves out" '/src\/tiles.js. |/d' "problem	src/tiles.js is in §1 but not in Affected Files"
+fault "a file that no step names" 's/| \*\*unchanged\*\*/| changed/' "problem	src/old.js is in Affected Files but in no step"
+fault "no summary" 's/^Trips on.*/_(written at sign-off)_/' "problem	In short is not written yet"
+fault "the draft's table" 's/^## In short/**Stages** (draft only; removed at sign-off)\n\n&/' "problem	the Stages table of the draft is still there"
+cp "$T/good.md" "$MP"
+cp "$root/tools/fixtures/proposals/Pr - Tech Proposals.md" "$G/a/Acme/Big Map/Big Map - Tech Proposals.md"
+cp "$root/tools/fixtures/challenges/Ch - Challenges.md" "$G/a/Acme/Big Map/Big Map - Challenges.md"
+bash "$S/proposals.sh" add "$G/a/Acme/Big Map/Big Map - Tech Proposals.md" "$root/tools/fixtures/proposals/P2.md" >/dev/null
+bash "$S/challenges.sh" append "$G/a/Acme/Big Map/Big Map - Challenges.md" "$root/tools/fixtures/challenges/requirements.md" >/dev/null
+expect "undecided items" 1 bash "$S/plan-check.sh" "$G/a/Acme/Big Map"
+has "a proposal" "$T/out" "the proposal has no decision yet"; has "a challenge" "$T/out" "the challenge has no decision yet"
+rm "$G/a/Acme/Big Map/Big Map - "{Tech\ Proposals,Challenges}.md
+expect "a folder without a plan" 2 bash "$S/plan-check.sh" "$G/a/Acme"
+expect "no commit to check references at" 2 bash "$S/plan-check.sh" "$G/a/Acme/Big Map" --repo "$T/repo"
+sed "s/^- \*\*Owner.*/&\n- **Base branch:** \`main\` · **Verified against:** \`main\` @ \`$(git -C "$T/repo" rev-parse --short HEAD)\` on 2026-01-02/; s/^Trips on a map/& like \`src\/gone.js\`/" "$T/good.md" >"$MP"
+expect "references with --repo" 0 bash "$S/plan-check.sh" "$G/a/Acme/Big Map" --repo "$T/repo"; has "one that isn't there" "$T/out" "look	src/gone.js: MISSING"
+cp "$T/good.md" "$MP"
+
+echo "# save-plan.sh, continued"
 mkdir -p "$G/a/Acme/None"; expect "a folder with no plan" 1 bash "$SP" "$G/a/Acme/None" x
 expect "a project folder" 2 bash "$SP" "$G/a/Acme" x
 expect "a folder outside a checkout" 2 env GIT_CEILING_DIRECTORIES="$(dirname "$T")" bash "$SP" "$T/draft" x
@@ -1357,6 +1428,8 @@ expect "a folder without a plan" 2 bash "$SH" list "$T/empty"
 # the pull requests are those of the stand-in for gh.
 # ship <arguments>: ship-plan.sh with both
 ship() { PATH="$U/bin:$PATH" GH_DIR="$U" GH_PLANS="$G/origin.git" TATTY_PLANS_REPO=acme/plans bash "$SH" "$@"; }
+# Straight to main, because these plans are too short for the check at a sign-off
+straight() { { git -C "$1" add . && git -C "$1" commit -qm x && git -C "$1" pull -q --rebase origin main && git -C "$1" push -q origin main; } >"$T/out" 2>&1 || bad "push ${1##*/}" "$(cat "$T/out")"; }
 clone s; C="$G/s/Acme"
 # feature <folder> <status> [<identifier>]: a plan with one entry, a breakdown of
 # three units, a draft folder and a filled list, all on main
@@ -1373,7 +1446,7 @@ feature() {
 		for n in 1 2 3; do printf '\n## WU%s — Unit\n\n| | |\n|---|---|\n| **Needs revision** | 1 |\n' $n; done
 	} >"$d/$1 - Task Breakdown.md"
 	if [ "${2#Signed}" != "$2" ]; then bash "$SH" list "$d" >/dev/null; sed -i 's/^\(| R1 .*\)| |$/\1| docs |/' "$d/$1 - Decisions.md"; fi
-	bash "$SP" "$d" "$1" >"$T/out" 2>&1 || bad "save $1" "$(cat "$T/out")"
+	straight "$d"
 }
 # cant <name> <words> <arguments>: the cut is refused, says why, and changes nothing
 cant() {
@@ -1415,7 +1488,7 @@ rm "$XD"; resave; cant "no list at all" "there is no list" "$X" "${OK[@]}"
 bash "$SH" list "$X" >/dev/null; sed -i 's/^\(| R1 .*\)| |$/\1| docs |/' "$XD"; sed -i 's/Revision:\*\* 1/Revision:** 2/' "$XP"; resave
 cant "a list older than the plan" "made from revision 1" "$X" "${OK[@]}"
 sed -i 's/Signed off/Draft, not signed off/' "$XP"; resave; cant "a draft" "its Status is: Draft" "$X" "${OK[@]}"
-sed -i 's/Draft, not signed off/Signed off/' "$XP"; rm "$XD"; resave; pulls "$one"; echo x >"$X/new.md"; sed -i '/ID:/d' "$XP"
+sed -i 's/Draft, not signed off/Signed off/' "$XP"; rm "$XD"; straight "$X"; pulls "$one"; echo x >"$X/new.md"; sed -i '/ID:/d' "$XP"
 cant "several reasons" "new.md" "$X" --what "Fire."
 for w in "WU2 is ready" "there is no list" "at least one --docs"; do has "  all are given: $w" "$T/out" "$w"; done
 rm "$X/new.md"; git -C "$G/s" checkout -q -- Acme; cant "a new name without an identifier" "must start with an identifier" "$X" "${OK[@]}" --name "Fire"
@@ -1825,8 +1898,10 @@ plan x "Garden/GRD-1 Pond" "Signed off 2026-01-03 · **Revision:** 2" "$quoted";
 expect "and a new name for it" 0 bash "$SP" --rename "$G/x/Garden/GRD-1 Pond" "GRD-1 Lake" x
 push_setting "Text."; refused_by=$(now_main); expect "a setting that can't be read" 2 bash "$SP" "$G/x/Garden/GRD-3 Fern" x; has "  says so" "$T/out" "can't read the setting"
 [ "$(now_main)" = "$refused_by" ] && ok "  and saves nothing" || bad "  and saves nothing"
-push_setting "- **Second approval:** off · $by"; expect "a first sign-off with the setting off" 0 bash "$SP" "$G/x/Garden/GRD-3 Fern" x
-plan x "Shed/SHD-1 Door" "$so"; expect "and in a project without a setting" 0 bash "$SP" "$G/x/Shed/SHD-1 Door" x
+push_setting "- **Second approval:** off · $by"; plan x "Garden/GRD-3 Fern" "$so" "$quoted
+
+$(whole)"; expect "a first sign-off with the setting off" 0 bash "$SP" "$G/x/Garden/GRD-3 Fern" x
+plan x "Shed/SHD-1 Door" "$so" "$(whole)"; expect "and in a project without a setting" 0 bash "$SP" "$G/x/Shed/SHD-1 Door" x
 plan live "Shed/SHD-2 Lock" "$so" "- **Waiting for approval:** [#5](https://example.test/plans/5) · revision 1"
 git -C "$G/live" pull -q origin main 2>/dev/null; push_main; pull open; reviews
 expect "a version that waits in such a project" 1 approval apply "$G/live/Shed/SHD-2 Lock" x; has "still needs an approval" "$T/out" "Shed never turned the second approval off"
