@@ -76,8 +76,10 @@ On the PC and on the phone, Tatty asks you to sign in to GitHub:
 
 1. Press **Sign in**, then **Copy code and open GitHub**.
 2. Paste the code, and approve it.
-3. Back in Tatty, press **Give access on GitHub**. Choose only your `tatty-plans`
-   repository, and press **Install**. If Tatty has access already, it skips this step.
+3. Back in Tatty, press **Give access on GitHub**. Choose your `tatty-plans` repository,
+   and each private repository where your features are built, so that Tatty can read
+   its pull requests. It can then read the files there too. A public one needs no
+   choice. Then press **Install**. If Tatty has access already, it skips this step.
 
 Your plans then appear by themselves. They are brought up to date each time you
 open Tatty or press **Refresh**, and on a phone also when you come back to it. Choose
