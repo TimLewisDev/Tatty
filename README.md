@@ -5,7 +5,8 @@ Tatty looks after what has to outlast a conversation: the plans, the decisions i
 them, and the order in which the work is done. Claude Projects does the rest: the
 chat, running the work, and reminding you when something needs you. You decide what
 gets built, and nothing is finished until you merge it, unless you let pull requests
-with nothing to check merge by themselves.
+with nothing to check merge by themselves. At any time you can ask Claude for an
+overview of all features.
 
 - [Set up a Claude project for Tatty](docs/project-setup.md): start here.
 - [How the skills work](docs/skills.md): from an idea to merged code, and what

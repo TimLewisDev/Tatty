@@ -1,9 +1,10 @@
 # How Tatty's skills work
 
 Tatty takes a feature from an idea to merged code through three skills that run
-in [Claude Projects](https://code.claude.com/docs/en/claude-projects). This page
-says what each skill does, what stays with you, and why it works this way. To
-set up a project, see [Set up a Claude project for Tatty](project-setup.md).
+in [Claude Projects](https://code.claude.com/docs/en/claude-projects). One more
+skill shows how all features stand. This page says what each skill does, what
+stays with you, and why it works this way. To set up a project, see
+[Set up a Claude project for Tatty](project-setup.md).
 
 The skills are in [`.claude/skills/`](../.claude/skills). A cloud thread loads
 them from every repository in its project, so there is nothing to install.
@@ -16,13 +17,14 @@ them from every repository in its project, so there is nothing to install.
 | Split | [`tatty-breakdown`](../.claude/skills/tatty-breakdown/SKILL.md) | A breakdown: units that are one pull request each, and what each waits for |
 | Build | [`tatty-build`](../.claude/skills/tatty-build/SKILL.md) | One pull request for each unit |
 | Ship | `tatty-build`, after the last merge | The plan cut to a short record |
+| See how all features stand, at any time | [`tatty-overview`](../.claude/skills/tatty-overview/SKILL.md) | One message: what needs you, what each feature waits for and clashes with, and how far its units are |
 
 A feature can also be dropped until its last unit is merged. `tatty-plan` does
 that: open pull requests are closed, what was merged stays and is documented,
 and the plan is cut to a record too.
 
-A fourth folder, [`tatty-common`](../.claude/skills/tatty-common/SKILL.md), holds
-the rules, templates and scripts that the three share. It is never run by itself.
+Another folder, [`tatty-common`](../.claude/skills/tatty-common/SKILL.md), holds
+the rules, templates and scripts that the skills share. It is never run by itself.
 [Plan files](plan-files.md) describes what the skills write.
 
 ## What you decide
@@ -163,6 +165,10 @@ requests, and no file records them. If those can't be read, only the unit that w
 is held, and the report says why.
 
 `units.sh -h` explains each state.
+
+No index of the features is saved either. Several threads would save the same shared
+file and keep running into conflicts, and it would be out of date after the next
+merge. `tatty-overview` reads the plans and the pull requests each time you ask.
 
 ## What Tatty leaves to others
 
