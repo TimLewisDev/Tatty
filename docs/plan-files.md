@@ -73,6 +73,42 @@ A plan from before there were owners gets its Owner line with the next decision 
 it. [What you decide](skills.md#what-you-decide) says what is the owner's to
 decide.
 
+## Links to other features
+
+A line in the plan's header names the GitHub repository whose code the plan
+changes. It is there from the first save:
+
+```markdown
+- **Repository:** `acme/recipe-app`
+```
+
+The section **Other Features** says how the plan relates to features that aren't
+finished yet. Two features clash when both change the same file in the same
+repository. Documentation that both change is no clash.
+
+```markdown
+## Other Features
+| Feature | Link | Files or reason |
+|---|---|---|
+| RCP-2 | needs | The list of ingredients that it adds to each recipe |
+| RCP-5 | after | `src/list.js`, `src/store.js` |
+| RCP-6 | beside | `src/settings.js` |
+| RCP-7 | undecided | `src/print.js` · asked: RCP-7 goes after this one |
+```
+
+| Link | Means |
+|---|---|
+| `needs` | This feature can't do without the other one, or a part of it, and waits for it. The last cell says why |
+| `after` | The two clash, and this feature waits for the other one |
+| `beside` | The two clash, and both go ahead anyway |
+| `undecided` | The two clash, and nobody has decided yet. If an owner has asked for an order, it follows after `asked:` |
+
+- **One answer holds for both features.** An `after` or `beside` row in either plan
+  settles the files that it names, also if the other plan still says `undecided`.
+- **Only the identifier is given,** because a feature can be renamed.
+- **Older plans need no change.** A plan without the line or the section stays
+  valid, and shows no links.
+
 ## The second approval
 
 `Settings.md` is there only if the project's second approval was ever turned on. It
