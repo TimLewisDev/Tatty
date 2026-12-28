@@ -12,9 +12,12 @@ defaults:
   run:
     working-directory: app
 
+# A pull request can only be merged once the jobs that main requires have passed.
+# The rule finds a job by its name, so no two workflows may share one, and a new
+# name has to be changed in the repository's settings too.
 jobs:
   # Every package but the window, so a library added later is covered too.
-  test:
+  test-app:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -81,7 +84,7 @@ jobs:
   # write to the repository, and only main can use the key in its environment.
   phone-app:
     if: github.event_name == 'push'
-    needs: test
+    needs: test-app
     runs-on: ubuntu-latest
     environment: phone-app
     permissions:

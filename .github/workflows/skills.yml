@@ -9,7 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  # main requires this job by its name. See app.yml.
+  test-skills:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
