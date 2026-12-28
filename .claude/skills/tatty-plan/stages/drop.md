@@ -21,8 +21,14 @@ If the feature has a breakdown, see where each unit stands:
 bash "<common>/scripts/units.sh" "<project>/<Prefix>"
 ```
 
-Without a breakdown nothing was built, so skip whatever is about units and their
-pull requests below.
+Without a breakdown nothing was built, so skip whatever is about this feature's units
+and their pull requests below.
+
+Then see which unfinished features wait for this one, with or without a breakdown:
+
+```
+bash "<common>/scripts/features.sh" waiting "<plans checkout>" <identifier>
+```
 
 ## 2. Ask once
 
@@ -30,6 +36,14 @@ One message, in plain words:
 
 - what is merged and stays, and which pull requests are open and get closed, with
   links;
+- each feature that waits for this one, by name, or that none does. For each, say
+  whether it needs this one or only clashes with it, and what happens to it:
+  - **It needs this one** (`needs`): a unit that needs something that was never merged
+    stays waiting until that feature's plan is changed.
+  - **It only clashes** (`after`): the units that waited for that reason alone become
+    free.
+  - **Both:** say both. **Neither** (`-`): its units wait without a row in its plan.
+    Say so, and that its plan has to be looked at;
 - the question: whether to drop the feature;
 - the reason, in a few words, for the record. If they gave one with the request,
   repeat it instead of asking;
@@ -65,7 +79,9 @@ From here on no unit shows as ready, so nothing more is built.
    line that named it is gone already, look for an open pull request there that
    changes the feature's folder.
 3. Tell the project's main chat that the feature was dropped, and which units'
-   threads should stop and not build their unit again.
+   threads should stop and not build their unit again. Name the features that waited
+   for it too: which need a change to their plan, with `/tatty-plan <identifier>`,
+   and which became free.
 
 ## 5. Document what was merged
 
