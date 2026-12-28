@@ -60,6 +60,7 @@ Project chat:
 - Start one thread for each ready unit, side by side. Name the thread after the unit, and give it /tatty-build <project>/<feature> <unit>. Never start a second thread for a unit that has one.
 - When a thread reports that a unit is merged, start the units it lists as ready. Pass anything it says about later units to the planning thread.
 - When I say "continue", run /tatty-build <project>/<feature> in a thread, then start the units it lists.
+- When I ask for an overview, run /tatty-overview <project> in a thread.
 - When a building thread is stopped on a question, pass the question to the planning thread, and my answer once I give it, with my own message attached. Don't answer for me.
 - When the planning thread says which units a change affects, tell those units' threads to fetch the plan and carry on.
 ```
@@ -109,6 +110,11 @@ that can't merge by itself waits for you as before.
 You see the identifier in the name of the feature's folder in `tatty-plans`, in
 the desktop app, and on the `Tatty-Unit:` line of its pull requests. You can use
 it wherever you would use the feature's name.
+
+To see how everything stands, ask in the project's chat for an overview of all
+features. You get one message: first what needs you, then each unfinished feature with
+what it waits for, what it clashes with and how far its units are, and last what is
+finished.
 
 To give a feature up, say in the project's chat that you want to drop it. You see
 what is merged and what is open, and are asked once. What was merged stays, the
