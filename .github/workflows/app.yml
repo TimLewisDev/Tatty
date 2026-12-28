@@ -67,13 +67,14 @@ jobs:
           key: tauri-cli-2.13.1-${{ runner.os }}
       - if: steps.tauri.outputs.cache-hit != 'true'
         run: cargo install tauri-cli --version 2.13.1 --locked
-      # Always the same number, so that any trial installs over any other.
+      # Each trial has its own version, but always the same versionCode. Android refuses
+      # a lower code than the one it has, so this way any trial installs over any other.
       - name: Build Tatty Trial
         env:
           TATTY_TRIAL: 'true'
         run: |
           cargo tauri android build --ci --apk --target aarch64 \
-            --config '{"version":"0.1.0","bundle":{"android":{"versionCode":1}}}' -- --locked
+            --config '{"version":"0.1.${{ github.run_number }}","bundle":{"android":{"versionCode":1}}}' -- --locked
           mv gen/android/app/build/outputs/apk/universal/release/*.apk "$RUNNER_TEMP/Tatty-Trial.apk"
       - uses: actions/upload-artifact@v7
         with:
@@ -101,7 +102,27 @@ jobs:
       # app only if it never changes.
       FINGERPRINT: 2f03742c2e4628737037d63e51a8d6151f2854b1bd9698b38dd608e28b327d6f
     steps:
+      # The whole history, because the next step counts the changes in it.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Only what the app is built from counts. The number tells a changed app from the
+      # one that is published, and the titles say what is new.
+      - name: Find the changes to the app
+        run: |
+          paths=(app ':(exclude)app/screens' ':(exclude)app/desktop/src/stand_in.rs')
+          # The paths start at the top of the repository, unlike the commands here.
+          changes=$(git -C "$GITHUB_WORKSPACE" rev-list --count --first-parent HEAD -- "${paths[@]}")
+          if [ "$changes" -eq 0 ]; then
+            echo "::error::No change to the app was found in the history."
+            exit 1
+          fi
+          echo "TATTY_CHANGES=$changes" >> "$GITHUB_ENV"
+          # A merge has the pull request's title in the first line of its body.
+          git -C "$GITHUB_WORKSPACE" log -z --first-parent -30 --format='%s%n%b' HEAD -- "${paths[@]}" |
+            jq -Rs 'split("\u0000") | map(select(. != "") | split("\n") | map(rtrimstr("\r"))
+              | if (.[0] | startswith("Merge pull request #")) and (.[1] // "") != ""
+                then .[1] else .[0] end)' > "$RUNNER_TEMP/changes.json"
       - run: rustup target add aarch64-linux-android
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
       - name: Unpack the key
@@ -159,10 +180,26 @@ jobs:
             echo "::notice::main has a newer commit, whose own build publishes the app."
             exit 0
           fi
+          # Without the file, or with one that can't be read, it is published.
+          gh release download phone-app --pattern update.json --output "$RUNNER_TEMP/published.json" --clobber || true
+          published=$(jq -r .count "$RUNNER_TEMP/published.json" 2> /dev/null || true)
+          if [ "$published" = "$TATTY_CHANGES" ]; then
+            echo "::notice::Nothing in the app changed, so the published version stays."
+            exit 0
+          fi
+          jq -n \
+            --arg version "$VERSION" \
+            --argjson size "$(stat -c %s "$RUNNER_TEMP/Tatty.apk")" \
+            --arg sha256 "$(sha256sum "$RUNNER_TEMP/Tatty.apk" | cut -d ' ' -f 1)" \
+            --argjson count "$TATTY_CHANGES" \
+            --argjson changes "$(cat "$RUNNER_TEMP/changes.json")" \
+            '{$version, $size, $sha256, $count, $changes}' > "$RUNNER_TEMP/update.json"
           if ! gh release view phone-app > /dev/null 2>&1; then
             gh release create phone-app --target "$GITHUB_SHA" --title "Tatty for Android" --notes ""
           fi
+          # The app first, so that the file never names a version that isn't there yet.
           gh release upload phone-app "$RUNNER_TEMP/Tatty.apk" --clobber
+          gh release upload phone-app "$RUNNER_TEMP/update.json" --clobber
           gh release edit phone-app --notes "Version $VERSION, $(date -u +%Y-%m-%d), from commit $GITHUB_SHA."
 
   build:

@@ -41,8 +41,8 @@ cargo test --locked --workspace
 
 The window itself is only built for Windows and Android. GitHub does that, because a
 cloud thread can't. For every pull request it also builds Tatty Trial, a second app for
-Android, and puts the newest one on the release `trial-app`. After a merge to `main` it
-publishes the real Android app on the release `phone-app`.
+Android, and puts the newest one on the release `trial-app`. After a merge to `main` that
+changes the app, it publishes the real Android app on the release `phone-app`.
 
 ### Checking what can be seen
 

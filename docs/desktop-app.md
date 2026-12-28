@@ -408,8 +408,8 @@ every merge:
 - for Android, on a pull request, it builds [Tatty Trial](phone-app.md#tatty-trial) and
   offers it as a download. [`trial.yml`](../.github/workflows/trial.yml) then puts it on
   the page for the newest trial;
-- for Android, after a merge, it builds the real app and
-  [publishes it](phone-app.md#how-the-real-app-is-published);
+- for Android, after a merge, it builds the real app, and
+  [publishes it](phone-app.md#how-the-real-app-is-published) if something in it changed;
 - on Windows, it runs the tests of the libraries. Then it builds `Tatty.exe`, with
   the pages and Microsoft's C++ runtime inside it, and offers it as a download.
 

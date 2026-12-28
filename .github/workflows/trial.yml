@@ -47,10 +47,20 @@ jobs:
           fi
 
           gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" > Tatty-Trial.apk
-          pull=$(gh api "repos/$GH_REPO/commits/$commit/pulls" --jq '.[0].number // empty')
+          # Anyone can choose a title, so it is only ever handed over as a value.
+          request=$(gh api "repos/$GH_REPO/commits/$commit/pulls" --jq '.[0] // empty | {number, title}')
+          pull=$(jq -r .number <<< "$request")
+          jq -n \
+            --arg version "0.1.$number" \
+            --argjson size "$(stat -c %s Tatty-Trial.apk)" \
+            --arg sha256 "$(sha256sum Tatty-Trial.apk | cut -d ' ' -f 1)" \
+            --argjson pull "${request:-null}" \
+            '{$version, $size, $sha256} + if $pull then {$pull} else {} end' > update.json
           if ! gh release view trial-app > /dev/null 2>&1; then
             # A pre-release is never shown as the newest version of Tatty.
             gh release create trial-app --target main --prerelease --title "Tatty Trial for Android" --notes ""
           fi
+          # The app first, so that the file never names a trial that isn't there yet.
           gh release upload trial-app Tatty-Trial.apk --clobber
+          gh release upload trial-app update.json --clobber
           gh release edit trial-app --notes "To try a change before it is merged. This one is from pull request ${pull:+#}${pull:-unknown}: build $number, $(date -u +%Y-%m-%d), from commit $commit. The real app is [on its own page](https://github.com/$GH_REPO/releases/tag/phone-app)."
