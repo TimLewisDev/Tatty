@@ -39,7 +39,8 @@ from `date -u +%Y-%m-%dT%H:%M:%SZ`.
 - the go-ahead to build;
 - a change to the plan once it is signed off, which includes the answer to a
   question from a building thread;
-- dropping the feature.
+- dropping the feature;
+- whether their feature waits for another one because of a clash.
 
 Merging isn't on this list. Whoever may merge in the build repository does so,
 also for the last unit.
@@ -55,6 +56,14 @@ If the thread's engineer isn't the owner, their answer isn't a decision yet:
    takeover.
 3. Once they have taken over, the answer they already gave counts. Don't ask for
    it again.
+
+## When a clash is with another owner's feature
+
+The owner of one plan can decide that their own feature waits, or that both go ahead.
+They can't make the other one wait. If they ask for that, the clash stays `undecided`
+until the other plan's owner answers, and this plan keeps the order that was asked
+for. `tatty-plan/SKILL.md`, "Other features", says how it is written down and whom to
+tell.
 
 ## Handing over and taking over
 
@@ -227,9 +236,14 @@ on `main`, in the order above. Then close the old one if it is still open:
 2. With the plans checkout on `main`, run
    `approval.sh apply "<feature folder>" "<Feature>: <what now counts>"`. If it
    refuses, nothing was saved, and it says why.
-3. If the version removed an idea, look whether it is gone from `Ideas.md`. The
+3. Run `features.sh check "<feature folder>"`, because other plans may have changed
+   while the version waited. Ask the owner about a clash that is new, as
+   `tatty-plan/SKILL.md`, "Other features", says. A thread that isn't planning the
+   feature asks nothing: it passes what the script printed to the project, for the
+   planning thread.
+4. If the version removed an idea, look whether it is gone from `Ideas.md`. The
    script says nothing when no line matched.
-4. Tell the owner who approved it, with any remark that came with the approval.
+5. Tell the owner who approved it, with any remark that came with the approval.
    What they take up from it is a later change. Then go on with the stage.
 
 ### Put the earlier version back

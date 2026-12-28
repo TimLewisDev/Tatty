@@ -30,6 +30,11 @@ with evidence:
 10. **Risks with no handling.**
 11. **Outdated documentation left alone.** A line in the part this feature
     touches that the code contradicts, and that no step corrects.
+12. **Leaning on another feature.** Something the plan relies on from an unfinished
+    feature that has no `needs` row under **Other Features**, or from one whose plan
+    isn't signed off.
+13. **Files left out.** A file that a step changes and **Affected Files** doesn't
+    name. Clashes with other features are found from that list.
 
 An accepted challenge becomes a corrected fact, a reworded entry or step, or a
 new proposal, which supersedes the old one if the choice itself changes.

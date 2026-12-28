@@ -170,6 +170,80 @@ bash "<common>/scripts/save-plan.sh" "<plan folder>" "<Feature>: <what was settl
   names without dropping the other thread's changes, and save again. When GitHub
   can't be reached (exit `2`), run the same save again.
 
+## Other features
+
+A plan names every other feature that it needs or clashes with, in its section
+**Other Features**. `<common>/templates/tech-plan.md` says what each row looks like,
+and `<common>/source-of-truth.md` which plans it may build on. Compare the plan with
+the others whenever its list of files changes, and at the moments that the stages
+name:
+
+```
+bash "<common>/scripts/features.sh" check "<plan folder>"
+```
+
+It reads this plan from the disk and the others from GitHub, so save another plan
+before you check against it. Exit `2` means that something couldn't be read: say what,
+and don't treat the plan as clean.
+
+| It prints | Do |
+|---|---|
+| `files` | The plan has no list of files yet. Fill in **Affected Files** first |
+| `clash` | Ask who goes first, as below |
+| `undecided` | See "An undecided clash" below |
+| `link` | A row or a unit names something that isn't there, or needs a feature that was dropped. Correct a wrong name. Otherwise ask the owner what this feature does without it |
+| `unheld` | A unit has to wait for the other feature and doesn't. Give it the wait |
+| `circle` | These units wait for each other, so none could start. Ask which wait gives way |
+
+The last two need a breakdown.
+
+### Asking about a clash
+
+Put each clash into the stage's numbered list, in everyday words: the other feature
+by name, the files in a few words, which of the two you would let go first and why,
+and the three answers: this feature waits, the other one waits, or both go ahead.
+
+- **Recommend first the feature that is further along:** one that is being built
+  before one that is signed off, and that before a draft. For a signed-off one,
+  `units.sh` shows whether it is being built.
+- **If both are equally far,** recommend first the one that fewer units would wait
+  for.
+- **If the changes are small and in different places,** recommend that both go
+  ahead.
+- **If a wait would hold up units that could start now,** say so before anything
+  else, and until when.
+
+A clash is a warning. It never stops a feature by itself.
+
+### Writing the answer
+
+| Answer | Row |
+|---|---|
+| This feature waits | `after` in this plan |
+| Both go ahead | `beside` in this plan |
+| The other one waits. It has the same owner and is still a draft | `after` in the other plan, saved at once |
+| The other one waits. It has the same owner and is signed off, and no unit of it that changes the files has a pull request | `after` in the other plan, as a change by [`stages/change.md`](stages/change.md), with a wait for each unit that changes the files |
+| The other one waits, in any other case: it has another owner, a unit that changes the files has a pull request, or a version of it waits for approval | `undecided` in this plan, with the order that was asked for |
+
+- **For the last row,** give the owner a sentence that they can pass on to the other
+  plan's owner. If a version of the other plan waits for approval, say that instead:
+  the plan is left alone until that is settled, also while it is a draft.
+- **A row in a signed-off plan,** this one included, is a change by
+  `stages/change.md`. A draft gets its row without a new revision.
+- **When both plans change,** save each one with `save-plan.sh` on its own folder,
+  from `main`, the other plan first. Then run the check again.
+
+### An undecided clash
+
+`check` prints it in the threads of both features, with the order that was asked for.
+
+- **Ask only an owner who hasn't asked for an order yet,** and tell them which order
+  the other one asked for. An owner who has asked isn't asked again.
+- **If one person owns both plans** and what stood in the way is over, write the
+  answer they already gave.
+- **Once the pair has an answer,** take the `undecided` row for those files out of
+  this plan. Leave another owner's plan alone: the answer wins over a row there.
+
 ## Messages to the engineer
 
 They read on a phone and have never seen the document's codes.

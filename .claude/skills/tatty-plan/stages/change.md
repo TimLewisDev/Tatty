@@ -92,6 +92,39 @@ another change waits" in section 8 as well.
 The answer covers what it says. If it opens another real choice, ask that too
 before you save.
 
+### Look for new clashes
+
+Run `features.sh check "<plan folder>"`. Ask about a clash that is new before you
+save, and write the answer, as `SKILL.md`, **Other features**, says. What it prints
+about units is settled in section 5.
+
+### Make a plan wait for another one
+
+This is how a signed-off plan gets an `after` row, whether it is the plan you are
+changing or another one that the same person owns.
+
+1. Run `units.sh` for the plan that will wait. It can be made to wait only if no unit
+   of it that changes a shared file has a pull request. If one has, or if a version of
+   that plan waits for approval, change nothing there: the clash stays `undecided`.
+2. Add the `after` row with the shared files to its **Other Features**, and give it a
+   new revision and a Change Log row, as above.
+3. In its breakdown, add the other feature to **Depends on** of each unit that changes
+   a shared file: `ABC-2`, or `ABC-2/WU3` if one unit of it is enough. Set those
+   units' **Needs revision** to the new number, as section 5 says. A plan that isn't
+   split yet gets its waits when it is.
+
+If the project asks for a second approval, sort the change like any other. Which files
+change and the order of the work need none.
+
+### Narrow a wait
+
+When a unit waits for a whole feature and only some units of that feature matter to
+it, its owner can agree to wait for those alone. Replace `ABC-2` in the unit's
+**Depends on** with them, such as `ABC-2/WU3, ABC-2/WU4`. For a wait because of a
+clash, these are all units of the other feature that change a shared file. The row in
+**Other Features** stays. The plan gets a new revision and the unit's **Needs
+revision** the new number.
+
 ## 5. Change the breakdown
 
 Skip this if there is no breakdown yet. `breakdown-rules.md`, "Changing the
@@ -122,7 +155,11 @@ breakdown", has the rules. Edit the finished document only, card by card.
 ## 6. Save, then check
 
 1. Run `ids.sh xref "<plan>" "<plan>" "<proposals>" "<challenges>" "<breakdown>"`
-   and `ids.sh anchor "<plan>"`, and fix each `UNDEFINED` or missing row.
+   and `ids.sh anchor "<plan>"`, and fix each `UNDEFINED` or missing row. Then run
+   `features.sh check "<plan folder>"`: `link` and `circle` have to be gone, and
+   `unheld` for each unit that isn't merged. The script can't see which are. Leave a
+   merged unit that `unheld` names alone, which `units.sh` shows as `done`. It needs
+   no question.
 2. Run `units.sh` again. If an affected unit was merged in the meantime, treat it
    as merged: put it back as it was, and add a new unit instead.
 3. Save the plan and the breakdown together: `save-plan.sh "<plan folder>"

@@ -55,6 +55,11 @@ with the engineer first.
 - **Outline.** Write the steps in the order they depend on each other: title,
   files, and a one-line **Done when** that cites what it proves. Say which can
   run side by side.
+- **Other features.** Once the outline is written, fill in **Affected Files** with
+  every file that it names. Run `features.sh check "<plan folder>"`, and put each
+  clash into the list that goes to the owner, as `SKILL.md`, **Other features**,
+  says. If an answer or a challenge changes the files, correct the list and run it
+  again.
 
 Finish the search for decisions before you ask, so that they go out in one list.
 Ask the approach and any decision that holds whichever approach is chosen
@@ -64,16 +69,21 @@ together. A decision that depends on the approach goes in the next list.
 
 After the reply, record each choice (`proposals.sh decide`), then write the `A`,
 **Rejected Alternatives** and `CD` entries, each citing its proposal, and mark
-the proposals applied.
+the proposals applied. Write the answer to each clash as `SKILL.md`, **Other
+features**, says.
 
 ## Ready to challenge when
 
 No blocking proposal is open, every fact and every
 statement about today is checked, every requirement is proved
-by some step's **Done when**, and no step does something that was left out. The
-challenge's stage name is `Approach and design`.
+by some step's **Done when**, no step does something that was left out,
+**Affected Files** names every file of the outline, and each clash has a row in this
+plan or the other one. The challenge's stage name is `Approach and design`.
 
 ## Close
+
+The design is agreed only when each clash has a row: `features.sh check` prints no
+`clash`. An `undecided` row is enough.
 
 Set Approach to `Closed` and save ("<Feature>: approach agreed (draft)"). Then
 do the same for Technical Design ("<Feature>: design agreed (draft)").
