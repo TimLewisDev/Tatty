@@ -13,8 +13,8 @@ overview of all features.
   you decide.
 - [Plan files](docs/plan-files.md): what is in the private plans repository, and
   what each file may be used for.
-- [The desktop app](docs/desktop-app.md): how it gets your plans, lists them
-  and lets you read them.
+- [The desktop app](docs/desktop-app.md): how it gets your plans, lists them, shows how
+  far they are built, and lets you read them.
 - [The phone app](docs/phone-app.md): what is different on an Android phone.
 
 ## Get the desktop app
@@ -83,4 +83,5 @@ On the PC and on the phone, Tatty asks you to sign in to GitHub:
 
 Your plans then appear by themselves. They are brought up to date each time you
 open Tatty or press **Refresh**, and on a phone also when you come back to it. Choose
-a feature to open its plan.
+a feature to open it. A signed-off one shows how far each of its units is, and any other
+its plan.

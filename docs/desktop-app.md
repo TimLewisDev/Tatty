@@ -1,8 +1,9 @@
 # The desktop app
 
 A small Windows app that lists your features by project, each with the status of
-its plan, and lets you read the documents of each. You sign in to GitHub, and it
-gets the plans from `tatty-plans` by itself. The [README](../README.md#get-the-desktop-app)
+its plan and how far its build is. Opening one shows each of its units, and lets you
+read its documents. You sign in to GitHub, and it gets the plans from `tatty-plans` and
+the pull requests of the units by itself. The [README](../README.md#get-the-desktop-app)
 says how to download it and how to sign in the first time.
 
 The same app also runs on Android. This page holds there too, and
@@ -61,7 +62,8 @@ project that Tauri generated, with our changes to it:
 [`desktop/ui`](../app/desktop/ui), loaded as they are. There is no framework and
 no Node build step, because a list and a reader don't need them.
 [`app.js`](../app/desktop/ui/app.js) has the list and the sign-in, and
-[`reader.js`](../app/desktop/ui/reader.js) draws the documents. A document reaches
+[`reader.js`](../app/desktop/ui/reader.js) draws an opened feature: its units and its
+documents. A document reaches
 the page as parts, such as a heading or a table, and never as Markdown.
 
 **Names and texts from the plans are only ever set as text,** never as HTML, so
@@ -70,8 +72,8 @@ nothing in a document can run in the window. The content security policy in
 and the page can call only the commands named in
 [`capabilities/default.json`](../app/desktop/capabilities/default.json). To open one
 of GitHub's pages in the browser, it only names the page or the repository. For a
-link in a document it gives the address, and the app opens it only if it is an
-`https` one.
+link in a document or the pull request of a unit it gives the address, and the app opens
+it only if it is an `https` one.
 
 ## Signing in
 
@@ -165,7 +167,8 @@ yet.
 Each time the app has got the plans, it gets the pull requests of the repositories
 where features are built. The new plans are shown first, and everything works
 meanwhile. **Refresh** starts over, and signing out ends it. The app keeps the result,
-and [the list](#the-list) shows how far each feature is built.
+and [the list](#the-list) shows how far each feature is built. An open feature shows it
+[for each unit](#the-units-of-a-feature).
 
 Which repositories it asks for is in the plans: those of the signed-off features that
 are split into units, and of the features that an unfinished one waits for.
@@ -190,8 +193,9 @@ How it gets them:
 | `Tatty needs new permissions to read acme/demo. Approve them on GitHub.` | Tatty was installed before it asked for these permissions. **Approve on GitHub** opens the page for it |
 
 On a PC, press **Refresh** afterwards. Any other reason, such as a lost connection, is
-shown only at a feature whose pull requests the app has never got. Where it has some,
-the line in the list says from when they are.
+shown in the list only at a feature whose pull requests the app has never got. Where it
+has some, the line in the list says from when they are, and the opened feature also says
+why the last update failed.
 
 ## Tatty's registration on GitHub
 
@@ -294,18 +298,20 @@ template for plans.
 
 ## Opening and reading
 
-**Click a feature to open it.** Its plan is shown first, and a button for each of
-its other documents is above the text. A document is any file directly in the
-feature's folder that ends in `.md`, so one of a new kind appears by itself.
+**Click a feature to open it.** A signed-off one starts with **Progress**, which shows
+[its units](#the-units-of-a-feature), because that is what changes once a plan is signed
+off. Any other starts with its plan. Above the text is a button for each document. A
+document is any file directly in the feature's folder that ends in `.md`, so one of a
+new kind appears by itself.
 
-**The document sits beside the list** when the window is at least 760 pixels wide.
+**What you open sits beside the list** when the window is at least 760 pixels wide.
 In a narrower one, it takes the place of the list until you go back. A table or a
 block of code that is too wide scrolls sideways by itself.
 
-A phone [held sideways](phone-app.md#using-it) shows the document alone at any width.
+A phone [held sideways](phone-app.md#using-it) shows what you opened alone at any width.
 
-**Back** leads to the document and the place where you were before, and from the
-first one to the list. **Sections** shows the headings of the document. Choose one
+**Back** leads to the document or the units and the place where you were before, and from
+what the feature opened with to the list. **Sections** shows the headings of the document. Choose one
 to jump to it.
 
 **Click a code, such as `R12`, to see what it says.** A panel shows it, with the
@@ -329,8 +335,8 @@ feature's documents explains is plain text.
 without a connection and while an update is under way. Signing out closes what is
 open. The app opens with the list each time, and doesn't remember what you read last.
 
-**You keep your place when the plans are refreshed,** also in a document that has
-changed, and when you go back to one. The app remembers the heading, the item or the
+**You keep your place when the plans are refreshed** or the progress arrives, also in a
+document that has changed, and when you go back to one. The app remembers the heading, the item or the
 table row at the top of the page. If that item or row is gone, it shows the heading
 above it, and if that is gone too, the start of the document.
 
@@ -343,6 +349,39 @@ above it, and if that is gone too, the start of the document.
 | `Tatty can't show this.` | The link leads to something that isn't one of this feature's documents |
 | `Tatty couldn't open your browser` | Windows couldn't open the link. The reason is in the message |
 | `Tatty can't read its copy of the plans` | The folder on your PC can't be read. **Refresh** tries again |
+
+### The units of a feature
+
+**Progress** shows every unit in the order of the breakdown. The line above them is the
+one from [the list](#the-list). If the last update failed and older progress is shown,
+`The last update failed: …` says why. If access is missing, the button that helps is
+there too. A feature without progress to show has only this.
+
+Each unit has its name and one of these states:
+
+| Shown | When |
+|---|---|
+| `Waiting` | It can't start yet, or a change to the plan that waits for approval holds it |
+| `Ready to start` | Nothing holds it, and nobody has started it |
+| `Being built` | Its pull request is a draft |
+| `Being built from an older version of the plan` | The plan has changed for this unit since its pull request was opened, and the pull request hasn't caught up |
+| `Needs a fix` | Its pull request is finished, but a check failed or it conflicts with its base branch |
+| `Waits for you to merge` | Its pull request is finished |
+| `Merges by itself once its checks pass` | The same, with GitHub's automatic merging turned on |
+| `Merged` | It is done |
+
+Below that are the lines that apply:
+
+| Shown | For |
+|---|---|
+| `Waits for …` | A waiting unit. It names units, other features, `the go-ahead` and `the approval of a change to the plan`. A unit of another feature stands in brackets after that feature |
+| `Checks passed`, `Checks are running`, `No checks`, `Failed: …` | A unit with an open pull request. The failed checks are named, and one that was cancelled or ran out of time counts as failed |
+| `Conflicts with the base branch`, `GitHub is still working out whether it conflicts` | A unit with a finished pull request |
+| `For you to check:` | A unit that waits for you to merge, with each box in its pull request that isn't ticked yet |
+
+**Click a unit's name** to open its section in the breakdown. **Open pull request** opens
+its page on GitHub in your browser. You tick the boxes and merge there, because Tatty
+only reads.
 
 ## It only reads
 

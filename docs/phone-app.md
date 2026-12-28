@@ -17,7 +17,7 @@ the older one. You stay signed in, and the plans stay on the phone.
 **It gets the plans when you come back to it,** and not only when it opens or when you
 press **Refresh**. It does nothing when nobody is signed in, while something else is
 under way, or while it waits for the code or for access, because those waits go on by
-themselves. If you had a document open, you keep your place in it.
+themselves. If you had a feature open, you keep your place in it.
 
 **Android sometimes closes an app in the background.** Tatty then starts with the list
 again. If that happens while you sign in, press **Sign in** again and use the new
@@ -25,9 +25,9 @@ code.
 
 **Android's own Back,** as a button or a swipe, does the same as **Back** in the app.
 It leads from a code to the one before, closes the panel, and goes back through the
-documents to the list. From the list, it leaves the app.
+documents and the units to the list. From the list, it leaves the app.
 
-**Held sideways,** less than 500 pixels high, the app shows the document alone at any
+**Held sideways,** less than 500 pixels high, the app shows what you opened alone at any
 width, and the list scrolls together with the buttons above it. A tablet is higher,
 so it keeps both side by side.
 

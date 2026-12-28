@@ -262,7 +262,7 @@ function drawUnit({ id, name, state, lines, left, address }, codes) {
     const button = element("button", "Open pull request");
     button.type = "button";
     button.addEventListener("click", () => follow({ kind: "web", address }));
-    parts.push(button);
+    parts.push(holding("div", [button]));
   }
   return named(holding("li", parts), id);
 }
