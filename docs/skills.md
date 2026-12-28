@@ -213,6 +213,13 @@ is held, and the report says why.
 
 `units.sh -h` explains each state.
 
+The app works out the same states on the device, from its copy of the plans and the
+pull requests that it got. It only divides `in-review` further. The rules belong to
+`units.sh`, and the made-up cases in [`tools/fixtures/units`](../tools/fixtures/units)
+test both, so a test fails when the two differ. Whoever changes the rules in `units.sh`
+also changes the cases and
+[`progress.rs`](../app/plan-reader/src/progress.rs).
+
 No index of the features is saved either. Several threads would save the same shared
 file and keep running into conflicts, and it would be out of date after the next
 merge. `tatty-overview` reads the plans and the pull requests each time you ask.

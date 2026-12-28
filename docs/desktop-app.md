@@ -14,7 +14,7 @@ The code is in [`app/`](../app), a Rust workspace with three packages:
 
 | Package | Does |
 |---|---|
-| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, puts them in order, and works out how they relate. Reads a feature's documents into parts, works out where their links lead, and finds what each code such as `R12` says. Reads how a feature is split into units, and which unit a pull request names |
+| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, puts them in order, and works out how they relate. Reads a feature's documents into parts, works out where their links lead, and finds what each code such as `R12` says. Reads how a feature is split into units, and which unit a pull request names, and works out where each unit stands |
 | [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans and the pull requests from there, and keeps a copy that survives a failed update |
 | [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it. The same package also builds for Android |
 
