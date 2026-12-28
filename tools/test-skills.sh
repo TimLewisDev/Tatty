@@ -1898,8 +1898,10 @@ plan x "Garden/GRD-1 Pond" "Signed off 2026-01-03 · **Revision:** 2" "$quoted";
 expect "and a new name for it" 0 bash "$SP" --rename "$G/x/Garden/GRD-1 Pond" "GRD-1 Lake" x
 push_setting "Text."; refused_by=$(now_main); expect "a setting that can't be read" 2 bash "$SP" "$G/x/Garden/GRD-3 Fern" x; has "  says so" "$T/out" "can't read the setting"
 [ "$(now_main)" = "$refused_by" ] && ok "  and saves nothing" || bad "  and saves nothing"
-push_setting "- **Second approval:** off · $by"; expect "a first sign-off with the setting off" 0 bash "$SP" "$G/x/Garden/GRD-3 Fern" x
-plan x "Shed/SHD-1 Door" "$so"; expect "and in a project without a setting" 0 bash "$SP" "$G/x/Shed/SHD-1 Door" x
+push_setting "- **Second approval:** off · $by"; plan x "Garden/GRD-3 Fern" "$so" "$quoted
+
+$(whole)"; expect "a first sign-off with the setting off" 0 bash "$SP" "$G/x/Garden/GRD-3 Fern" x
+plan x "Shed/SHD-1 Door" "$so" "$(whole)"; expect "and in a project without a setting" 0 bash "$SP" "$G/x/Shed/SHD-1 Door" x
 plan live "Shed/SHD-2 Lock" "$so" "- **Waiting for approval:** [#5](https://example.test/plans/5) · revision 1"
 git -C "$G/live" pull -q origin main 2>/dev/null; push_main; pull open; reviews
 expect "a version that waits in such a project" 1 approval apply "$G/live/Shed/SHD-2 Lock" x; has "still needs an approval" "$T/out" "Shed never turned the second approval off"
