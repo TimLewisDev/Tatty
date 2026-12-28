@@ -1,43 +1,35 @@
 # Template: Tech Plan
 
-The plan file is created at **Setup** (see `planning-protocol.md`) as the
-**draft**: the Consensus Ledger lives in it, and every agreed item is a small
-Edit. While it is a draft, its Status line and **Stages** table read:
+While the plan is a draft, its header has this Status line, these lines under it, and the
+**Stages** table:
 
 ```markdown
-- **Status:** Draft (not signed off; not for breakdown) · **Stage:** <stage> · **Next:** <the next probe or step, in a few words>
+- **Status:** Draft (not signed off; not for breakdown) · **Stage:** <stage> · **Next:** <the next step, in a few words>
 - **ID:** <identifier>
 - **Owner:** <login>
+- **Repository:** `<owner>/<name>`
 
 **Stages** (draft only; removed at sign-off)
 
 | Stage | Status | Output | Challenges |
 |---|---|---|---|
-| Familiarisation | <status> | <link to the Familiarisation doc, or "Skipped: <reason>"> | <link to its section in the Challenges doc> |
 | Requirements | Not started | Requirements (`R`) | |
 | Scope & Constraints | Not started | Scope / Non-Goals (`S`), Constraints (`C`) | |
 | Approach | Not started | Chosen Approach (`A`), Rejected Alternatives | |
-| Technical Design | Not started | Repo Facts, `CD`/`NB`, Implementation outline | |
+| Technical Design | Not started | Repo Facts, `CD`/`NB`, Implementation Plan | |
 | Whole plan | Not started | the whole draft | |
 | Sign-off | Not started | signed-off plan (with In short), the ideas list | — |
 ```
 
-Stage statuses: `Not started` · `In progress` · `Challenge pending` ·
-`Closed` · `Reopened` · `Skipped`. The Challenges cell links the stage's
-section in the Challenges doc once it has been challenged. Exploring the code is
-not a stage of its own here, so the Familiarisation row reads
-`Skipped: not a stage`.
-
-The ID line is in the draft from its first save, because the folder's name starts
-with the same identifier: `ABC-4 Big map/ABC-4 Big map - Tech Plan.md`.
-`save-plan.sh --next-id` gives the next free one. The Owner line is there from the
-first save too. `owners.md` has its exact form, also after a change of owner.
-
-The Repository line, right above the Base branch line, is in the draft from its
-first save as well. It names the GitHub repository whose code the plan changes.
+- **Stage statuses:** `Not started` · `In progress` · `Challenge pending` · `Closed` ·
+  `Reopened` · `Skipped`. The Challenges cell links the section in the Challenges document.
+- **ID, Owner and Repository** are there from the first save. `owners.md` has the exact
+  form of the Owner line. `save-plan.sh --next-id` gives the next free identifier.
+- **The section headings** below are there from the first save too, empty. **In short**
+  holds only `_(written at sign-off)_` until then.
 
 If the project asks for a second approval, these lines can be in the header too.
-`owners.md`, "The second approval", says how each gets there.
+`second-approval.md` says how each gets there.
 
 ```markdown
 - **Status:** Draft (waiting for approval; not for breakdown) · **Stage:** Second approval · **Next:** the approval on GitHub
@@ -45,25 +37,15 @@ If the project asks for a second approval, these lines can be in the header too.
 - **Approved by:** <login>, <YYYY-MM-DDTHH:MM:SSZ>, revision <N>, [#<n>](<link>) at `<short sha>`
 ```
 
-- **The Status** is only for a new plan, from the owner's sign-off until the
-  approval. The Signed off by line is there from then on too.
-- **Waiting for approval** is there while a version waits, on `main` and in that
-  version, under the Signed off by line. `revision` is the version's own. `holds`
-  names the units that a change holds back, separated by commas. Leave out
-  ` · holds …` when there are none, as for a new plan.
-- **Approved by** is written by `approval.sh apply`, under the Signed off by line,
-  and never by hand.
+- **The Status** is only for a new plan, from the owner's sign-off until the approval. The
+  Signed off by line is there from then on too.
+- **Waiting for approval** is there while a version waits, on `main` and in that version,
+  under the Signed off by line. `revision` is the version's own. `holds` names the units
+  that a change holds back, separated by commas. Leave out ` · holds …` when there are
+  none, as for a new plan.
+- **Approved by** is written by `approval.sh apply`, and never by hand.
 
-The draft starts with the header, the Stages table, the Context paragraph and
-the section headings below, empty; **In short** holds only
-`_(written at sign-off)_`. Requirements, Chosen Approach, Rejected
-Alternatives, Scope / Non-Goals, Constraints, Resolved Critical Decisions and
-Non-Blocking Review Items fill as items are agreed; Other Features fills as links
-and clashes come up; Repo Facts Verified fills in the Technical Design stage, and
-so does Affected Files, with every file that the outline names; Implementation
-Plan holds only the step outline (titles, Files, one-line Done when) until
-hand-off, when each step is written in full. At sign-off the Status line becomes
-the signed-off form below, the Stages table is deleted and **In short** is written.
+The signed-off plan:
 
 ```markdown
 <header or tag block matching sibling docs>
@@ -76,16 +58,14 @@ the signed-off form below, the Stages table is deleted and **In short** is writt
 - **Signed off by:** <login>, <YYYY-MM-DDTHH:MM:SSZ>
 - **Idea:** <the line taken off the ideas list; omit if there was none>
 - **Tech Proposals:** <link> · **Ideas left for later:** <link to the project's Ideas.md; omit if this plan added none>
-- **Familiarisation:** <link; omit if the stage was skipped> · **Challenges:** <link>
+- **Challenges:** <link>
 - **Ticket:** <issue key; omit this line if there isn't one>
 - **Repository:** `<owner>/<name>`
 - **Base branch:** `<base>` · **Verified against:** `<base>` @ `<short sha>` on <YYYY-MM-DD>
 - **ID key:** `R` Requirements · `A` Chosen Approach · `S` Scope / Non-Goals · `C` Constraints · `CD` Resolved Critical Decisions · `NB` Non-Blocking Review Items · `P` Tech Proposals · `CH` Challenges · `§N` Implementation Plan step N
-- Each `R`, `A`, `S` and `C` bullet ends with its lowercase ID as a block id (` ^r1`), in a vault or not, so other documents can link to it; `ids.sh anchor` checks and adds them.
 
-**Context.** <What is being built, for whom, and why now. Links to parent docs,
-including the Familiarisation doc. What earlier material is, and is not, a
-source of truth.>
+**Context.** <What is being built, for whom, and why now. Links to parent
+documents.>
 
 ## In short
 <Written at sign-off. One paragraph, 3–5 sentences in plain words: what is

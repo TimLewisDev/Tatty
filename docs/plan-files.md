@@ -28,8 +28,8 @@ tatty-plans/
 | File | Holds |
 |---|---|
 | Tech Plan | What gets built and how, with its status, identifier, owner and revision |
-| Tech Proposals | The options that were weighed for each decision, and the choice |
-| Challenges | What the independent helper questioned, and what came of it |
+| Tech Proposals | The options that were weighed for the approach and for each choice of the owner's, and the outcome |
+| Challenges | What the independent helper questioned, what came of it, and whether Claude or the owner settled it |
 | Task Breakdown | The units, what each waits for, their checks, and the go-ahead |
 | Decisions | Where each decision of the plan lives now. Written just before shipping |
 | `.tt/` | Unfinished parts, so that another thread can carry on |
@@ -196,11 +196,12 @@ itself with `-h`.
 
 | Script | Writes |
 |---|---|
-| `save-plan.sh` | Commits one feature's folder and the ideas list, or a project's settings, and pushes them to `main`. It also renames features and gives out identifiers. It refuses a first sign-off that lacks the second approval its project asks for |
+| `save-plan.sh` | Commits one feature's folder and the ideas list, or a project's settings, and pushes them to `main`. It also renames features and gives out identifiers. It refuses a first sign-off that lacks the second approval its project asks for, or in which `plan-check.sh` finds a problem |
 | `ship-plan.sh` | The Decisions file, and the record. It saves through `save-plan.sh` |
 | `proposals.sh`, `challenges.sh`, `questions.sh` | The proposals, the challenges and the question lists, including your answers |
 | `assemble.sh` | Puts a long document together from its parts in `.tt/` |
 | `approval.sh` | A project's `Settings.md`, and a version of a plan that was approved on GitHub, with a line in its header on who approved it. It checks the approval first, and saves through `save-plan.sh` |
+| `plan-check.sh` | Nothing. It checks a finished plan for what a script can see, such as a step without a check |
 | `units.sh` | Nothing. It reads the breakdown and the pull requests from GitHub, and prints where each unit stands |
 | `features.sh` | Nothing. It reads the plans from `main`, apart from one that is being checked before it is saved, and finds features that change the same files and links that lead nowhere. It also lists who waits for a feature, and prints an overview |
 

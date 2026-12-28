@@ -13,6 +13,7 @@ Tatty-Unit: <identifier> <unit> r<revision>
 
 Worth knowing when reviewing:
 
+- <what you settled because the plan left it open, such as another file that had to change, and why>
 - <a choice, limit or side effect that the diff doesn't make obvious>
 - <a page of documentation corrected that the plan didn't list, or an older mistake noticed and left>
 

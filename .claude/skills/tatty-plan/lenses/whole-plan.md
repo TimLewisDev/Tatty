@@ -1,11 +1,12 @@
 # Lens: whole plan
 
 For the helper that follows `briefs/challenge.md`. The target is the whole draft
-plan, with the **At a glance** tables of its proposals and challenges. Earlier
-challenges looked at one stage at a time. Look for what only shows across them:
+plan, with the **At a glance** tables of its proposals and challenges. An earlier
+challenge attacked the draft, and its fixes were worked in since. Look for what
+only shows now:
 
-1. **Contradictions across stages**, above all in entries reworded after their
-   stage closed.
+1. **Contradictions**, above all in entries that were reworded after the first
+   challenge, and fixes that brought in a fault of their own.
 2. **Gaps.** A requirement that no step proves, a step that serves no
    requirement, or something in scope that nothing builds.
 3. **Drifted references.** An ID that was removed or now means something else
@@ -20,5 +21,6 @@ challenges looked at one stage at a time. Look for what only shows across them:
 7. **Can't be handed over.** A place where a reader who never saw the
    conversation could not act: an undefined term, a decision without its
    outcome, or a step with no files.
-
-An accepted challenge follows the rules of the stage that owns the entry.
+8. **Settled without the owner.** A choice that is the owner's to decide by
+   `<common>/owners.md`, and that Claude settled or left unmarked, a challenge
+   included.
