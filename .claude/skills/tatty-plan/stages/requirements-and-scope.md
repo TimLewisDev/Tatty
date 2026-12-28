@@ -13,10 +13,9 @@ saved.
   documentation. State what you found so that it can be corrected. It is
   description, never agreement.
 - Which other features are unfinished, by name, so that you can ask which of them
-  this one needs. This feature may build only on one that it has a
-  `needs` row for and whose plan is `Signed off`. What else another unfinished plan
-  can be read for is in `<common>/source-of-truth.md`. A shipped or dropped plan is
-  never a source.
+  this one needs. This feature may build only on one that it has a `needs` row for
+  and whose plan is `Signed off`. What else another unfinished plan can be read for
+  is in `<common>/source-of-truth.md`. A shipped or dropped plan is never a source.
 - The project's `Ideas.md`. A line there may be where this feature comes from.
   Take the wish from it, never a fact about the code.
 
@@ -27,8 +26,8 @@ If the plan stops, tell the engineer about it instead.
 ## Setup questions
 
 In the first list, recommend the project, the feature's name, the code repository
-and the base branch as one question, and show the identifier the feature gets and who owns the plan.
-The owner is a statement that they can correct, not a question
+and the base branch as one question, and show the identifier the feature gets and
+who owns the plan. The owner is a statement that they can correct, not a question
 (`<common>/owners.md`). For a project's first feature, recommend its abbreviation
 there too: two to five capital letters that start every identifier of the
 project. Run the protocol's **Setup** with your recommendations, so that the draft
