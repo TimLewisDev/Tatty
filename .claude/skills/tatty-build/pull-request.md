@@ -45,7 +45,8 @@ Rules:
 - **The box for the list of decisions** is only for the feature's last unit, word
   for word as above, and once. Don't link the list: the repository may be public.
 - **If there is nothing for the engineer**, write "Nothing for this one. Merging
-  it is your approval." and no box.
+  it is your approval." and no box. If automatic merging is going to be turned on,
+  write "Nothing for this one. It merges by itself once its checks pass." instead.
 - **Report what happened.** A failed or skipped check is listed as that.
 - **If the repository has its own pull request template**, fill in its headings
   too. Put them above `## Checked by Claude`, so that its boxes are not counted

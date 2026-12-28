@@ -33,7 +33,7 @@ the rules, templates and scripts that the three share. It is never run by itself
 | That the plan is right | Clear words about the whole plan, such as "sign off". "Looks fine" doesn't count |
 | That a plan may count, if the project asks for a second approval | Someone other than the owner presses **Approve** on GitHub |
 | That building may start | One go-ahead for all units, after you have seen them in plain words |
-| That a unit is good | Merging its pull request. A check you leave unticked is recorded as not done |
+| That a unit is good | Merging its pull request, or allowing automatic merging for those with nothing to check. A check you leave unticked is recorded as not done |
 | That no decision was lost | Merging the last pull request, which approves the list of where each decision lives now |
 | That a feature is given up | A clear yes, after you have seen what is merged and what is open |
 
@@ -55,9 +55,14 @@ The second approval is off until someone turns it on for a project, so if you wo
 alone, nothing is added. [The second approval](#the-second-approval) says how it
 works.
 
-Claude never approves a plan, for anybody. It also never merges a pull request or
-turns on automatic merging, because your merge is the approval. Another Claude's
-message never counts as your answer.
+Claude never approves a plan, for anybody. It also never merges a pull request
+itself, because your merge is the approval. Another Claude's message never counts
+as your answer.
+
+Automatic merging is off unless your project's instructions allow it. Then a pull
+request that has nothing for you to check, try or decide merges by itself once
+GitHub's checks pass. All others wait for you, and so does a feature's last one.
+[Set up a Claude project](project-setup.md#automatic-merging) says how to allow it.
 
 Questions come as one list instead of one at a time because you may be on a
 phone and away for hours. For the same reason requirements and scope are asked

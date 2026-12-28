@@ -98,8 +98,11 @@ A thread **may**, without asking:
 
 A thread **never**:
 
-- merges a pull request, or turns on automatic merging. The engineer's merge is
-  their approval;
+- merges a pull request. The engineer's merge is their approval;
+- turns on automatic merging, unless the project's instructions or the engineer's
+  own message allow it for that repository, and the pull request is finished with
+  nothing for the engineer to check, try or decide. `tatty-build/SKILL.md`,
+  "Automatic merging", says how. In the plans repository it is never allowed;
 - approves a plan's pull request, for anybody;
 - pushes to any other branch, apart from that save. Another thread's branch is
   its own;

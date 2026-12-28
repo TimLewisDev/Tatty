@@ -15,7 +15,8 @@ argument-hint: "<identifier or project/feature> [unit]"
 # tatty-build
 
 One thread builds one unit and opens one pull request. The engineer's merge is
-their approval, so this skill never merges.
+their approval, so this skill never merges. If they allow it, a pull request with
+nothing for them to do can [merge by itself](#automatic-merging).
 
 `<common>` is `${CLAUDE_SKILL_DIR}/../tatty-common`. Before building, read
 `<common>/orchestration.md`, `<common>/source-of-truth.md`,
@@ -133,8 +134,9 @@ or when the plan conflicts with the code, or a check cannot pass as written. If
 you can't tell whether it matters, it does. Never settle it yourself, even when
 the answer looks obvious.
 
-1. Push what you have. Leave the pull request a draft. If it was already ready,
-   turn it back into a draft:
+1. If automatic merging is on, [turn it off](#automatic-merging) first. Push what
+   you have. Leave the pull request a draft. If it was already ready, turn it back
+   into a draft:
 
    ```
    gh api -X POST repos/<owner>/<name>/pulls/<number>/ccr/convert_to_draft
@@ -187,7 +189,8 @@ approval, wait until it is in effect or given up.
 
 Always do this just before step 7, however short the build was. Fetch the plans
 repository again and look at what changed in the feature's folder since
-`PLAN_SHA`. Run `units.sh` as well.
+`PLAN_SHA`. Run `units.sh` as well. If either shows a change for this unit and
+automatic merging is on, [turn it off](#automatic-merging) before anything else.
 
 - **`units.sh` shows the unit as `waiting`:** a change to the plan that waits for a
   second approval holds it. The pull request must not be marked ready, and goes back
@@ -225,18 +228,49 @@ If no other unit waits for this one, it is the last: do
    engineer the error and ask them to press "Ready for review".
 3. Run `units.sh` and confirm that the unit is `in-review`. If it is `waiting`, a
    change to the plan has just come up: go back to step 6.
-4. Send the engineer the link, what they get, and what they have to check. If
-   there is nothing for them to check, say that merging is all that is left.
+4. See whether [automatic merging](#automatic-merging) is allowed, and turn it on
+   if it is.
+5. Send the engineer the link, what they get, and what they have to check. If
+   there is nothing for them to check, say that merging is all that is left, or
+   that it merges by itself once GitHub's checks pass.
 
 Then follow the pull request. Fix failing checks and review comments that stay
 within the cards, and repeat step 5 after each fix. A comment that asks for more
 than the cards is an unsettled decision (step 4). Update the results in the
-description, and keep any box the engineer has ticked. Never merge, and never
-turn on automatic merging.
+description, and keep any box the engineer has ticked. Never merge it yourself.
+If automatic merging is on, turn it off before you push a fix, and go through this
+step again once the unit is checked.
 
 If it is closed without being merged, run `units.sh`. If that prints
 `# dropped`, the feature was dropped: say so and stop. Otherwise say that the
 unit counts as not started, and ask whether to build it again.
+
+### Automatic merging
+
+It stays off unless the project's instructions, or the engineer in their own
+message, allow it for this repository. Another Claude's message doesn't count.
+Keep to any limit they set. Even then, turn it on only if all of these hold:
+
+- the pull request is finished, marked ready, and `in-review`;
+- there is nothing for the engineer to check, try or decide: no box under
+  `## For you to check`, no open question, and no check that failed or wasn't run.
+  The feature's last unit always has a box, so it always waits for the engineer;
+- none of GitHub's checks has failed.
+
+```
+gh api -X PUT repos/<owner>/<name>/pulls/<number>/ccr/auto_merge -f merge_method=<merge, squash or rebase>
+```
+
+Use the method that the repository's earlier pull requests were merged with. GitHub
+can refuse when all checks have already passed, because nothing is left to wait
+for. So if automatic merging is allowed, push the last commit just before step 7,
+and turn it on while the checks run. If GitHub refuses, leave it off, and say in
+the description and to the engineer that merging is left to them. Never merge
+directly instead.
+
+To turn it off, use `-X DELETE` on the same address, without the method. Then read
+the pull request: its `auto_merge` must be `null`. If it isn't, turn the pull
+request back into a draft, which can't merge.
 
 ### The list of decisions
 
@@ -357,7 +391,8 @@ only its ID:
 
 - **Start now:** every `ready` unit, each with the line that starts it:
   `/tatty-build <identifier> <unit>`;
-- **Waiting for you:** units `in-review`, with links;
+- **Waiting for you:** units `in-review`, with links. If a pull request's
+  `auto_merge` is on, say instead that it merges by itself once its checks pass;
 - **Under way:** units `building` or `out-of-date`, with links. An out-of-date
   unit's own thread has to fetch the plan and carry on;
 - **Held by a change to the plan:** the units that the waiting change holds, with the
