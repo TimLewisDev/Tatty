@@ -7,8 +7,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::{
-    feature_folders, identifier, is_date, is_identifier, link_rows, plan_file, trim, FeatureFolder,
-    LinkKind, Status,
+    feature_folders, header_field, identifier, is_date, is_identifier, link_rows, plan_file, trim,
+    FeatureFolder, LinkKind, Status,
 };
 
 /// A feature's units, and where they are built.
@@ -218,6 +218,23 @@ fn breakdown_file(folder: &FeatureFolder) -> PathBuf {
     folder.path.join(format!("{name} - Task Breakdown.md"))
 }
 
+/// Reads the breakdown of a feature. `None` if it has none, and an error with the
+/// reason if it can't be used.
+pub(crate) fn read(folder: &FeatureFolder) -> Option<Result<Breakdown, String>> {
+    match fs::read_to_string(breakdown_file(folder)) {
+        Ok(text) => {
+            Some(Breakdown::from_text(&text).map_err(|reason| format!("the breakdown {reason}")))
+        }
+        Err(reason) if reason.kind() == io::ErrorKind::NotFound => None,
+        Err(reason) => Some(Err(reason.to_string())),
+    }
+}
+
+/// The code repository of a dropped feature of which only the record is left.
+pub(crate) fn repository_in_record(plan: &str) -> Option<&str> {
+    header_field(plan, "Pull requests").and_then(linked_repository)
+}
+
 /// The code repositories whose pull requests tell how far the build of the features
 /// under `root` is, as "owner/name" in small letters.
 ///
@@ -229,8 +246,7 @@ pub fn code_repositories(root: &Path) -> io::Result<BTreeSet<String>> {
         .into_iter()
         .filter_map(|folder| {
             let plan = fs::read_to_string(plan_file(&folder.path, &folder.name)).ok()?;
-            let text = fs::read_to_string(breakdown_file(&folder)).ok();
-            let breakdown = text.map(|text| Breakdown::from_text(&text));
+            let breakdown = read(&folder);
             Some((folder.name, Status::from_plan(&plan), plan, breakdown))
         })
         .collect();
@@ -262,11 +278,7 @@ pub fn code_repositories(root: &Path) -> io::Result<BTreeSet<String>> {
             (Status::Shipped { .. }, _) => None,
             (_, Some(breakdown)) => breakdown.as_ref().ok().map(|b| b.repository.as_str()),
             // Only its record is left, which links its pull requests.
-            (Status::Dropped { .. }, None) => plan
-                .lines()
-                .take_while(|line| !line.starts_with("## "))
-                .find_map(|line| line.strip_prefix("- **Pull requests:**"))
-                .and_then(linked_repository),
+            (Status::Dropped { .. }, None) => repository_in_record(plan),
             _ => None,
         };
         repositories.extend(repository.map(str::to_ascii_lowercase));

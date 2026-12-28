@@ -3,11 +3,13 @@
 //! `<project>/<feature>/<feature> - Tech Plan.md`.
 //!
 //! Also reads how a feature is split into units, and what the description of a pull
-//! request says about them. It makes no request itself.
+//! request says about them, and works out where each unit stands. It makes no request
+//! itself.
 
 mod breakdown;
 mod codes;
 mod documents;
+mod progress;
 mod pull_requests;
 
 use std::collections::BTreeMap;
@@ -21,6 +23,7 @@ pub use documents::{
     is_web_address, read_feature, Content, Document, FeatureDocuments, Inline, Item, Part, Row,
     Target,
 };
+pub use progress::{FeatureProgress, Progress, Unit, UnitState, Wait};
 pub use pull_requests::{
     read_description, Checks, Claim, Conflict, PullRequest, PullRequests, PullState,
     RepositoryPulls,
@@ -128,6 +131,8 @@ pub struct Feature {
     pub name: String,
     pub status: Status,
     pub links: Vec<Link>,
+    /// How far its build is. Only a signed-off feature has any.
+    pub progress: Option<Progress>,
 }
 
 /// How a feature relates to another one.
@@ -171,11 +176,33 @@ struct LinkRow {
     files: Vec<String>,
 }
 
-/// A feature whose links aren't worked out yet, with the rows of its plan.
+/// A feature as its files say, before anything is worked out.
 struct Plan {
+    project: String,
     name: String,
+    /// Whether its plan file is there.
+    has_file: bool,
+    /// The plan, if it can be read.
+    text: Option<String>,
     status: Status,
     rows: Vec<LinkRow>,
+    /// `None` if there is no such file, and otherwise why it can't be read.
+    breakdown: Option<Result<Breakdown, String>>,
+}
+
+impl Plan {
+    fn read(folder: FeatureFolder) -> Self {
+        let text = fs::read_to_string(plan_file(&folder.path, &folder.name)).ok();
+        Self {
+            status: text.as_deref().map_or(Status::Unknown, Status::from_plan),
+            rows: text.as_deref().map_or_else(Vec::new, link_rows),
+            breakdown: breakdown::read(&folder),
+            project: folder.project,
+            name: folder.name,
+            has_file: folder.has_plan,
+            text,
+        }
+    }
 }
 
 /// A project and its features, of which there is at least one.
@@ -198,21 +225,15 @@ pub struct Project {
 /// with, also in other projects. A clash that only one of the two plans names is a
 /// link of both. There are no links to shipped features, and to a dropped one only
 /// if it is needed. A row that can't be read is passed over.
-pub fn read_plans(root: &Path) -> io::Result<Vec<Project>> {
+///
+/// A signed-off feature has its progress, as far as `pulls` tells it.
+pub fn read_plans(root: &Path, pulls: &PullRequests) -> io::Result<Vec<Project>> {
     let mut projects: BTreeMap<_, Vec<Plan>> = BTreeMap::new();
     for folder in feature_folders(root)? {
-        let (status, rows) = fs::read_to_string(plan_file(&folder.path, &folder.name))
-            .map_or((Status::Unknown, Vec::new()), |text| {
-                (Status::from_plan(&text), link_rows(&text))
-            });
         projects
             .entry(name_order(&folder.project))
             .or_default()
-            .push(Plan {
-                name: folder.name,
-                status,
-                rows,
-            });
+            .push(Plan::read(folder));
     }
     for plans in projects.values_mut() {
         plans.sort_by_cached_key(|p| (status_order(&p.status), feature_order(&p.name)));
@@ -228,10 +249,23 @@ pub fn read_plans(root: &Path) -> io::Result<Vec<Project>> {
                     name: plan.name.clone(),
                     status: plan.status.clone(),
                     links: links(plan, &all),
+                    progress: progress::progress(plan, &all, pulls),
                 })
                 .collect(),
         })
         .collect())
+}
+
+/// The text of the first line for this field in the header of a plan file. Below the
+/// header, such a line can be an example.
+fn header_field<'a>(plan: &'a str, name: &str) -> Option<&'a str> {
+    plan.lines()
+        .take_while(|line| !line.starts_with("## "))
+        .find_map(|line| {
+            let line = line.strip_prefix("- **")?.strip_prefix(name)?;
+            line.strip_prefix(":**")
+        })
+        .map(trim)
 }
 
 /// The rows under "Other Features" in the text of a plan file. Any line there that
@@ -462,7 +496,7 @@ mod tests {
 
         /// The links of the feature `name`.
         fn links(&self, name: &str) -> Vec<Link> {
-            let projects = read_plans(&self.0).unwrap();
+            let projects = read_plans(&self.0, &PullRequests::new()).unwrap();
             let mut features = projects.into_iter().flat_map(|p| p.features);
             features.find(|f| f.name == name).unwrap().links
         }
@@ -761,12 +795,13 @@ mod tests {
             name: project.into(),
             features: vec![Feature {
                 name: name.into(),
+                progress: matches!(status, Status::SignedOff { .. }).then_some(Progress::NotSplit),
                 status,
                 links: Vec::new(),
             }],
         };
         assert_eq!(
-            read_plans(&root.0).unwrap(),
+            read_plans(&root.0, &PullRequests::new()).unwrap(),
             [
                 one("Attic", "Boxes", signed_off(Some("2025-03-14"))),
                 one("garden", "Watering", draft(Some("Scope"))),
@@ -781,7 +816,7 @@ mod tests {
         root.folder("Attic");
         root.file("Cellar/notes.md");
         root.plan("Garden", "Watering", "Draft");
-        let projects = read_plans(&root.0).unwrap();
+        let projects = read_plans(&root.0, &PullRequests::new()).unwrap();
         assert_eq!(projects.len(), 1);
         assert_eq!(projects[0].name, "Garden");
     }
@@ -798,7 +833,7 @@ mod tests {
         root.plan("Garden", "Hedges", "Draft · **Stage:** Scope");
         root.plan("Garden", "gates", "Draft · **Stage:** Tech plan");
         root.plan("Garden", "Ivy", "Draft");
-        let projects = read_plans(&root.0).unwrap();
+        let projects = read_plans(&root.0, &PullRequests::new()).unwrap();
         assert_eq!(projects.len(), 1);
         assert_eq!(
             names(&projects[0]),
@@ -823,7 +858,7 @@ mod tests {
             root.plan("Garden", &format!("GDN-10 {word}"), status);
             root.plan("Garden", &format!("GDN-9 {word}"), status);
         }
-        let projects = read_plans(&root.0).unwrap();
+        let projects = read_plans(&root.0, &PullRequests::new()).unwrap();
         assert_eq!(
             names(&projects[0]),
             [
@@ -851,7 +886,7 @@ mod tests {
         let root = TempFolder::new();
         root.plan("Garden", "GDN-4 watering", "Draft");
         root.plan("Garden", "GDN-4 Bulbs", "Draft");
-        let projects = read_plans(&root.0).unwrap();
+        let projects = read_plans(&root.0, &PullRequests::new()).unwrap();
         assert_eq!(names(&projects[0]), ["GDN-4 Bulbs", "GDN-4 watering"]);
     }
 
@@ -881,7 +916,7 @@ mod tests {
         root.folder("Garden/Folder/Folder - Tech Plan.md");
         // Not valid UTF-8.
         root.write("Garden/Garbled/Garbled - Tech Plan.md", b"\xff\xfe");
-        let projects = read_plans(&root.0).unwrap();
+        let projects = read_plans(&root.0, &PullRequests::new()).unwrap();
         assert_eq!(names(&projects[0]), ["Empty", "Folder", "Garbled"]);
         assert!(projects[0]
             .features
@@ -1139,7 +1174,7 @@ mod tests {
                 "| GDN-2 | needs | water |",
             ],
         );
-        let projects = read_plans(&root.0).unwrap();
+        let projects = read_plans(&root.0, &PullRequests::new()).unwrap();
         assert_eq!(names(&projects[0]), ["GDN-1 Beds", "GDN-2 Pond"]);
         assert!(projects[0].features.iter().all(|f| f.links.is_empty()));
     }

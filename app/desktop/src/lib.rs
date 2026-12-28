@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use github_plans::{Plans, Problem, RepositoryProblem, SignIn, Updated};
-use plan_reader::{FeatureDocuments, Link, LinkKind, Other, Status};
+use plan_reader::{FeatureDocuments, Link, LinkKind, Other, PullRequests, Status};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
@@ -254,7 +254,7 @@ async fn open_link(app: AppHandle, address: String) -> Result<(), String> {
 fn view(plans: &Plans, updated: Option<Result<Updated, Problem>>) -> View {
     let shown = plans.shown();
     let read = match &shown.folder {
-        Some(folder) => read(folder),
+        Some(folder) => read(folder, &plans.pull_requests()),
         None => Ok((Vec::new(), false)),
     };
     let (projects, has_plan, unreadable) = match read {
@@ -340,11 +340,11 @@ fn unread_view(repository: String, problem: &RepositoryProblem) -> Option<Unread
 }
 
 /// The projects in a folder, and whether any feature there has a plan.
-fn read(folder: &Path) -> io::Result<(Vec<ProjectView>, bool)> {
+fn read(folder: &Path, pulls: &PullRequests) -> io::Result<(Vec<ProjectView>, bool)> {
     let has_plan = plan_reader::feature_folders(folder)?
         .iter()
         .any(|feature| feature.has_plan);
-    let projects = plan_reader::read_plans(folder)?;
+    let projects = plan_reader::read_plans(folder, pulls)?;
     Ok((projects.into_iter().map(project_view).collect(), has_plan))
 }
 

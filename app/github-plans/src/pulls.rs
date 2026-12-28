@@ -272,8 +272,11 @@ mod tests {
     use super::*;
     use crate::github::server::{Reply, Server};
     use crate::Addresses;
-    use plan_reader::Claim;
+    use plan_reader::{Claim, Progress, PullRequests, RepositoryPulls, Unit, UnitState};
     use serde_json::{json, Value};
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::path::Path;
 
     const REPOSITORY: &str = "acme/demo";
     const LABEL: &str = "Tatty-Unit: GDN-4 WU1 r1";
@@ -645,5 +648,104 @@ mod tests {
         let asked = setup.asked();
         assert_eq!(asked[asked.len() - 2..], ["pulls/1", "pulls/4"]);
         assert!(!asked.contains(&"pulls/5".to_owned()));
+    }
+
+    /// Copies a folder of text files, with these line endings.
+    fn copy_text(from: &Path, to: &Path, ending: &str) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let to = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy_text(&entry.path(), &to, ending);
+            } else {
+                let text = fs::read_to_string(entry.path()).unwrap();
+                fs::write(to, text.replace('\r', "").replace('\n', ending)).unwrap();
+            }
+        }
+    }
+
+    /// The states in a folder with plans, as a line for each unit in the form of the
+    /// cases, by the identifier of the feature or its "project/folder".
+    fn states(plans: &Path, pulls: &PullRequests) -> BTreeMap<String, Vec<String>> {
+        let mut states = BTreeMap::new();
+        for project in plan_reader::read_plans(plans, pulls).unwrap() {
+            for feature in project.features {
+                let Some(Progress::Known(progress)) = feature.progress else {
+                    continue;
+                };
+                let name = match feature.name.split_once(' ') {
+                    Some((id, _)) if id.contains('-') => id.to_owned(),
+                    _ => format!("{}/{}", project.name, feature.name),
+                };
+                let line = |unit: Unit| {
+                    // In the words of the skills' script.
+                    let state = match unit.state {
+                        UnitState::Waiting => "waiting",
+                        UnitState::Ready => "ready",
+                        UnitState::Building => "building",
+                        UnitState::OutOfDate => "out-of-date",
+                        UnitState::NeedsFix
+                        | UnitState::WaitsForYou
+                        | UnitState::MergesByItself => "in-review",
+                        UnitState::Merged => "done",
+                    };
+                    let address = unit.address.unwrap_or("-".into());
+                    let mut cells = vec![name.clone(), unit.id, state.into(), address];
+                    if unit.state == UnitState::Merged {
+                        cells.extend(unit.left);
+                    }
+                    cells.join("\t")
+                };
+                let lines = progress.units.into_iter().map(line).collect();
+                states.insert(name.clone(), lines);
+            }
+        }
+        states
+    }
+
+    /// The skills' script `units.sh` is tested with the same cases, so this fails when
+    /// the app and the script no longer agree.
+    #[test]
+    fn comes_to_the_same_states_as_the_script_of_the_skills() {
+        let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/fixtures/units");
+        let copy = std::env::temp_dir().join(format!("shared-cases-{}", std::process::id()));
+        let mut count = 0;
+        for case in fs::read_dir(cases).unwrap() {
+            let case = case.unwrap();
+            let mut pulls = PullRequests::new();
+            for file in fs::read_dir(case.path()).unwrap() {
+                let file = file.unwrap();
+                let name = file.file_name().into_string().unwrap();
+                let name = name.strip_prefix("pulls-");
+                let Some(name) = name.and_then(|name| name.strip_suffix(".json")) else {
+                    continue;
+                };
+                let list = fs::read_to_string(file.path()).unwrap();
+                let list: Vec<Pull> = serde_json::from_str(&list).unwrap();
+                let read = RepositoryPulls {
+                    got: 0,
+                    pulls: list.into_iter().filter_map(pull_request).collect(),
+                    current: true,
+                };
+                pulls.insert(format!("acme/{name}"), read);
+            }
+            let text = fs::read_to_string(case.path().join("expected.tsv")).unwrap();
+            let mut expected: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            for line in text.lines() {
+                let (feature, _) = line.split_once('\t').unwrap();
+                let lines = expected.entry(feature.to_owned()).or_default();
+                lines.push(line.to_owned());
+            }
+            for ending in ["\n", "\r\n"] {
+                let _ = fs::remove_dir_all(&copy);
+                copy_text(&case.path().join("plans"), &copy, ending);
+                let name = case.file_name();
+                assert_eq!(states(&copy, &pulls), expected, "{name:?} {ending:?}");
+            }
+            count += 1;
+        }
+        let _ = fs::remove_dir_all(&copy);
+        assert!(count > 0);
     }
 }

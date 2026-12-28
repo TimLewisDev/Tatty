@@ -888,7 +888,7 @@ mod tests {
     /// The names of the features listed.
     fn listed(plans: &Plans) -> Vec<String> {
         let folder = plans.shown().folder.expect("no plans to show");
-        let projects = plan_reader::read_plans(&folder).unwrap();
+        let projects = plan_reader::read_plans(&folder, &PullRequests::new()).unwrap();
         let features = projects.into_iter().flat_map(|project| project.features);
         features.map(|feature| feature.name).collect()
     }
@@ -1071,10 +1071,10 @@ mod tests {
 
         let folder = setup.folder.join("by hand");
         write(&folder, FILES);
-        let expected = plan_reader::read_plans(&folder).unwrap();
+        let expected = plan_reader::read_plans(&folder, &PullRequests::new()).unwrap();
         assert_eq!(expected.len(), 2);
         assert_eq!(
-            plan_reader::read_plans(&shown.folder.unwrap()).unwrap(),
+            plan_reader::read_plans(&shown.folder.unwrap(), &PullRequests::new()).unwrap(),
             expected
         );
     }
@@ -1284,7 +1284,8 @@ mod tests {
         let silent = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", silent.local_addr().unwrap());
         let read_during = |plans: &Plans, update: &thread::ScopedJoinHandle<_>| {
-            let projects = plans.read(|folder| plan_reader::read_plans(folder.unwrap()));
+            let projects =
+                plans.read(|folder| plan_reader::read_plans(folder.unwrap(), &PullRequests::new()));
             assert_eq!(projects.unwrap().len(), 2);
             assert!(!update.is_finished(), "reading had to wait");
         };
@@ -1380,7 +1381,8 @@ mod tests {
                     thread::sleep(Duration::from_millis(1));
                 }
                 thread::sleep(Duration::from_millis(20));
-                let projects = plan_reader::read_plans(folder.unwrap()).unwrap();
+                let projects =
+                    plan_reader::read_plans(folder.unwrap(), &PullRequests::new()).unwrap();
                 assert_eq!(projects.len(), 2);
                 assert!(!sign_out.is_finished());
                 sign_out

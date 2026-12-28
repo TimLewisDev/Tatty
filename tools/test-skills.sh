@@ -835,6 +835,8 @@ U="$T/units"; mkdir -p "$U/bin" "$U/plans"
 # is reviews-N-P.json, and access holds "<login> <permission>" lines. A file broken
 # holds a part of the requests that get an answer without sense. Closing a pull
 # request of the plans fails while there is a file no-close. Every request is logged.
+# With GH_CASE, the plans and the pull requests are those of that folder instead,
+# which holds plans/ and a file pulls-<name>.json for each repository acme/<name>.
 cat >"$U/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 filter= method=GET sent=
@@ -865,13 +867,14 @@ case "$url" in
 	repos/acme/*/'git/trees/main?recursive=1')
 		cut=false; [ ! -e "$GH_DIR/truncated" ] || cut=true
 		if [ -n "${GH_PLANS:-}" ]; then git -C "$GH_PLANS" -c core.quotePath=false ls-tree -r --name-only main
+		elif [ -n "${GH_CASE:-}" ]; then (cd "$GH_CASE/plans" && find . -type f | sed 's#^\./##')
 		else (cd "$GH_DIR/plans" && find . -type f | sed 's#^\./##' | decode); fi |
 			jq -R . | jq -s --argjson cut $cut '{truncated: $cut, tree: ([{type: "tree", path: "Acme"}] + map({type: "blob", path: .}))}' | jq -r "$filter"
 		exit ;;
 	repos/acme/*/contents/*'?ref=main')
 		f=${url#*/contents/}; f=${f%\?ref=main}
 		if [ -n "${GH_PLANS:-}" ]; then git -C "$GH_PLANS" show "main:$(echo "$f" | decode)" && exit; fi
-		f="$GH_DIR/plans/$f"
+		if [ -n "${GH_CASE:-}" ]; then f="$GH_CASE/plans/$(echo "$f" | decode)"; else f="$GH_DIR/plans/$f"; fi
 		[ -f "$f" ] && exec cat "$f" ;;
 	repos/acme/plans/pulls/*/reviews\?per_page=100\&page=*)
 		n=${url#*/pulls/}; f="$GH_DIR/reviews-${n%%/*}-${url##*=}.json"
@@ -884,9 +887,13 @@ case "$url" in
 		n=${url%/permission}; n=${n##*/}
 		a=$(sed -n "s/^$n //p" "$GH_DIR/access")
 		if [ -n "$a" ]; then jq -n --arg a "$a" '{permission: $a}' | jq -r "$filter"; exit; fi ;;
-	'repos/acme/demo/pulls?state=all&per_page=100&page='*)
-		n=${url##*=}
-		if [ ! -e "$GH_DIR/fail-$n" ]; then
+	repos/acme/*/'pulls?state=all&per_page=100&page='*)
+		n=${url##*=}; name=${url#repos/acme/}; name=${name%%/*}
+		if [ -n "${GH_CASE:-}" ]; then
+			f="$GH_CASE/pulls-$name.json"
+			if [ -f "$f" ] && [ "$n" = 1 ]; then exec jq -r "$filter" "$f"; fi
+			if [ -f "$f" ]; then echo '[]' | jq -r "$filter"; exit; fi
+		elif [ "$name" = demo ] && [ ! -e "$GH_DIR/fail-$n" ]; then
 			if [ -f "$GH_DIR/page-$n.json" ]; then exec jq -r "$filter" "$GH_DIR/page-$n.json"; fi
 			echo '[]' | jq -r "$filter"; exit
 		fi ;;
@@ -1126,6 +1133,21 @@ cp -r "$root/tools/fixtures/demo-draft" "$T/waits"; sed "s#^| WU1 \(.*\) | — |
 [ "$(grep -c 'ABC-2/WU3' "$T/waits/skeleton.md")" = 2 ] && ok "a skeleton whose units wait for ABC-2/WU3" || bad "a skeleton whose units wait for ABC-2/WU3"
 expect "  passes its check" 0 bash "$S/skeleton-check.sh" "$T/waits"
 mv "$T/page-1.json" "$U/page-1.json"
+
+# The cases that the app is tested with too, by pulls.rs in app/github-plans. Each
+# also runs with Windows line endings, which Git could change in a file
+for c in "$root/tools/fixtures/units/"*/; do
+	c=${c%/}; n=${c##*/}
+	for endings in unix windows; do
+		rm -rf "$T/case"; cp -r "$c" "$T/case"
+		find "$T/case" -type f -exec sed -i 's/\r$//' {} +
+		[ $endings = unix ] || find "$T/case/plans" -type f -exec sed -i 's/$/\r/' {} +
+		cut -f 1 "$T/case/expected.tsv" | uniq | while IFS= read -r feature; do
+			GH_CASE="$T/case" units "$feature" 2>&1 | grep -v '^# ' | while IFS= read -r line; do printf '%s\t%s\n' "$feature" "$line"; done
+		done >"$T/states"
+		difference=$(diff "$T/case/expected.tsv" "$T/states") && ok "the shared case $n, with $endings line endings" || bad "the shared case $n, with $endings line endings" "$difference"
+	done
+done
 
 echo "# features.sh"
 FE="$S/features.sh"
