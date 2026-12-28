@@ -48,13 +48,27 @@ Run `units.sh` and find the unit's line.
 |---|---|
 | `ready` | Go to step 2 |
 | `building`, `in-review`, `out-of-date` | If the pull request's branch is this thread's own, carry on with it: read its description and commits, then resume at the first step that isn't finished. For `out-of-date`, that is step 6. If the branch is another thread's, link that pull request and stop |
-| `waiting` | Say what it waits for, and stop: other units, a dated go-ahead, or a change to the plan that holds the unit. A change does if `units.sh` prints `# waiting for approval` and the plan's line **Waiting for approval** names the unit after `holds`. Link the pull request that it prints |
+| `waiting` | Say what it waits for, and stop: other units, [another feature](#waits-for-other-features), a dated go-ahead, or a change to the plan that holds the unit. A change does if `units.sh` prints `# waiting for approval` and the plan's line **Waiting for approval** names the unit after `holds`. Link the pull request that it prints |
 | `done` | If this thread built it, go to step 8. Otherwise say it is merged and stop |
 
 If `units.sh` prints only `# waiting for approval`, the plan itself isn't approved
 yet: say so with the link, and stop. If the breakdown doesn't have the unit, say so
 and stop. If `units.sh` prints `# shipped` or `# dropped`, nothing is left to build:
 say which of the two it is and when it happened, and stop.
+
+### Waits for other features
+
+`units.sh` prints a line `# <unit> waits for …` for each. Say it in words: the unit
+that waits, the other feature's name and, if the line names one, its unit, and where
+that stands. For example: "The export waits for the first unit of Big map, Draw the
+tiles (`ABC-2` `WU1`), which is being built." A unit's name is in its feature's
+breakdown.
+
+The end of the line says where it stands: a state, how many of the feature's units
+are merged, or why it can't get there or can't be read. Only the state `waiting` is
+not to be trusted there, because a unit that itself waits for a third feature always
+shows it, even if it could start. Take that unit's state from `units.sh` run on its
+own feature.
 
 ## 2. Claim it
 
@@ -85,6 +99,35 @@ exists, another thread can start the same unit.
 Use the unit's own revision number in the label, not the plan's latest. The
 plan can be ahead of the breakdown while a change is being written, and a label
 that is too new would hide that change from `units.sh`.
+
+## 2a. See whether the code has changed
+
+Other work may have changed the code since the plan was checked against it. Read
+the unit's cards first, as step 3 says, and do this before writing any code.
+
+1. Take the commit from the breakdown's line **Plan verified against**, and every
+   file of the build repository that the unit's cards name under **Files** and under
+   **Read first**, without line numbers.
+2. Fetch the base. If the clone is shallow and doesn't have the commit, fetch it
+   too. Then run, from the top of the build repository's checkout:
+
+   ```
+   git log --oneline "<commit>..origin/<base>" -- <files>
+   ```
+
+3. Leave out the commits of this feature's own merged units, whose pull requests
+   `units.sh` links. This prints the pull request that a commit came with:
+
+   ```
+   gh api repos/<owner>/<name>/commits/<sha>/pulls --jq '.[].number'
+   ```
+
+4. If nothing is left, go on and say nothing. Otherwise read the changes, and judge
+   whether the cards still fit: their steps, the names and lines they rely on, and
+   their checks.
+   - **They still fit:** go on and say nothing. A moved line is no reason to stop.
+   - **They don't:** that is an unsettled decision (step 4). Name the change that the
+     plan no longer fits, with its pull request.
 
 ## 3. Build the tasks
 
@@ -205,10 +248,24 @@ automatic merging is on, [turn it off](#automatic-merging) before anything else.
   corrections and repeat step 5.
 - **Nothing changed for this unit:** carry on.
 
-Whenever something changed, note the new `PLAN_SHA` and do this step again. If
-the base branch has moved and conflicts with yours, merge it into your branch
-and repeat step 5. Where another unit changed the same page of documentation,
+Then look again [whether the code has changed](#2a-see-whether-the-code-has-changed),
+in the same way and with the same files. This time, start from the base commit that
+the unit was built on, which `git merge-base HEAD "origin/<base>"` prints after the
+fetch:
+
+- **Nothing is left, or nothing that matters to this unit:** carry on, and say
+  nothing.
+- **Something relevant changed, and the cards still fit:** merge the base into your
+  branch, also when Git sees no conflict, and repeat step 5. If automatic merging is
+  on, turn it off before you push.
+- **The cards no longer fit:** stop, as step 4 says.
+
+If the base branch has moved and conflicts with yours for any other reason, merge it
+and repeat step 5 too. Where another unit changed the same page of documentation,
 keep what both say. Never force a push.
+
+Whenever something changed in the plan or was merged from the base, note the new
+`PLAN_SHA` and do this step again.
 
 ## 7. Hand it over
 
@@ -297,24 +354,42 @@ the plan gets a newer revision before the merge, go through this list again.
 
 ## 8. After the merge
 
-Confirm the merge on GitHub, run `units.sh`, and send the project one message
-straight away. Other units are waiting for it, so send it before any check that
-can only be done after the merge, such as a build of the base branch. If a card
+Confirm the merge on GitHub, run `units.sh`, look for
+[ready units of other features](#ready-units-of-other-features), and send the project
+one message straight away. Other units are waiting for it, so send it before any
+check that can only be done after the merge, such as a build of the base branch. If a card
 says to do such a check first, send the message first all the same. Say in it
 what is still being checked, and report the result when it is there.
 
 > `<identifier>` `<unit>` is merged: `<link>`.
-> Ready to start: `<units, or none>`.
+> Ready to start: `<units, those of another feature with its identifier, or none>`.
+> Couldn't be read: `<other feature, and why>`. (Leave this line out if there is none.)
 > Left unticked: `<each check in plain words, or none>`.
 > Later units should know: `<anything found that isn't in the plan, or nothing>`.
 
-Ask it to start the ready units, one thread each, and to pass the last line to
+Ask it to start the ready units, one thread each with
+`/tatty-build <the unit's own feature's identifier> <unit>`, and to pass the last line to
 the planning thread if there is anything in it. Then tell the engineer the same in
 a sentence or two. Unticked checks are recorded as not done; don't describe them
 as passed.
 
 If every unit is `done`, say in both messages that the feature is built and that
 you are finishing it, and ship it.
+
+### Ready units of other features
+
+A merge can also free units of other features. Find them after a merge and for a
+report:
+
+1. Run `bash "<common>/scripts/features.sh" waiting "<plans checkout>" "<identifier>"`.
+   Each line is a feature that waits for this one. Its first column is the
+   identifier, and its last the units that wait. Skip a line with `-` there. If this
+   feature has no identifier, no other one can wait for it.
+2. Run `units.sh` with the identifier of each of those features. The units that are
+   `ready` there and are in that last column can start now.
+3. If the units of a feature can't be read, name it with the reason and go on with
+   the others. If `features.sh` itself exits 2, say that other features couldn't be
+   looked at, and why, and go on.
 
 ### Ship the feature
 
@@ -371,9 +446,14 @@ what it could not read, and don't guess. Otherwise go by the state:
   `/tatty-plan <identifier>` carries on with it. If nobody has approved it yet, only
   the approval is missing.
 
+Then look for [ready units of other features](#ready-units-of-other-features), also if
+this feature has shipped. They belong under **Start now** below, and are reported even
+if nothing else of this feature is.
+
 Then report the units, if there are any. First see whether the feature is at its end:
 
-- **`# shipped`:** say that it has shipped and when, link the record, and stop.
+- **`# shipped`:** say that it has shipped and when, link the record, give the
+  **Start now** list if other features have ready units, and stop.
 - **Every unit is `done`, and nothing waits for approval:** the cut was missed.
   [Ship the feature](#ship-the-feature) now, starting with any work for after the
   merge that was missed too.
@@ -390,18 +470,23 @@ Otherwise say in plain words, with each unit's name from the breakdown and not
 only its ID:
 
 - **Start now:** every `ready` unit, each with the line that starts it:
-  `/tatty-build <identifier> <unit>`;
+  `/tatty-build <identifier> <unit>`. A ready unit of another feature is listed with
+  that feature's name, and its line has that feature's identifier:
+  `/tatty-build <its identifier> <unit>`;
 - **Waiting for you:** units `in-review`, with links. If a pull request's
   `auto_merge` is on, say instead that it merges by itself once its checks pass;
 - **Under way:** units `building` or `out-of-date`, with links. An out-of-date
   unit's own thread has to fetch the plan and carry on;
 - **Held by a change to the plan:** the units that the waiting change holds, with the
   link to its pull request;
-- **Waiting for other units:** what each one waits for. If nothing can start
-  because the go-ahead is missing, say that instead;
+- **Waiting for other units:** what each one waits for, with
+  [waits for other features](#waits-for-other-features) by name and where they stand.
+  If nothing can start because the go-ahead is missing, say that instead;
 - **Done:** the merged units, and every check that was left unticked;
-- anything on a line that starts with `# `, such as two pull requests for one
-  unit.
+- **Couldn't be read:** each other feature whose units couldn't be read, and why;
+- anything on any other line that starts with `# `, such as two pull requests for
+  one unit.
 
 Leave out empty groups. If this is a project thread, send the project the
-"Start now" list and ask it to start one thread for each. Start none yourself.
+"Start now" list, also for a shipped feature, and ask it to start one thread for
+each. Start none yourself.

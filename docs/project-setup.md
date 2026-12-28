@@ -95,8 +95,10 @@ that can't merge by itself waits for you as before.
    section called **For you to check**. Tick what you have checked, then merge.
    A box you leave unticked is recorded as not done. Each pull request also
    corrects the documentation that it makes untrue.
-4. Each merge starts the units that were waiting for it. If nothing happens
-   after a merge, say "continue" in the project's chat.
+4. Each merge starts the units that were waiting for it, also those of other
+   features. If nothing happens after a merge, say "continue" in the project's chat,
+   which finds them too. If the waiting feature is built in another Claude Project,
+   say "continue" there.
 5. The feature's last pull request has a box for the list of decisions. The list
    is in `tatty-plans`, and shows where each decision in the plan lives now.
    Merging approves the list, also if you leave the box unticked.
