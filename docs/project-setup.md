@@ -2,7 +2,8 @@
 
 Tatty plans a feature with you, splits it into units, and has Claude build each
 unit in its own thread. Every unit arrives as one pull request, and nothing is
-finished until you merge it. You can do your part from a phone or a computer.
+finished until you merge it, unless you allow [automatic merging](#automatic-merging).
+You can do your part from a phone or a computer.
 
 Setting up takes three steps, once for each project. Nothing has to be
 installed.
@@ -66,6 +67,21 @@ Project chat:
 The instructions reach threads that start after you save them, not threads that
 are already running. If your project already has an earlier version of this text,
 you don't need to paste it again.
+
+### Automatic merging
+
+With the text above, you merge every pull request. To let those that have nothing
+for you to check merge by themselves, replace the line that starts with "Never
+merge a pull request" with this one, and name your own repository:
+
+```text
+- Never merge a pull request directly. In acme/recipe-app, turn on auto-merge for a finished pull request that has nothing for me to check, try or decide. Otherwise leave auto-merge off: I merge, and that is my approval. In every other repository, never turn on auto-merge.
+```
+
+In that repository on GitHub, turn on **Settings > General > Allow auto-merge**, and
+make the checks that must pass required for the base branch. GitHub waits only for
+required checks, and without any it may refuse automatic merging. A pull request
+that can't merge by itself waits for you as before.
 
 ## Using it
 

@@ -4,7 +4,8 @@ Plan features and follow their progress with Claude projects.
 Tatty looks after what has to outlast a conversation: the plans, the decisions in
 them, and the order in which the work is done. Claude Projects does the rest: the
 chat, running the work, and reminding you when something needs you. You decide what
-gets built, and nothing is finished until you merge it.
+gets built, and nothing is finished until you merge it, unless you let pull requests
+with nothing to check merge by themselves.
 
 - [Set up a Claude project for Tatty](docs/project-setup.md): start here.
 - [How the skills work](docs/skills.md): from an idea to merged code, and what

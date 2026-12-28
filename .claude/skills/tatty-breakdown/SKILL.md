@@ -193,7 +193,9 @@ Then say how many units can be built side by side at the start, name anything
 the check against the code turned up that they should know, and ask one question:
 whether to start the whole build. Say that this is the only time they are asked,
 that each unit starts once the ones it waits for are merged, and that nothing is
-merged without them. End the turn.
+merged without them. If the project's instructions allow automatic merging, say
+instead that only units with nothing for them to check merge by themselves. End
+the turn.
 
 - **They want something changed.** Regroup or reorder the units and go through
   steps 3 to 7 again. If what they want changes what gets built, it belongs in

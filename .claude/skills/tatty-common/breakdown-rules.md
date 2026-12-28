@@ -225,6 +225,6 @@ thread records the answer in the plan.
   them.
 - Git follows `orchestration.md`, "Git": a thread commits to its own branch and
   opens its pull request, and never merges one. The engineer's merge is their
-  approval; boxes left unticked are reported as not done.
+  approval, unless they allowed automatic merging; boxes left unticked are reported as not done.
 - Never copy plan text or a private project's name into a public repository or
   its pull requests.
