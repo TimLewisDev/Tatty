@@ -60,8 +60,9 @@ say which of the two it is and when it happened, and stop.
 
 `units.sh` prints a line `# <unit> waits for …` for each. Say it in words: the unit
 that waits, the other feature's name and, if the line names one, its unit, and where
-that stands. For example: "The export waits for the part Big map of `ABC-2`, which is
-being built."
+that stands. For example: "The export waits for the first unit of Big map, Draw the
+tiles (`ABC-2` `WU1`), which is being built." A unit's name is in its feature's
+breakdown.
 
 The end of the line says where it stands: a state, how many of the feature's units
 are merged, or why it can't get there or can't be read. Only the state `waiting` is

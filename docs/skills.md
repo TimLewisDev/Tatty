@@ -130,8 +130,8 @@ how to turn it on, and what the approver does.
   waiting until the plan is changed. A wait that was only about shared files ends.
 - **The project's chat starts the threads.** When a unit is merged, its thread
   reports which units are now ready, also those of other features that waited for it.
-  If a report is missed, "continue" for either feature finds them again. There is no timed check, because it would use up your allowance even
-  when nothing had changed.
+  If a report is missed, "continue" for either feature finds them again. There is no
+  timed check, because it would use up your allowance even when nothing had changed.
 - **Each unit is checked against the newest code.** When a thread starts, and again
   before it hands over, it looks whether other work has changed the files that its
   unit relies on. If the plan still fits, it says nothing. If not, it stops and asks.
