@@ -197,10 +197,10 @@ Run when a feature has no draft plan yet.
    the working tree. Record it in the plan header's **Verified against** line
    straight away.
 3. Create the folder `<identifier> <feature>`, and in it `<plan>` from
-   `<common>/templates/tech-plan.md`, with the ID line, the Owner line and the
-   Stages table, and `<draft>/research/`. The owner is this thread's engineer,
-   unless they named someone else: fill it in without a question, as
-   [`owners.md`](owners.md) says. Then save. If the save is refused because the
+   `<common>/templates/tech-plan.md`, with the ID line, the Owner line, the
+   Repository line and the Stages table, and `<draft>/research/`. The owner is
+   this thread's engineer, unless they named someone else: fill it in without a
+   question, as [`owners.md`](owners.md) says. Then save. If the save is refused because the
    identifier was taken in the meantime, put the one it names on the ID line, run
    `save-plan.sh --rename "<plan folder>" "<new identifier> <feature>" "<message>"`,
    and tell the engineer the new identifier.
@@ -222,7 +222,7 @@ what is saved.
 | 1 | Requirements | `R` | Scope & Constraints |
 | 2 | Scope & Constraints | `S`, `C`, `fi-notes.md` | Requirements |
 | 3 | Approach | `A`, Rejected Alternatives, proposals | Technical Design |
-| 4 | Technical Design | Repo Facts, `CD`, `NB`, Implementation outline | Approach |
+| 4 | Technical Design | Repo Facts, `CD`, `NB`, Implementation outline, Affected Files, Other Features | Approach |
 | 5 | Whole plan | (a challenge only) | — |
 | 6 | Sign-off | signed-off plan (with In short), the ideas list if needed | — |
 

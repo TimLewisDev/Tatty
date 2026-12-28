@@ -25,9 +25,10 @@ A plan's Status line starts with one of four words:
 | `Shipped` | History. How it works now is in the code and its documentation |
 | `Dropped` | History. What was merged before it was dropped is in the code |
 
-Take an unfinished plan of another feature into account only when the engineer
-or your own plan names it. Never plan or build from a shipped or dropped one,
-nor from its full text in Git history.
+A plan may build on another unfinished plan only if it has a `needs` row for it
+under **Other Features** and that plan is `Signed off`. Every other unfinished plan
+is read only for its list of files, its links, its status and its owner. Never plan
+or build from a shipped or dropped one, nor from its full text in Git history.
 
 ## When the code and the documentation disagree
 
