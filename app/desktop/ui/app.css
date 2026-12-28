@@ -305,6 +305,39 @@ header button {
   cursor: pointer;
 }
 
+/* The units of a feature, each with its name and state in a row as in the list. */
+#page .units {
+  padding: 0;
+  list-style: none;
+}
+
+#page .units > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 24px;
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+#page .units ul {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.875em;
+}
+
+#page .units button {
+  margin-top: 6px;
+}
+
+.phone .unit.link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 /* What is too wide scrolls sideways by itself. */
 #page pre,
 #page .wide {

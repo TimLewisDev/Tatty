@@ -95,13 +95,18 @@ function drawRepository(name) {
   return button;
 }
 
-/** Draws why a code repository can't be read, with the button that helps. */
-function drawUnread({ repository, message, button: words }) {
+/**
+ * Draws why a code repository can't be read, with the button that helps. `tell` shows
+ * what goes wrong with that.
+ */
+function drawUnread({ repository, message, button: words }, tell) {
   const place = document.createElement("div");
   const button = element("button", words);
   button.type = "button";
   // Not an action of its own, because it must not end one that is under way.
-  button.addEventListener("click", () => openOnGitHub("open_repository_access", { repository }));
+  button.addEventListener("click", () =>
+    openOnGitHub("open_repository_access", { repository }, tell),
+  );
   place.append(element("p", message), button);
   return place;
 }
@@ -134,7 +139,7 @@ function drawAllUnread(found) {
   const next = JSON.stringify(found);
   if (next === drawnUnread) return;
   drawnUnread = next;
-  unread.replaceChildren(...found.map(drawUnread));
+  unread.replaceChildren(...found.map((one) => drawUnread(one, sayInList)));
 }
 
 /** Draws the header and the list, without a sign-in or a wait that is under way. */
@@ -223,6 +228,7 @@ async function updateProgress(over) {
   // Its message would wipe out what the update has just said.
   drawAllUnread(view.unread);
   drawProjects(view.projects);
+  readAgain();
 }
 
 async function startSignIn(over) {
@@ -313,14 +319,18 @@ function comeBack() {
 
 /** Opens one of GitHub's pages. A wait that is under way goes on. */
 function openPage(page) {
-  return openOnGitHub("open_page", { page });
+  return openOnGitHub("open_page", { page }, sayInList);
 }
 
-async function openOnGitHub(command, names) {
+function sayInList(text) {
+  setText(message, text);
+}
+
+async function openOnGitHub(command, names, tell) {
   try {
     await invoke(command, names);
   } catch (problem) {
-    setText(message, String(problem));
+    tell(String(problem));
   }
 }
 

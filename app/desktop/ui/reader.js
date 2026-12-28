@@ -1,14 +1,16 @@
 /*
- * Opens a feature and draws its documents. Loaded after app.js, and uses the
- * helpers there.
+ * Opens a feature and draws its progress and its documents. Loaded after app.js, and
+ * uses the helpers there.
  *
  * Where the reader has been is kept in the page's history, so that Back works
  * the same with the app's own button and with that of a phone. Each entry is
- * `{ steps, project, feature, document, place, over, beneath }`:
+ * `{ steps, project, feature, view, document, place, over, beneath }`:
  * - `steps` is how far it is from the list, which is the entry with 0;
- * - `document` is a title, and missing while the feature has no documents;
+ * - `view` is "progress" for how far the feature is, and missing for a document;
+ * - `document` is a title, and missing for the progress, and while the feature has
+ *   nothing to show;
  * - `place` is what is at the top of the page: `{ at, below, under }`, or nothing
- *   for the start of the document. `at` is the name of a heading, an item or a row,
+ *   for the start of it. `at` is the name of a heading, an item, a row or a unit,
  *   and `below` is how far it is scrolled past. Without `at`, that is from the
  *   start. `under` is the name of the heading above it;
  * - `over` is what is open on top: "sections" for the list of sections, or else a
@@ -34,8 +36,8 @@ const panelMessage = byId("panel-message");
 const SCROLL_REST = 200;
 
 /**
- * The feature that was read last: `{ project, feature, documents, codes,
- * problem }`.
+ * The feature that was read last: `{ project, feature, documents, codes, progress,
+ * problem }`. Only a signed-off one has progress.
  * `outdated` is set when it has to be read again before it is used.
  */
 let opened = null;
@@ -177,11 +179,11 @@ function drawTable({ head, rows }) {
   return wide;
 }
 
-function drawDocumentButton(title, current) {
+function drawViewButton(title, current, open) {
   const button = element("button", title);
   button.type = "button";
   if (current) button.setAttribute("aria-current", "page");
-  button.addEventListener("click", () => openDocument(title));
+  button.addEventListener("click", open);
   return button;
 }
 
@@ -230,6 +232,41 @@ function drawSays({ kind, text, cells }) {
   return [list];
 }
 
+/** Draws how far a feature is: the line from the list, and then its units. */
+function drawProgress({ line, failure, unread, units }, codes) {
+  const parts = [element("p", progressText(line))];
+  if (failure !== null) parts.push(element("p", failure));
+  if (unread !== null) parts.push(drawUnread(unread, say));
+  if (units.length) {
+    const list = holding("ul", units.map((unit) => drawUnit(unit, codes)));
+    list.className = "units";
+    parts.push(list);
+  }
+  return parts;
+}
+
+function drawUnit({ id, name, state, lines, left, address }, codes) {
+  // Only a code that something explains leads to a section.
+  const section = Object.hasOwn(codes, id) ? codes[id] : null;
+  const open = () => openDocument(section.document, { at: section.place, below: 0 });
+  const title = section ? drawLink([name], open) : element("span", name);
+  title.classList.add("unit");
+  const status = element("span", state);
+  status.className = "status";
+  const parts = [title, status, ...lines.map(drawLine)];
+  if (left.length) {
+    const boxes = holding("ul", left.map((text) => element("li", text)));
+    parts.push(drawLine("For you to check:"), boxes);
+  }
+  if (address !== null) {
+    const button = element("button", "Open pull request");
+    button.type = "button";
+    button.addEventListener("click", () => follow({ kind: "web", address }));
+    parts.push(button);
+  }
+  return named(holding("li", parts), id);
+}
+
 /** What to say instead of a document, or nothing. */
 function messageFor(problem, shown) {
   if (problem) return problem;
@@ -240,11 +277,12 @@ function messageFor(problem, shown) {
 
 /* Reading. */
 
-/** Whether two entries of the history show the same document. */
+/** Whether two entries of the history show the same document, or both the progress. */
 function sameDocument(one, other) {
   return (
     one.project === other.project &&
     one.feature === other.feature &&
+    one.view === other.view &&
     one.document === other.document
   );
 }
@@ -269,16 +307,22 @@ async function read(project, feature, show) {
     returnToList(`${feature} isn't in your plans any more.`);
     return;
   }
-  const { documents = [], codes = {} } = found ?? {};
-  opened = { project, feature, documents, codes, problem, outdated: problem !== null };
+  const { documents = [], codes = {}, progress = null } = found ?? {};
+  const outdated = problem !== null;
+  opened = { project, feature, documents, codes, progress, problem, outdated };
   show();
 }
 
-/** Opens a feature with its first document. */
+/** What a feature opens with: its progress if it has any, or else its first document. */
+function firstView({ progress, documents }) {
+  return progress ? { view: "progress" } : { document: documents[0]?.title };
+}
+
+/** Opens a feature. */
 function openFeature(project, feature, from) {
   read(project, feature, () => {
     openedFrom = from;
-    addEntry({ project, feature, document: opened.documents[0]?.title });
+    addEntry({ project, feature, ...firstView(opened) });
     showOpened(history.state.place);
     page.focus();
   });
@@ -286,8 +330,13 @@ function openFeature(project, feature, from) {
 
 /** Opens a document of the feature that is open, at `place` if there is one. */
 function openDocument(title, place) {
+  openView({ document: title, place });
+}
+
+/** Opens the progress or a document of the feature that is open. */
+function openView(view) {
   const { project, feature } = history.state;
-  addEntry({ project, feature, document: title, place });
+  addEntry({ project, feature, ...view });
   showEntry();
   page.focus();
 }
@@ -321,8 +370,8 @@ function say(text) {
 }
 
 /**
- * Adds an entry to the history, unless it is for the document that is open and
- * names no place in it.
+ * Adds an entry to the history, unless it is for what is open already and names no
+ * place in it.
  */
 function addEntry({ place, ...entry }) {
   keepPlace();
@@ -375,36 +424,47 @@ function showEntry() {
  * Without a place, the reader keeps the one they are at.
  */
 function showOpened(place) {
-  const { project, feature, documents, codes, problem } = opened;
+  const { project, feature, documents, codes, progress, problem } = opened;
   let entry = history.state;
-  if (entry.document === undefined && documents.length) {
-    entry = { ...entry, document: documents[0].title };
-    history.replaceState(entry, "");
+  if (entry.view && !progress && !problem) {
+    // It isn't signed off any more.
+    place = null;
+    entry = { ...entry, view: undefined, place };
   }
+  if (!entry.view && entry.document === undefined) entry = { ...entry, ...firstView(opened) };
+  if (!sameDocument(entry, history.state)) history.replaceState(entry, "");
   const shown = documents.find(({ title }) => title === entry.document);
   if (!shown && !problem && entry.document !== undefined) {
     returnToList(`${entry.document} of ${feature} isn't there any more.`);
     return;
   }
 
+  const shownProgress = entry.view ? progress : null;
+
   document.body.classList.add("reading");
   const titles = documents.map(({ title }) => title);
   const next = {
     project,
     feature,
+    view: entry.view,
     document: entry.document,
-    bar: JSON.stringify([feature, titles, entry.document]),
-    text: JSON.stringify([problem, shown]),
+    bar: JSON.stringify([feature, progress !== null, titles, entry.view, entry.document]),
+    text: JSON.stringify([problem, shownProgress ? [progress, codes] : shown]),
   };
   if (drawn?.bar !== next.bar) {
     featureName.textContent = feature;
-    documentButtons.replaceChildren(
-      ...titles.map((title) => drawDocumentButton(title, title === entry.document)),
+    const buttons = titles.map((title) =>
+      drawViewButton(title, title === entry.document, () => openDocument(title)),
     );
+    if (progress) {
+      const open = () => openView({ view: "progress" });
+      buttons.unshift(drawViewButton("Progress", Boolean(entry.view), open));
+    }
+    documentButtons.replaceChildren(...buttons);
   }
   const changed = !drawn || !sameDocument(drawn, next) || drawn.text !== next.text;
   // This also takes away what was said about a link.
-  setText(readerMessage, messageFor(problem, shown));
+  setText(readerMessage, shownProgress ? "" : messageFor(problem, shown));
   setText(panelMessage, "");
   if (changed) {
     // Found in the old text, to go back to it in the new one.
@@ -412,7 +472,14 @@ function showOpened(place) {
       keepPlace();
       place = history.state.place;
     }
-    page.replaceChildren(...(shown?.content.parts ?? []).map(drawPart));
+    const hadFocus = page.contains(document.activeElement);
+    page.replaceChildren(
+      ...(shownProgress
+        ? drawProgress(shownProgress, codes)
+        : (shown?.content.parts ?? []).map(drawPart)),
+    );
+    // What had the focus is gone when the progress arrives.
+    if (hadFocus) page.focus();
     const headings = [...page.querySelectorAll("h1, h2, h3, h4, h5, h6")];
     sectionButtons.replaceChildren(...headings.map(drawSectionButton));
     openSections.hidden = !headings.length;
@@ -506,7 +573,7 @@ function readAgain() {
   }
 }
 
-/** Keeps the place in the open document in its entry. */
+/** Keeps the place in what is open in its entry. */
 function keepPlace() {
   clearTimeout(placeTimer);
   // A document that couldn't be read just now has no place to replace the old one.
