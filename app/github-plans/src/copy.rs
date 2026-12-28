@@ -1,15 +1,17 @@
 //! The copy of the plans on the device.
 //!
 //! Everything is in one folder. Each version of the plans has a folder there,
-//! named after its commit, and `state.json` says which one is in use.
+//! named after its commit, and `state.json` says which one is in use. Beside it,
+//! `progress.json` holds what is known about the pull requests.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock, RwLockWriteGuard};
 
 use flate2::read::GzDecoder;
+use plan_reader::PullRequest;
 use serde::{Deserialize, Serialize};
 use tar::Archive;
 
@@ -30,6 +32,33 @@ pub(crate) struct State {
     pub got: Option<u64>,
     /// Files whose names can't be stored, as paths in the repository.
     pub left_out: Vec<String>,
+}
+
+/// What the device keeps about the pull requests of one repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Kept {
+    /// When they were got, in seconds since 1970.
+    pub got: u64,
+    /// GitHub's name for this version of the list, to ask whether it changed.
+    pub etag: Option<String>,
+    /// The time of the newest change to any pull request, as GitHub writes it. The
+    /// next reading goes back to there.
+    pub newest: Option<String>,
+    /// Only those that name a unit.
+    pub pulls: Vec<PullRequest>,
+}
+
+/// What is kept of each repository, by its name in small letters.
+pub(crate) type Progress = BTreeMap<String, Kept>;
+
+/// The version of the form in which the progress is written.
+const PROGRESS_FORMAT: u32 = 1;
+
+#[derive(Serialize, Deserialize)]
+struct ProgressFile<T> {
+    format: u32,
+    repositories: T,
 }
 
 pub(crate) struct Copy {
@@ -59,15 +88,41 @@ impl Copy {
     }
 
     /// For a caller that holds the lock.
+    fn write_state(&self, state: &State) -> io::Result<()> {
+        self.write("state.json", state)
+    }
+
+    /// A file that is absent, can't be read or has another format counts as none.
+    pub fn progress(&self) -> Progress {
+        let read = || {
+            let text = fs::read(self.root.join("progress.json")).ok()?;
+            serde_json::from_slice::<ProgressFile<Progress>>(&text).ok()
+        };
+        read()
+            .filter(|file| file.format == PROGRESS_FORMAT)
+            .map(|file| file.repositories)
+            .unwrap_or_default()
+    }
+
+    pub fn save_progress(&self, progress: &Progress) -> io::Result<()> {
+        let _changing = self.change();
+        let file = ProgressFile {
+            format: PROGRESS_FORMAT,
+            repositories: progress,
+        };
+        self.write("progress.json", &file)
+    }
+
+    /// For a caller that holds the lock.
     ///
     /// Writes a new file and renames it over the old one, so that a failure
-    /// halfway leaves the old state whole.
-    fn write_state(&self, state: &State) -> io::Result<()> {
-        let text = serde_json::to_vec_pretty(state)?;
+    /// halfway leaves the old one whole.
+    fn write(&self, name: &str, contents: &impl Serialize) -> io::Result<()> {
+        let text = serde_json::to_vec_pretty(contents)?;
         fs::create_dir_all(&self.root)?;
-        let new = self.root.join("state.json.new");
+        let new = self.root.join(format!("{name}.new"));
         fs::write(&new, text)?;
-        fs::rename(&new, self.root.join("state.json"))
+        fs::rename(&new, self.root.join(name))
     }
 
     /// The folder with the plans in use.
@@ -140,7 +195,7 @@ impl Copy {
         Ok(())
     }
 
-    /// Deletes the plans and the state.
+    /// Deletes the plans, the state and the progress.
     pub fn clear(&self) -> io::Result<()> {
         let _changing = self.change();
         match fs::remove_dir_all(&self.root) {
@@ -273,7 +328,6 @@ mod tests {
     use super::*;
     use flate2::write::GzEncoder;
     use flate2::Compression;
-    use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     /// A folder in the system's temporary place, removed when dropped.
@@ -312,6 +366,34 @@ mod tests {
             got: Some(1_700_000_000),
             left_out: Vec::new(),
         }
+    }
+
+    #[test]
+    fn progress_that_is_not_understood_counts_as_none() {
+        let folder = TempFolder::new();
+        let copy = folder.copy();
+        assert!(copy.progress().is_empty());
+        let kept = Kept {
+            got: 1_700_000_000,
+            etag: None,
+            newest: Some("2025-03-14T01:02:03Z".into()),
+            pulls: Vec::new(),
+        };
+        let progress = Progress::from([("acme/demo".into(), kept)]);
+        copy.save_progress(&progress).unwrap();
+        assert_eq!(copy.progress(), progress);
+
+        let file = copy.root.join("progress.json");
+        let text = fs::read_to_string(&file).unwrap();
+        for other in [&text.replace("\"format\": 1", "\"format\": 2"), "{", ""] {
+            assert_ne!(other, text);
+            fs::write(&file, other).unwrap();
+            assert!(copy.progress().is_empty());
+        }
+
+        copy.save_progress(&progress).unwrap();
+        copy.clear().unwrap();
+        assert!(copy.progress().is_empty() && !file.exists());
     }
 
     const OUTER: &str = "owner-tatty-plans-0123456/";

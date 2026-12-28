@@ -38,23 +38,27 @@ that it is on a phone by the word `Android` in the browser's name for itself.
 
 - **The sign-in** is encrypted with a key that the Android Keystore holds.
 - **The copy of the plans** is in the app's own storage, which other apps can't read.
+- **What Tatty knows about the pull requests** of your features is beside it: their
+  state, checks and unticked boxes, but not their descriptions or any code.
 
-Neither is part of the phone's backup or of a move to a new phone. On a new phone, you
+None of this is part of the phone's backup or of a move to a new phone. On a new phone, you
 install Tatty and sign in again.
 
 ### If you lose the phone
 
-Tatty can only read, and only the repositories you chose. It has no fingerprint or PIN
-of its own, so the phone's lock is what protects it.
+Tatty can only read, and only what is public and the repositories you chose. In a private
+repository that you chose for its pull requests, its sign-in can read the files too. It
+has no fingerprint or PIN of its own, so the phone's lock is what protects it.
 
 1. **End its access on GitHub.** Open
    [Authorized GitHub Apps](https://github.com/settings/apps/authorizations) and
-   revoke `tatty-plans`. The phone then gets no new plans. This signs Tatty out on
-   your other devices too.
+   revoke `tatty-plans`. The phone then gets no new plans, and can't read any of the
+   repositories you chose, also not those with code. This signs Tatty out on your other
+   devices too.
 2. **Erase the phone,** with
    [Google's service for lost devices](https://support.google.com/accounts/answer/6160491).
-   The plans that are already on the phone stay readable to anyone who can unlock it,
-   and only this removes them. The phone has to be switched on and online for it.
+   What is already on the phone stays readable to anyone who can unlock it,
+   and only this removes it. The phone has to be switched on and online for it.
 
 ## Tatty Trial
 

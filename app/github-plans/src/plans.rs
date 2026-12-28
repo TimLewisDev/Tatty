@@ -1,13 +1,18 @@
-//! What an app calls: signing in, getting the plans and signing out.
+//! What an app calls: signing in, getting the plans and the pull requests, and
+//! signing out.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use plan_reader::{PullRequests, RepositoryPulls};
+
 use crate::copy::{Copy, State};
 use crate::github::{Answer, Code, GitHub, Keys};
-use crate::{Addresses, Problem, SignInStore, CLIENT_ID, SHORT_NAME};
+use crate::pulls::{Run, Stop};
+use crate::{Addresses, Problem, RepositoryProblem, SignInStore, CLIENT_ID, SHORT_NAME};
 
 /// What can be shown now, without asking GitHub.
 #[derive(Debug)]
@@ -56,7 +61,7 @@ pub enum Updated {
 /// The plans, for one person on one device.
 ///
 /// When more than one lock is needed, `device` comes first and the copy's own
-/// lock last.
+/// lock last. `runs` is only held for a moment, and nothing else is locked then.
 pub struct Plans {
     github: GitHub,
     access_page: String,
@@ -66,6 +71,28 @@ pub struct Plans {
     device: Mutex<Device>,
     /// The one that `device` changes, for reading without waiting for `device`.
     copy: Arc<Copy>,
+    runs: Mutex<Runs>,
+}
+
+/// The updates of the progress, and how the last one went.
+#[derive(Default)]
+struct Runs {
+    /// The number of the newest one. An older one is over.
+    newest: u64,
+    /// The repositories that were read the last time.
+    current: BTreeSet<String>,
+    /// Those that couldn't be, with the page on GitHub that helps, if there is one.
+    problems: BTreeMap<String, (RepositoryProblem, Option<String>)>,
+}
+
+impl Runs {
+    /// Ends the one that is under way, and forgets how the last one went.
+    fn end(&mut self) {
+        *self = Self {
+            newest: self.newest + 1,
+            ..Self::default()
+        };
+    }
 }
 
 #[derive(Default)]
@@ -119,6 +146,7 @@ impl Plans {
                 look_again: false,
             }),
             copy,
+            runs: Mutex::default(),
         }
     }
 
@@ -211,6 +239,8 @@ impl Plans {
         if sign_ins.numbered(number).is_none() {
             return Ok(SignIn::Cancelled);
         }
+        // It could be another account's.
+        lock(&self.runs).end();
         device.sign_in(account?, keys)?;
         sign_ins.under_way = None;
         Ok(SignIn::SignedIn)
@@ -247,12 +277,164 @@ impl Plans {
             })?;
         }
         device.look_again = false;
+        lock(&self.runs).end();
         Ok(())
     }
 
-    /// Deletes the sign-in and the plans from the device. Makes no request.
+    /// Gets the pull requests that tell how far the plans on this device are built.
+    /// What was got before stays for each repository that can't be read. A later call,
+    /// [`choose`](Self::choose) and [`sign_out`](Self::sign_out) end it.
+    ///
+    /// Everything else here works meanwhile, because `device` is held only to get
+    /// keys and to keep the result of one repository.
+    pub fn update_progress(&self) -> Result<(), Problem> {
+        let number = {
+            let mut runs = lock(&self.runs);
+            runs.newest += 1;
+            runs.newest
+        };
+        let repositories = self
+            .copy
+            .read(|folder| folder.map(plan_reader::code_repositories))
+            .transpose()?
+            .unwrap_or_default();
+        match self.run(number, &repositories) {
+            Ok(()) | Err(Stop::Over) => Ok(()),
+            Err(Stop::Problem(problem)) => {
+                if matches!(problem, Problem::SignInEnded) {
+                    let _ = self.keep(number, |device| {
+                        device.forget_keys();
+                        Ok(())
+                    });
+                }
+                Err(problem)
+            }
+        }
+    }
+
+    fn run(&self, number: u64, repositories: &BTreeSet<String>) -> Result<(), Stop> {
+        let keys = |refused: Option<&Keys>| {
+            let mut device = lock(&self.device);
+            self.check_run(number)?;
+            Ok(device.working_keys(&self.github, refused)?)
+        };
+        let mut run = Run::new(&self.github, &keys);
+        for repository in repositories {
+            let kept = self.copy.progress().remove(repository);
+            let read = run.read(repository, kept, now()).and_then(|new| {
+                self.keep(number, |device| {
+                    let mut progress = device.copy.progress();
+                    progress.retain(|name, _| repositories.contains(name));
+                    progress.insert(repository.clone(), new);
+                    device.copy.save_progress(&progress)
+                })
+            });
+            let result = match read {
+                Err(Stop::Problem(Problem::NoAccess)) => {
+                    run.why_no_access(repository, &self.access_page)
+                }
+                Err(stop) => Err(stop),
+                Ok(()) => {
+                    self.note(number, |runs| {
+                        runs.problems.remove(repository);
+                        runs.current.insert(repository.clone());
+                    })?;
+                    continue;
+                }
+            };
+            let (problem, page) = match result {
+                Ok(found) => found,
+                Err(Stop::Over) => return Err(Stop::Over),
+                Err(Stop::Problem(problem)) => {
+                    // These two hold for every repository that is still to come.
+                    if matches!(problem, Problem::Unreachable | Problem::SignInEnded) {
+                        self.note(number, |runs| {
+                            for left in repositories.range(repository.clone()..) {
+                                let problem = RepositoryProblem::Other(problem.clone());
+                                runs.current.remove(left);
+                                runs.problems.insert(left.clone(), (problem, None));
+                            }
+                        })?;
+                        return Err(problem.into());
+                    }
+                    (RepositoryProblem::Other(problem), None)
+                }
+            };
+            self.note(number, |runs| {
+                runs.current.remove(repository);
+                runs.problems.insert(repository.clone(), (problem, page));
+            })?;
+        }
+        // What no plan needs any more has no problem either.
+        self.note(number, |runs| {
+            runs.problems.retain(|name, _| repositories.contains(name));
+        })
+    }
+
+    /// Fails once the run with this number is over.
+    fn check_run(&self, number: u64) -> Result<(), Stop> {
+        self.note(number, |_| ())
+    }
+
+    /// Notes how a run goes, unless it is over.
+    fn note(&self, number: u64, change: impl FnOnce(&mut Runs)) -> Result<(), Stop> {
+        let mut runs = lock(&self.runs);
+        if runs.newest != number {
+            return Err(Stop::Over);
+        }
+        change(&mut runs);
+        Ok(())
+    }
+
+    /// Changes what the device keeps, unless the run with this number is over. What
+    /// ends a run holds `device` too, so nothing is written after a sign-out.
+    fn keep(
+        &self,
+        number: u64,
+        change: impl FnOnce(&mut Device) -> io::Result<()>,
+    ) -> Result<(), Stop> {
+        let mut device = lock(&self.device);
+        self.check_run(number)?;
+        Ok(change(&mut device).map_err(Problem::from)?)
+    }
+
+    /// The pull requests that this device keeps. Makes no request.
+    pub fn pull_requests(&self) -> PullRequests {
+        let progress = self.copy.progress();
+        let runs = lock(&self.runs);
+        progress
+            .into_iter()
+            .map(|(repository, kept)| {
+                let pulls = RepositoryPulls {
+                    got: kept.got,
+                    pulls: kept.pulls,
+                    current: runs.current.contains(&repository),
+                };
+                (repository, pulls)
+            })
+            .collect()
+    }
+
+    /// Why the pull requests of a repository couldn't be read the last time, by the
+    /// repository's name in small letters.
+    pub fn progress_problems(&self) -> BTreeMap<String, RepositoryProblem> {
+        let runs = lock(&self.runs);
+        let problems = runs.problems.iter();
+        problems
+            .map(|(repository, (problem, _))| (repository.clone(), problem.clone()))
+            .collect()
+    }
+
+    /// Where the person gives Tatty the access to a repository that it lacks.
+    pub fn repository_access_page(&self, repository: &str) -> Option<String> {
+        lock(&self.runs).problems.get(repository)?.1.clone()
+    }
+
+    /// Deletes the sign-in, the plans and the progress from the device. Makes no
+    /// request.
     pub fn sign_out(&self) -> io::Result<()> {
         let mut device = lock(&self.device);
+        lock(&self.runs).end();
         device.store.clear()?;
         let cleared = device.copy.clear();
         // Also when that failed, because the stored sign-in is gone.
@@ -262,7 +444,7 @@ impl Plans {
         cleared
     }
 
-    /// Where the person gives Tatty access to a repository.
+    /// Where the person chooses the repositories that Tatty may read.
     pub fn access_page(&self) -> String {
         self.access_page.clone()
     }
@@ -381,14 +563,22 @@ impl Device {
         github: &GitHub,
         request: impl Fn(&Keys) -> Result<T, Problem>,
     ) -> Result<T, Problem> {
-        let mut keys = self.keys.clone().ok_or(Problem::SignInEnded)?;
-        if keys.access_ends <= now().saturating_add(60) {
-            keys = self.renew(github, &keys)?;
-        }
+        let keys = self.working_keys(github, None)?;
         match request(&keys) {
-            Err(Problem::SignInEnded) => request(&self.renew(github, &keys)?),
+            Err(Problem::SignInEnded) => request(&self.working_keys(github, Some(&keys))?),
             other => other,
         }
+    }
+
+    /// The keys, renewed if they are about to end or are the ones that GitHub
+    /// `refused`. Somebody else may have renewed those already.
+    fn working_keys(&mut self, github: &GitHub, refused: Option<&Keys>) -> Result<Keys, Problem> {
+        let keys = self.keys.clone().ok_or(Problem::SignInEnded)?;
+        let refused = refused.is_some_and(|refused| refused.access == keys.access);
+        if refused || keys.access_ends <= now().saturating_add(60) {
+            return self.renew(github, &keys);
+        }
+        Ok(keys)
     }
 
     fn renew(&mut self, github: &GitHub, keys: &Keys) -> Result<Keys, Problem> {
@@ -1248,6 +1438,312 @@ mod tests {
         // It belongs to the same account as before.
         setup.sign_in(&plans, 7);
         assert_eq!(listed(&plans).len(), 3);
+    }
+
+    /// The files of a signed-off feature that is built in this repository.
+    fn feature(name: &str, repository: &str) -> [(String, String); 2] {
+        let file = |document: &str| format!("Garden/{name}/{name} - {document}.md");
+        let breakdown = format!(
+            "- **Repo:** `{repository}`\n\n## Work Units\n\n| ID | Depends on |\n|---|---|\n\
+             | WU1 | — |\n\n## WU1 — Tap\n\n| **Needs revision** | 1 |\n"
+        );
+        [
+            (file("Tech Plan"), "- **Status:** Signed off\n".into()),
+            (file("Task Breakdown"), breakdown),
+        ]
+    }
+
+    /// Signs in and gets a feature for each of these repositories.
+    fn with_features(setup: &Setup, plans: &Plans, repositories: &[&str]) {
+        let features = repositories.iter().enumerate();
+        let files: Vec<_> = features
+            .flat_map(|(n, repository)| feature(&format!("GDN-{} Tap", n + 1), repository))
+            .collect();
+        let files: Vec<_> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+        setup.sign_in(plans, 7);
+        setup.prepare(found(&[REPOSITORY]));
+        setup.prepare([commit('a'), Reply::ok(archive(&files))]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        setup.asked();
+    }
+
+    /// GitHub's answers about a repository with one merged pull request, when
+    /// nothing of it is kept.
+    fn one_pull(number: u64) -> [Reply; 2] {
+        let pull = serde_json::json!([{
+            "number": number, "state": "closed", "merged_at": "2025-03-14T01:02:03Z",
+            "draft": false, "html_url": "https://github.example/pull",
+            "updated_at": "2025-03-14T01:02:03Z",
+            "body": "A secret of this repository\n\nTatty-Unit: GDN-1 WU1 r1",
+            "auto_merge": null,
+            "head": {"sha": "0123", "repo": {"id": 1}},
+            "base": {"sha": "4567", "repo": {"id": 1}},
+        }])
+        .to_string();
+        let first = Reply::new(200, &[("ETag", "\"one\"")], &pull);
+        [first, Reply::ok(pull)]
+    }
+
+    fn unchanged() -> Reply {
+        Reply::new(304, &[], "")
+    }
+
+    fn closed() -> Reply {
+        Reply::new(404, &[], "{}")
+    }
+
+    /// Where Tatty has access, with these permissions.
+    fn chosen(repository: &str, permissions: &[&str]) -> [Reply; 2] {
+        let permissions: BTreeMap<_, _> = permissions.iter().map(|name| (name, "read")).collect();
+        let page = "https://github.example/settings/installations/1";
+        let installation =
+            serde_json::json!({"id": 1, "html_url": page, "permissions": permissions});
+        let repository = serde_json::json!({"name": "demo", "full_name": repository});
+        [
+            Reply::ok(serde_json::json!({"installations": [installation]}).to_string()),
+            Reply::ok(serde_json::json!({"repositories": [repository]}).to_string()),
+        ]
+    }
+
+    /// The repositories with the numbers of their pull requests, and whether they
+    /// are current.
+    fn progress(plans: &Plans) -> Vec<(String, Vec<u64>, bool)> {
+        let all = plans.pull_requests().into_iter();
+        all.map(|(name, kept)| {
+            let numbers = kept.pulls.iter().map(|pull| pull.number).collect();
+            (name, numbers, kept.current)
+        })
+        .collect()
+    }
+
+    fn row(name: &str, number: u64, current: bool) -> (String, Vec<u64>, bool) {
+        (name.into(), vec![number], current)
+    }
+
+    #[test]
+    fn the_progress_of_every_repository_is_kept() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        assert!(plans.pull_requests().is_empty());
+        plans.update_progress().unwrap();
+        with_features(&setup, &plans, &["Acme/Demo", "acme/other"]);
+
+        setup.prepare(one_pull(4));
+        setup.prepare(one_pull(5));
+        plans.update_progress().unwrap();
+        let both = |current| [row("acme/demo", 4, current), row("acme/other", 5, current)];
+        assert_eq!(progress(&plans), both(true));
+        assert!(plans.progress_problems().is_empty());
+        let file = fs::read_to_string(setup.copy().join("progress.json")).unwrap();
+        assert!(file.contains("GDN-1") && !file.contains("secret"));
+
+        // It is still there after a new start, but may have changed since.
+        let plans = setup.open();
+        assert_eq!(progress(&plans), both(false));
+        setup.asked();
+        setup.prepare([unchanged(), unchanged()]);
+        plans.update_progress().unwrap();
+        assert_eq!(progress(&plans), both(true));
+        assert_eq!(
+            setup.asked(),
+            ["/repos/acme/demo/pulls", "/repos/acme/other/pulls"]
+        );
+
+        // One that no plan needs any more goes.
+        let files = feature("GDN-1 Tap", "acme/other");
+        let files: Vec<_> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+        setup.prepare([commit('b'), Reply::ok(archive(&files)), unchanged()]);
+        plans.update().unwrap();
+        plans.update_progress().unwrap();
+        assert_eq!(progress(&plans), [row("acme/other", 5, true)]);
+
+        plans.sign_out().unwrap();
+        assert!(plans.pull_requests().is_empty() && !setup.copy().exists());
+    }
+
+    #[test]
+    fn a_repository_that_fails_does_not_stop_the_others() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        with_features(&setup, &plans, &["acme/a", "acme/b", "acme/c"]);
+        for number in [1, 2, 3] {
+            setup.prepare(one_pull(number));
+        }
+        plans.update_progress().unwrap();
+
+        setup.prepare([unchanged(), Reply::new(502, &[], ""), unchanged()]);
+        plans.update_progress().unwrap();
+        let expected = [
+            row("acme/a", 1, true),
+            row("acme/b", 2, false),
+            row("acme/c", 3, true),
+        ];
+        assert_eq!(progress(&plans), expected);
+        let problems = plans.progress_problems();
+        assert_eq!(problems.len(), 1);
+        assert!(matches!(
+            problems["acme/b"],
+            RepositoryProblem::Other(Problem::GitHub(_))
+        ));
+        assert!(plans.repository_access_page("acme/b").is_none());
+
+        // It is over once the repository can be read again.
+        setup.prepare([unchanged(), unchanged(), unchanged()]);
+        plans.update_progress().unwrap();
+        assert!(plans.progress_problems().is_empty());
+        assert!(progress(&plans).iter().all(|(_, _, current)| *current));
+
+        // Without a connection, nothing more is asked for.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let nowhere = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let offline = setup.open_at(nowhere);
+        assert!(matches!(
+            offline.update_progress(),
+            Err(Problem::Unreachable)
+        ));
+        let problems = offline.progress_problems();
+        assert_eq!(problems.len(), 3);
+        assert!(problems
+            .values()
+            .all(|problem| matches!(problem, RepositoryProblem::Other(Problem::Unreachable))));
+        assert_eq!(progress(&offline)[2], row("acme/c", 3, false));
+
+        // The sign-in ended: the keys go, and the progress stays.
+        setup.prepare([refused(), error("bad_refresh_token")]);
+        assert!(matches!(plans.update_progress(), Err(Problem::SignInEnded)));
+        assert!(!plans.shown().signed_in);
+        assert_eq!(progress(&plans)[0], row("acme/a", 1, false));
+        assert_eq!(plans.progress_problems().len(), 3);
+    }
+
+    #[test]
+    fn says_which_access_is_missing_and_where_to_give_it() {
+        const ALL: [&str; 4] = ["contents", "pull_requests", "checks", "statuses"];
+        let setup = Setup::new();
+        let plans = setup.open();
+        with_features(&setup, &plans, &["acme/a", "acme/demo"]);
+        setup.prepare(one_pull(1));
+        setup.prepare(one_pull(2));
+        plans.update_progress().unwrap();
+        let missing = |permissions: &[&str], refusal: u16| {
+            setup.prepare([unchanged(), Reply::new(refusal, &[], "{}")]);
+            setup.prepare(chosen("Acme/Demo", permissions));
+            plans.update_progress().unwrap();
+            assert_eq!(progress(&plans)[1], row("acme/demo", 2, false));
+            let page = plans.repository_access_page("acme/demo");
+            (plans.progress_problems().remove("acme/demo").unwrap(), page)
+        };
+
+        for without in 1..4 {
+            let mut permissions = ALL.to_vec();
+            permissions.remove(without);
+            let (problem, page) = missing(&permissions, 403);
+            assert!(matches!(problem, RepositoryProblem::NotApproved));
+            let expected = "https://github.example/settings/installations/1";
+            assert_eq!(page.as_deref(), Some(expected));
+        }
+        let (problem, page) = missing(&ALL, 403);
+        assert!(matches!(
+            problem,
+            RepositoryProblem::Other(Problem::NoAccess)
+        ));
+        assert!(page.is_none());
+
+        // Neither is chosen, which takes one look through the installations.
+        setup.asked();
+        setup.prepare([closed()]);
+        setup.prepare(chosen("acme/else", &ALL));
+        setup.prepare([closed()]);
+        plans.update_progress().unwrap();
+        assert_eq!(setup.asked().len(), 4);
+        for repository in ["acme/a", "acme/demo"] {
+            assert!(matches!(
+                plans.progress_problems()[repository],
+                RepositoryProblem::NotChosen
+            ));
+            let page = plans.repository_access_page(repository);
+            assert_eq!(page, Some(plans.access_page()));
+        }
+
+        // Without the permissions, the plans still come.
+        setup.prepare([commit('b'), Reply::ok(archive(FILES))]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(listed(&plans).len(), 3);
+    }
+
+    #[test]
+    fn everything_else_works_while_github_is_silent() {
+        let setup = Setup::new();
+        with_features(&setup, &setup.open(), &["acme/demo"]);
+        let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+        let web = setup.server.address();
+        let api = format!("http://{}", silent.local_addr().unwrap());
+        // What makes no request, or only a short one, is done while a run waits for
+        // its answer. That then arrives, whole.
+        let during = |work: &dyn Fn(&Plans)| {
+            let addresses = Addresses {
+                web: web.clone(),
+                api: api.clone(),
+            };
+            let store = Box::new(setup.store.clone());
+            let plans = Plans::with_addresses(setup.copy(), store, addresses);
+            thread::scope(|scope| {
+                let run = scope.spawn(|| plans.update_progress());
+                let mut connection = next_request(&silent);
+                work(&plans);
+                assert!(!run.is_finished(), "it had to wait");
+                write!(
+                    connection,
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]"
+                )
+                .unwrap();
+                drop(connection);
+                // Whatever took its place, the run ends without another request.
+                assert!(run.join().unwrap().is_ok());
+            });
+            assert!(plans.pull_requests().is_empty());
+            assert!(!setup.copy().join("progress.json").exists());
+            plans
+        };
+
+        during(&|plans| {
+            assert!(plans.shown().signed_in);
+            plans.choose(REPOSITORY).unwrap();
+        });
+        during(&|plans| {
+            thread::scope(|scope| {
+                let update = scope.spawn(|| plans.update());
+                // It gets as far as its own request.
+                drop(next_request(&silent));
+                assert!(matches!(update.join().unwrap(), Err(Problem::Unreachable)));
+            });
+            // A second run ends the first.
+            thread::scope(|scope| {
+                let second = scope.spawn(|| plans.update_progress());
+                drop(next_request(&silent));
+                assert!(second.join().unwrap().is_err());
+            });
+        });
+        let plans = during(&|plans| plans.sign_out().unwrap());
+        assert!(!setup.copy().exists());
+        assert!(plans.progress_problems().is_empty());
+        assert!(!plans.shown().signed_in);
+    }
+
+    #[test]
+    fn a_run_renews_refused_keys_once() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        with_features(&setup, &plans, &["acme/demo"]);
+        setup.prepare([refused(), keys("second", 28800)]);
+        setup.prepare(one_pull(4));
+        plans.update_progress().unwrap();
+        assert_eq!(progress(&plans), [row("acme/demo", 4, true)]);
+        let requests = setup.server.requests();
+        assert_eq!(requests.len(), 4);
+        assert_eq!(requests[3].header("authorization"), Some("Bearer second"));
+        assert_eq!(setup.store.access().as_deref(), Some("second"));
     }
 
     #[test]

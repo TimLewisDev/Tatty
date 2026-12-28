@@ -14,8 +14,8 @@ The code is in [`app/`](../app), a Rust workspace with three packages:
 
 | Package | Does |
 |---|---|
-| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, puts them in order, and works out how they relate. Reads a feature's documents into parts, works out where their links lead, and finds what each code such as `R12` says |
-| [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans from there and keeps a copy that survives a failed update |
+| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, puts them in order, and works out how they relate. Reads a feature's documents into parts, works out where their links lead, and finds what each code such as `R12` says. Reads how a feature is split into units, and which unit a pull request names |
+| [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans and the pull requests from there, and keeps a copy that survives a failed update |
 | [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it. The same package also builds for Android |
 
 **The two libraries hold no window code.** Everything that can go wrong with
@@ -25,7 +25,9 @@ also in a cloud thread, which runs Linux.
 **`github-plans` has one interface for the apps,** `Plans`, in
 [`plans.rs`](../app/github-plans/src/plans.rs). Behind it,
 [`github.rs`](../app/github-plans/src/github.rs) makes every request to GitHub,
-and [`copy.rs`](../app/github-plans/src/copy.rs) keeps the copy on the device.
+[`pulls.rs`](../app/github-plans/src/pulls.rs) puts together what is known about the
+pull requests, and [`copy.rs`](../app/github-plans/src/copy.rs) keeps the copy on the
+device.
 
 **The app keeps the sign-in, not the library,** because each system has its own
 protected place for it. An app gives the library a `SignInStore`. The ones for
@@ -64,11 +66,12 @@ the page as parts, such as a heading or a table, and never as Markdown.
 
 **Names and texts from the plans are only ever set as text,** never as HTML, so
 nothing in a document can run in the window. The content security policy in
-[`tauri.conf.json`](../app/desktop/tauri.conf.json) allows only the app's own
-files, and the page can call only the commands named in
-[`capabilities/default.json`](../app/desktop/capabilities/default.json). To open
-one of GitHub's pages in the browser, it only names the page. For a link in a
-document it gives the address, and the app opens it only if it is an `https` one.
+[`tauri.conf.json`](../app/desktop/tauri.conf.json) allows only the app's own files,
+and the page can call only the commands named in
+[`capabilities/default.json`](../app/desktop/capabilities/default.json). To open one
+of GitHub's pages in the browser, it only names the page or the repository. For a
+link in a document it gives the address, and the app opens it only if it is an
+`https` one.
 
 ## Signing in
 
@@ -81,13 +84,23 @@ is thrown away.
 
 **Then you give Tatty access.** Signing in says who you are. Which repositories
 Tatty may read is a separate choice on GitHub, and `tatty-plans` is the only one it
-needs. Until it can see a repository with that name, the app offers the page for
-it, and checks every 10 seconds for 15 minutes. You stay signed in after that, and
-**Check again** starts over. If Tatty can see more than one `tatty-plans`, it asks
-which to use, and remembers that until you sign out.
+needs for the plans. Until it can see a repository with that name, the app offers
+the page for it, and checks every 10 seconds for 15 minutes. You stay signed in
+after that, and **Check again** starts over. If Tatty can see more than one
+`tatty-plans`, it asks which to use, and remembers that until you sign out.
 
-**Tatty can only read,** and only the repositories you chose. That is set in its
-registration on GitHub.
+**To follow the build, Tatty also reads the pull requests** of the repositories where
+your features are built:
+
+- A public one needs no choice.
+- A private one has to be chosen on GitHub too. Tatty can then read everything that
+  its [permissions](#tattys-registration-on-github) cover there, so also the files.
+
+If one can't be read yet, a line at the top of the list says why, with a button that
+opens the right page on GitHub.
+
+**Tatty can only read,** and only what is public and the repositories you chose. That
+is set in its registration on GitHub.
 
 **The sign-in is kept in the Windows Credential Manager,** never in an ordinary
 file. It stays on that PC: without that setting, Windows may copy it to your other
@@ -105,11 +118,11 @@ there, and the app couldn't reach GitHub otherwise. Elsewhere the library uses t
 list that comes with its web library, because Android's own list needs setup in the
 phone app.
 
-**Sign out** deletes the sign-in, the copy of the plans and the chosen repository
-from the device. It doesn't end the sign-in on GitHub, because that needs a secret, and
-a program that anyone can download can't keep one. The app offers the page on
-GitHub where you can end it yourself. When a different account signs in, the copy
-of the one before is deleted first.
+**Sign out** deletes the sign-in, the copy of the plans, what is kept about the pull
+requests and the chosen repository from the device. It doesn't end the sign-in on
+GitHub, because that needs a secret, and a program that anyone can download can't
+keep one. The app offers the page on GitHub where you can end it yourself. When a
+different account signs in, the copy of the one before is deleted first.
 
 ## Getting the plans
 
@@ -147,6 +160,38 @@ If no feature in the repository has a plan file,
 `<project>/<feature>/<feature> - Tech Plan.md`, the app says that there are no plans
 yet.
 
+## Getting the pull requests
+
+Each time the app has got the plans, it gets the pull requests of the repositories
+where features are built. The new plans are shown first, and everything works
+meanwhile. **Refresh** starts over, and signing out ends it. The app keeps the result,
+but the list doesn't show how far a feature is built.
+
+Which repositories it asks for is in the plans: those of the signed-off features that
+are split into units, and of the features that an unfinished one waits for.
+
+How it gets them:
+
+- It first asks GitHub whether the list of pull requests has changed, and downloads
+  nothing of it if not. Otherwise it reads the last changed ones, ten at a time, until
+  it reaches what it has. Only the first time does it read the whole list.
+- It asks for the checks of each open pull request every time, because they change
+  without the list. For one that is no draft, it also asks whether it conflicts with
+  its base branch. Pull requests from forks are left out of this.
+- It keeps only pull requests that name a unit, in one file beside the copy of the
+  plans, `progress.json`. The file has their state, checks, conflicts and unticked
+  boxes, but not their descriptions.
+- A repository that can't be read keeps what was got before, and the others are brought
+  up to date all the same.
+
+| Message | What you can do |
+|---|---|
+| `Tatty can't read acme/demo yet. Choose it on GitHub.` | The repository is private, or it isn't there. **Choose it on GitHub** opens the page where you add it |
+| `Tatty needs new permissions to read acme/demo. Approve them on GitHub.` | Tatty was installed before it asked for these permissions. **Approve on GitHub** opens the page for it |
+
+On a PC, press **Refresh** afterwards. Any other reason, such as a lost connection,
+isn't shown.
+
 ## Tatty's registration on GitHub
 
 Tatty is registered as a [GitHub App](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/about-creating-github-apps),
@@ -161,8 +206,13 @@ there. It needs:
 
 - **Enable Device Flow** on, and the webhook off;
 - expiring user authorization tokens on, because the app renews them;
-- **Contents** under the repository permissions as **Read-only**, and nothing else;
+- **Contents**, **Pull requests**, **Checks** and **Commit statuses** under the
+  repository permissions as **Read-only**, and nothing else;
 - **Any account**, if other people should be able to use it.
+
+When a permission is added later, each account that installed Tatty has to approve it
+once on GitHub. Until then, everything that needs only the older ones keeps working,
+such as signing in and getting the plans.
 
 ## The list
 
@@ -204,12 +254,11 @@ when both change the same file. Only drafts and signed-off features have such li
   in the plans. The app shows what the plans say and compares nothing itself, so a
   clash that no planning thread has looked at yet isn't shown.
 - A clash is shown under both features, also when only one of the two plans names it.
-- **A line disappears once the other feature has shipped.** The app can't see pull
-  requests, so a wait stays until then, even if the part that this feature waits for
-  is merged already.
+- **A line disappears once the other feature has shipped.** The list doesn't use the
+  pull requests, so a wait stays until then, even if the part that this feature waits
+  for is merged already.
 - A row of the table that can't be read is left out. The feature is still listed.
-- Claude can see the pull requests, so its overview of the features knows more than
-  the app.
+- Claude's overview of the features does use them, so it knows more than the list.
 
 The skills own the format of this table too, and a test reads the one in their
 template for plans.

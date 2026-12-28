@@ -1,19 +1,29 @@
 //! Finds the features in a plans folder, and reads each plan's status, how the
 //! features relate, and each feature's documents. The folder is laid out as
 //! `<project>/<feature>/<feature> - Tech Plan.md`.
+//!
+//! Also reads how a feature is split into units, and what the description of a pull
+//! request says about them. It makes no request itself.
 
+mod breakdown;
 mod codes;
 mod documents;
+mod pull_requests;
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub use breakdown::{code_repositories, Breakdown, PlannedUnit};
 pub use codes::{Definition, Says};
 pub use documents::{
     is_web_address, read_feature, Content, Document, FeatureDocuments, Inline, Item, Part, Row,
     Target,
+};
+pub use pull_requests::{
+    read_description, Checks, Claim, Conflict, PullRequest, PullRequests, PullState,
+    RepositoryPulls,
 };
 
 /// A folder inside a project folder.
@@ -390,6 +400,12 @@ fn is_date(word: &str) -> bool {
         })
 }
 
+/// Without the spaces and tabs around it. The skills' scripts leave any other kind
+/// of space, so it stays here too.
+fn trim(text: &str) -> &str {
+    text.trim_matches([' ', '\t'])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -688,7 +704,7 @@ mod tests {
     }
 
     /// The path of one of the skills' templates.
-    fn template(file: &str) -> PathBuf {
+    pub(crate) fn template(file: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../.claude/skills/tatty-common/templates")
             .join(file)

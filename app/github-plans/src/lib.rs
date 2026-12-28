@@ -1,4 +1,5 @@
-//! Gets the plans from GitHub and keeps a copy of them on the device.
+//! Gets the plans from GitHub and keeps a copy of them on the device, with the pull
+//! requests that tell how far their build is.
 //!
 //! Holds no window code, so that any app can use it.
 
@@ -7,8 +8,10 @@ use std::io;
 mod copy;
 mod github;
 mod plans;
+mod pulls;
 
 pub use plans::{CodeToEnter, Plans, Shown, SignIn, Updated};
+pub use pulls::RepositoryProblem;
 
 /// Tatty's registration on GitHub. Both values are public.
 pub const CLIENT_ID: &str = "Iv23li3vRGFNUt1yRmgX";
@@ -37,7 +40,7 @@ pub trait SignInStore: Send + Sync {
     fn clear(&self) -> io::Result<()>;
 }
 
-/// Why the plans could not be updated.
+/// Why the plans or the pull requests could not be updated.
 #[derive(Debug)]
 pub enum Problem {
     SignInEnded,
@@ -54,5 +57,19 @@ pub enum Problem {
 impl From<io::Error> for Problem {
     fn from(error: io::Error) -> Self {
         Self::Device(error)
+    }
+}
+
+/// An error from the device keeps its kind and its words.
+impl Clone for Problem {
+    fn clone(&self) -> Self {
+        match self {
+            Self::SignInEnded => Self::SignInEnded,
+            Self::NoAccess => Self::NoAccess,
+            Self::Unreachable => Self::Unreachable,
+            Self::GitHub(text) => Self::GitHub(text.clone()),
+            Self::Archive(reason) => Self::Archive(reason.clone()),
+            Self::Device(error) => Self::Device(io::Error::new(error.kind(), error.to_string())),
+        }
     }
 }

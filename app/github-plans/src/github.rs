@@ -1,9 +1,10 @@
 //! Every request to GitHub.
 
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use ureq::http::{Response, StatusCode};
 use ureq::{Agent, Body};
@@ -150,33 +151,9 @@ impl GitHub {
 
     /// Every repository named `tatty-plans` that Tatty may read, as "owner/name".
     pub fn plans_repositories(&self, keys: &Keys) -> Result<Vec<String>, Problem> {
-        #[derive(Deserialize)]
-        struct Installations {
-            installations: Vec<Installation>,
-        }
-        #[derive(Deserialize)]
-        struct Installation {
-            id: u64,
-        }
-        #[derive(Deserialize)]
-        struct Repositories {
-            repositories: Vec<Repository>,
-        }
-        #[derive(Deserialize)]
-        struct Repository {
-            name: String,
-            full_name: String,
-        }
-
         let mut found = Vec::new();
-        let installations =
-            self.every_page(keys, "/user/installations", |page: Installations| {
-                page.installations
-            })?;
-        for Installation { id } in installations {
-            let path = format!("/user/installations/{id}/repositories");
-            let repositories =
-                self.every_page(keys, &path, |page: Repositories| page.repositories)?;
+        for installation in every_page(|page| self.installations(keys, page))? {
+            let repositories = every_page(|page| self.repositories(keys, installation.id, page))?;
             found.extend(
                 repositories
                     .into_iter()
@@ -187,6 +164,103 @@ impl GitHub {
         found.sort();
         found.dedup();
         Ok(found)
+    }
+
+    /// A page of the accounts where Tatty has access to something.
+    pub fn installations(&self, keys: &Keys, page: u32) -> Result<Vec<Installation>, Problem> {
+        #[derive(Deserialize)]
+        struct Page {
+            installations: Vec<Installation>,
+        }
+        let path = format!("/user/installations?per_page={PER_PAGE}&page={page}");
+        let page: Page = json(self.get(keys, &path, JSON)?)?;
+        Ok(page.installations)
+    }
+
+    /// A page of the repositories that were chosen for Tatty in one account.
+    pub fn repositories(
+        &self,
+        keys: &Keys,
+        installation: u64,
+        page: u32,
+    ) -> Result<Vec<Repository>, Problem> {
+        #[derive(Deserialize)]
+        struct Page {
+            repositories: Vec<Repository>,
+        }
+        let path = format!(
+            "/user/installations/{installation}/repositories?per_page={PER_PAGE}&page={page}"
+        );
+        let page: Page = json(self.get(keys, &path, JSON)?)?;
+        Ok(page.repositories)
+    }
+
+    /// A page of ten pull requests, the last changed first. `None` if the list is
+    /// still the one that had this `etag`.
+    pub fn changed_pulls(
+        &self,
+        keys: &Keys,
+        repository: &str,
+        page: u32,
+        etag: Option<&str>,
+    ) -> Result<Option<ChangedPulls>, Problem> {
+        let path = format!(
+            "/repos/{repository}/pulls?state=all&sort=updated&direction=desc\
+             &per_page={CHANGED_PER_PAGE}&page={page}"
+        );
+        let response = self.get_unless(keys, &path, JSON, etag)?;
+        if response.status() == StatusCode::NOT_MODIFIED {
+            return Ok(None);
+        }
+        let response = readable(response)?;
+        let etag = response.headers().get("etag");
+        let etag = etag.and_then(|etag| etag.to_str().ok()).map(str::to_owned);
+        Ok(Some(ChangedPulls {
+            etag,
+            pulls: json(response)?,
+        }))
+    }
+
+    /// A page of all pull requests of a repository.
+    pub fn pulls(&self, keys: &Keys, repository: &str, page: u32) -> Result<Vec<Pull>, Problem> {
+        let path = format!("/repos/{repository}/pulls?state=all&per_page={PER_PAGE}&page={page}");
+        json(readable(self.get(keys, &path, JSON)?)?)
+    }
+
+    /// What only the answer about a single pull request says.
+    pub fn merging(&self, keys: &Keys, repository: &str, number: u64) -> Result<Merging, Problem> {
+        let path = format!("/repos/{repository}/pulls/{number}");
+        json(readable(self.get(keys, &path, JSON)?)?)
+    }
+
+    /// A page of the checks of a commit.
+    pub fn check_runs(
+        &self,
+        keys: &Keys,
+        repository: &str,
+        commit: &str,
+        page: u32,
+    ) -> Result<Vec<CheckRun>, Problem> {
+        #[derive(Deserialize)]
+        struct Page {
+            check_runs: Vec<CheckRun>,
+        }
+        let path = format!(
+            "/repos/{repository}/commits/{commit}/check-runs?per_page={PER_PAGE}&page={page}"
+        );
+        let page: Page = json(readable(self.get(keys, &path, JSON)?)?)?;
+        Ok(page.check_runs)
+    }
+
+    /// What services reported about a commit in GitHub's older way.
+    pub fn commit_status(
+        &self,
+        keys: &Keys,
+        repository: &str,
+        commit: &str,
+    ) -> Result<CommitStatus, Problem> {
+        let path = format!("/repos/{repository}/commits/{commit}/status?per_page={PER_PAGE}");
+        json(readable(self.get(keys, &path, JSON)?)?)
     }
 
     /// The newest commit on `main`. `None` if there is none yet.
@@ -225,26 +299,6 @@ impl GitHub {
         let path = format!("/repos/{repository}/tarball/{commit}");
         let response = readable(self.get(keys, &path, JSON)?)?;
         Ok(response.into_body().into_reader())
-    }
-
-    fn every_page<P: DeserializeOwned, T>(
-        &self,
-        keys: &Keys,
-        path: &str,
-        items: impl Fn(P) -> Vec<T>,
-    ) -> Result<Vec<T>, Problem> {
-        const PER_PAGE: usize = 100;
-        let mut all = Vec::new();
-        for page in 1.. {
-            let path = format!("{path}?per_page={PER_PAGE}&page={page}");
-            let new = items(json(self.get(keys, &path, JSON)?)?);
-            let last = new.len() < PER_PAGE;
-            all.extend(new);
-            if last {
-                break;
-            }
-        }
-        Ok(all)
     }
 
     fn keys(&self, form: &[(&str, &str)]) -> Result<Result<Keys, Refusal>, Problem> {
@@ -294,14 +348,28 @@ impl GitHub {
     }
 
     fn get(&self, keys: &Keys, path: &str, accept: &str) -> Result<Response<Body>, Problem> {
-        let response = self
+        self.get_unless(keys, path, accept, None)
+    }
+
+    /// The answer is empty, with the status 304, if it would still be the one that
+    /// had this `etag`.
+    fn get_unless(
+        &self,
+        keys: &Keys,
+        path: &str,
+        accept: &str,
+        etag: Option<&str>,
+    ) -> Result<Response<Body>, Problem> {
+        let mut request = self
             .agent
             .get(format!("{}{path}", self.addresses.api))
             .header("Authorization", format!("Bearer {}", keys.access))
             .header("Accept", accept)
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .call()
-            .map_err(unreachable)?;
+            .header("X-GitHub-Api-Version", "2022-11-28");
+        if let Some(etag) = etag {
+            request = request.header("If-None-Match", etag);
+        }
+        let response = request.call().map_err(unreachable)?;
         if response.status() == StatusCode::UNAUTHORIZED {
             return Err(Problem::SignInEnded);
         }
@@ -310,6 +378,105 @@ impl GitHub {
 }
 
 const JSON: &str = "application/vnd.github+json";
+
+const PER_PAGE: usize = 100;
+/// Few, because most of them are often not new.
+pub(crate) const CHANGED_PER_PAGE: usize = 10;
+
+/// Gets every page of a list, each with up to a hundred items. Pages count from 1.
+pub(crate) fn every_page<T, E>(mut get: impl FnMut(u32) -> Result<Vec<T>, E>) -> Result<Vec<T>, E> {
+    let mut all = Vec::new();
+    for page in 1.. {
+        let new = get(page)?;
+        let last = new.len() < PER_PAGE;
+        all.extend(new);
+        if last {
+            break;
+        }
+    }
+    Ok(all)
+}
+
+/// Tatty's access to the repositories of one account.
+#[derive(Deserialize)]
+pub(crate) struct Installation {
+    pub id: u64,
+    /// Its settings on GitHub, where new permissions are approved.
+    #[serde(default)]
+    pub html_url: String,
+    /// What it may do, such as "pull_requests" with "read".
+    #[serde(default)]
+    pub permissions: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Repository {
+    pub name: String,
+    pub full_name: String,
+}
+
+pub(crate) struct ChangedPulls {
+    pub etag: Option<String>,
+    pub pulls: Vec<Pull>,
+}
+
+/// A pull request as a list has it.
+#[derive(Deserialize)]
+pub(crate) struct Pull {
+    pub number: u64,
+    /// "open" or "closed".
+    pub state: String,
+    pub merged_at: Option<String>,
+    #[serde(default)]
+    pub draft: bool,
+    pub html_url: String,
+    pub updated_at: String,
+    pub body: Option<String>,
+    pub auto_merge: Option<IgnoredAny>,
+    pub head: Branch,
+    pub base: Branch,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Branch {
+    pub sha: String,
+    /// `None` once a fork has been deleted.
+    pub repo: Option<BranchRepository>,
+}
+
+#[derive(Deserialize, PartialEq)]
+pub(crate) struct BranchRepository {
+    id: u64,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Merging {
+    /// `None` while GitHub is working it out.
+    pub mergeable: Option<bool>,
+    pub auto_merge: Option<IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CheckRun {
+    pub name: String,
+    pub status: String,
+    pub conclusion: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CommitStatus {
+    /// All of them taken together.
+    pub state: String,
+    pub total_count: u64,
+    pub statuses: Vec<ServiceStatus>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ServiceStatus {
+    /// The name of the service.
+    pub context: String,
+    pub state: String,
+}
 
 /// Why GitHub gives no code or no keys.
 #[derive(Deserialize)]
@@ -933,8 +1100,23 @@ mod tests {
             .archive(&keys(), "someone/tatty-plans", "0123")
             .is_ok());
 
+        server.prepare(Reply::ok("[]"));
+        assert!(github
+            .changed_pulls(&keys(), "acme/demo", 1, Some("\"1\""))
+            .is_ok());
+        server.prepare(Reply::ok("[]"));
+        assert!(github.pulls(&keys(), "acme/demo", 1).is_ok());
+        server.prepare(Reply::ok(r#"{"mergeable": true}"#));
+        assert!(github.merging(&keys(), "acme/demo", 4).is_ok());
+        server.prepare(Reply::ok(r#"{"check_runs": []}"#));
+        assert!(github.check_runs(&keys(), "acme/demo", "0123", 1).is_ok());
+        server.prepare(Reply::ok(
+            r#"{"state": "pending", "total_count": 0, "statuses": []}"#,
+        ));
+        assert!(github.commit_status(&keys(), "acme/demo", "0123").is_ok());
+
         let requests = server.requests();
-        assert_eq!(requests.len(), 8);
+        assert_eq!(requests.len(), 13);
         for request in requests {
             let signs_in = ["/login/device/code", "/login/oauth/access_token"]
                 .contains(&request.path.as_str());

@@ -8,12 +8,14 @@
     "allow-plans",
     "allow-read-feature",
     "allow-update",
+    "allow-update-progress",
     "allow-start-sign-in",
     "allow-check-sign-in",
     "allow-cancel-sign-in",
     "allow-choose-repository",
     "allow-sign-out",
     "allow-open-page",
+    "allow-open-repository-access",
     "allow-open-link"
   ]
 }
