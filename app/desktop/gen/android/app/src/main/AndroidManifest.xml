@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Both are for updating Tatty from the app itself. The person still has to allow
+         the first one in Android's settings. With the second one, Android 12 and later
+         need no further question. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- The backup is off up to Android 11. From Android 12 on, that no longer
          covers a move to another phone, so the rules leave everything out too. -->
@@ -22,6 +27,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Android tells this one how an update went. No other app can call it. -->
+        <receiver
+            android:name=".InstallReceiver"
+            android:exported="false" />
 
         <provider
           android:name="androidx.core.content.FileProvider"

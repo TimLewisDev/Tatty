@@ -16,6 +16,10 @@
     "allow-sign-out",
     "allow-open-page",
     "allow-open-repository-access",
-    "allow-open-link"
+    "allow-open-link",
+    "allow-find-new-version",
+    "allow-prepare-update",
+    "allow-download-update",
+    "allow-install-update"
   ]
 }
