@@ -10,7 +10,7 @@ One per unit, in `parts/30-<WU>.md`, followed by its cards.
 | | |
 |---|---|
 | **Tasks** | <IDs> |
-| **Depends on** | <unit IDs, or —> |
+| **Depends on** | <unit IDs, `ABC-2` for a whole other feature, `ABC-2/WU3` for one unit of it, separated by commas and never a range; or —> |
 | **Validated by** | Agent · Agent + Engineer |
 | **Needs revision** | <the oldest plan revision this unit may be built from; the current one at first> |
 

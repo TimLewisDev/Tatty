@@ -37,6 +37,10 @@ is first something to see.>
 |---|---|---|---|---|
 ```
 
+**Depends on** holds what the unit waits for, separated by commas, or `—`: units of
+this feature (`WU1`), a whole other feature (`ABC-2`), or one unit of another
+feature (`ABC-2/WU3`). Never a range.
+
 ## `parts/20-task-map.md`
 
 ```markdown

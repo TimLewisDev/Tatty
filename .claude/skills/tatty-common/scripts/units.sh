@@ -21,10 +21,22 @@ out-of-date  its pull request is open, but names an older plan revision than
              the unit needs
 building     its pull request is an open draft
 in-review    its pull request is open and ready
-ready        no pull request, the go-ahead is given, and every unit it depends
-             on is done
+ready        no pull request, the go-ahead is given, and everything it depends
+             on is there
 waiting      anything else, also a unit that a waiting change to the plan holds
              back. Its pull request, if it has one, is still linked
+
+A unit's Depends on names units of its own feature, ABC-2 for a whole other
+feature and ABC-2/WU3 for one unit of it, separated by commas. A unit is there
+once it is done, and a whole feature once all its units are done. Both are there
+if the other feature has shipped. If it was dropped, only a unit that was merged
+is there, but a wait is over if this feature's plan has an "after" row for the
+other one under "## Other Features" and no "needs" row.
+
+Each wait for another feature that isn't over is printed after everything else,
+unless the unit that waits is merged. The last part is the other unit's state, how
+many of the feature's units are merged, or why it can't get there or be read:
+"# WU3 waits for ABC-2/WU1, Big map: building". Only the unit that waits is held.
 
 A plan whose approval is still to come has a line in its header:
 "- **Waiting for approval:** [#<n>](<link>) · revision <N> · holds WU3, WU5".
@@ -47,6 +59,11 @@ r<revision>". For a feature whose folder has no identifier in its name,
 Everything is read from GitHub with gh, never from a local copy. The plans
 repository is tatty-plans, owned by the owner of the repository this script is
 in. Set TATTY_PLANS_REPO=<owner>/<name> to use another.
+
+With TATTY_UNITS_ALONE=1, no other feature is looked up. A unit that names one is
+then waiting until it is merged, and no line says what for. This script runs
+itself that way to read another feature, so that two features that wait for each
+other don't look each other up forever.
 
 Exit: 0 printed, 2 usage error, no such feature or more than one, or something
 could not be read (no states are printed then).
@@ -105,6 +122,8 @@ read_plan() {
 	raw "$1/${1#*/} - Tech Plan.md" >"$T/plan" 2>"$T/err" ||
 		die "can't read \"$1/${1#*/} - Tech Plan.md\" from main of $plans: $(cat "$T/err")"
 }
+# starting_with <identifier>: the features whose folder starts with it
+starting_with() { F="$1 " awk '{ folder = $0; sub(/^[^\/]*\//, "", folder) } index(folder, ENVIRON["F"]) == 1' "$T/features"; }
 finished='^(Shipped|Dropped)([^[:alnum:]]|$)'
 
 # Every file on main, and the features: the folders that hold their own plan
@@ -122,7 +141,7 @@ case "$1" in
 			{ p = index($0, "/"); folder = substr($0, p + 1) }
 			sub(ID, "", folder) && substr($0, 1, p) folder == ENVIRON["F"]' "$T/features" >"$T/found" ;;
 	*)
-		F="$1 " awk '{ folder = $0; sub(/^[^\/]*\//, "", folder) } index(folder, ENVIRON["F"]) == 1' "$T/features" >"$T/found"
+		starting_with "$1" >"$T/found"
 		if [ ! -s "$T/found" ]; then
 			while IFS= read -r f; do
 				[[ ! ${f#*/} =~ ^$ID\  ]] || continue
@@ -175,8 +194,9 @@ fi
 
 raw "$doc" >"$T/doc" 2>"$T/err" || die "can't read \"$doc\" from main of $plans: $(cat "$T/err")"
 
-# The breakdown as rows: repo, goahead, then per unit "unit <id> <needs> <deps>"
-tr -d '\r' <"$T/doc" | awk '
+# The breakdown as rows: repo, goahead, then per unit "unit <id> <needs> <deps>",
+# and "other <name>" for each other feature, or unit of one, that a unit waits for
+tr -d '\r' <"$T/doc" | awk -v OTHER="^$ID(/[A-Za-z0-9]+)?\$" '
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function plain(s) { gsub(/[`*]/, "", s); return trim(s) }
 function split_row(l, arr,   n, i) {
@@ -206,7 +226,8 @@ END {
 		n = split(dep[i], d, ","); out = ""
 		for (j = 1; j <= n; j++) {
 			x = trim(d[j]); if (x == "" || x == "—" || x == "-") continue
-			if (!(x in known)) bad("says " u[i] " depends on " x ", which is not one of its units")
+			if (!(x in known) && x ~ OTHER) { if (!(x in other)) print "other\t" x; other[x] = 1 }
+			else if (!(x in known)) bad("says " u[i] " depends on " x ", which is not one of its units")
 			out = out (out == "" ? "" : ",") x
 		}
 		print "unit\t" u[i] "\t" needs[u[i]] "\t" out
@@ -216,22 +237,30 @@ END {
 }' >"$T/units" || exit 2
 repo=$(awk -F'\t' '$1 == "repo" { print $2 }' "$T/units")
 
-# Every pull request as one P row, followed by its description as B rows
-: >"$T/pulls"
-page=1
-while :; do
-	gh api "repos/$repo/pulls?state=all&per_page=100&page=$page" --jq '
-		if type != "array" then error("not a list of pull requests") else .[] end
-		| (["P", .number, (if .merged_at then "merged" else .state end), .draft, .html_url,
-			(.head.repo.id != .base.repo.id)] | @tsv),
-		  ((.body // "") | split("\n")[] | "B\t" + .)' >"$T/page" 2>"$T/err" ||
-		die "can't read page $page of the pull requests of $repo: $(cat "$T/err")"
-	[ -s "$T/page" ] || break
-	cat "$T/page" >>"$T/pulls"
-	page=$((page + 1))
-done
+# read_pulls <repository> <file>: put every pull request in the file as one P row,
+# followed by its description as B rows. If that fails, $T/why says why
+read_pulls() {
+	local page=1
+	: >"$2"
+	while :; do
+		gh api "repos/$1/pulls?state=all&per_page=100&page=$page" --jq '
+			if type != "array" then error("not a list of pull requests") else .[] end
+			| (["P", .number, (if .merged_at then "merged" else .state end), .draft, .html_url,
+				(.head.repo.id != .base.repo.id)] | @tsv),
+			  ((.body // "") | split("\n")[] | "B\t" + .)' >"$T/page" 2>"$T/err" || {
+			echo "can't read page $page of the pull requests of $1: $(cat "$T/err")" >"$T/why"
+			return 1
+		}
+		[ -s "$T/page" ] || break
+		cat "$T/page" >>"$2"
+		page=$((page + 1))
+	done
+}
 
-tr -d '\r' <"$T/pulls" | LABEL=$label ID=$id DROPPED=$dropped HELD=$held awk -F'\t' '
+# states <units> <pulls> <identifier> <label> <dropped> <held>: the state of each
+# unit, then the notes
+states() {
+	tr -d '\r' <"$2" | ID=$3 LABEL=$4 DROPPED=$5 HELD=$6 awk -F'\t' '
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function note(s) { notes = notes "# " s "\n" }
 # ours <name>: whether a label with this name means the feature
@@ -239,6 +268,8 @@ function ours(s) { return s != "" && (s == ENVIRON["ID"] || s == ENVIRON["LABEL"
 FILENAME != "-" {
 	if ($1 == "goahead") go = $2 && ENVIRON["DROPPED"] == 0
 	if ($1 == "unit") { u[++nu] = $2; needs[$2] = $3; deps[$2] = $4 }
+	if ($1 == "over") over[$2] = 1
+	if ($1 == "wait") stands[$2] = $3
 	next
 }
 $1 == "P" {
@@ -293,12 +324,99 @@ END {
 		} else {
 			s = (go ? "ready" : "waiting")
 			n = split(deps[id], d, ",")
-			for (j = 1; j <= n; j++) if (!(d[j] in by) || state[by[d[j]]] != "merged") s = "waiting"
+			for (j = 1; j <= n; j++) if (!(d[j] in over) && (!(d[j] in by) || state[by[d[j]]] != "merged")) s = "waiting"
 		}
 		if (id in held && s != "done") s = "waiting"
 		print id "\t" s "\t" link extra
+		if (s == "done") continue
+		n = split(deps[id], d, ",")
+		for (j = 1; j <= n; j++) if (d[j] in stands) waits = waits "# " id " waits for " d[j] stands[d[j]] "\n"
 	}
-	printf "%s", notes
-}' "$T/units" - >"$T/states"
+	printf "%s%s", notes, waits
+}' "$1" -
+}
+
+# only_clash <identifier>: whether this feature waits for the other one only
+# because both change the same files
+only_clash() {
+	tr -d '\r' <"$T/plan" | F=$1 awk -F'|' '
+		/^## / { here = ($0 ~ /^## Other Features[ \t]*$/) }
+		here && /^[ \t]*\|/ {
+			gsub(/[`* \t]/, "", $2); gsub(/[`* \t]/, "", $3)
+			if ($2 == ENVIRON["F"]) link[$3] = 1
+		}
+		END { exit !(("after" in link) && !("needs" in link)) }'
+}
+# look_up <identifier>: where another feature stands, in files that start with
+# $T/other-<identifier>. "is" holds missing, over, dropped, unsplit, split or
+# unreadable, "name" its name, "units" its units' states, and "why" what went wrong
+look_up() {
+	local o="$T/other-$1" folder now build
+	: >"$o.name"; : >"$o.units"; : >"$o.why"
+	starting_with "$1" >"$o"
+	if [ ! -s "$o" ]; then echo missing >"$o.is"; return; fi
+	echo unreadable >"$o.is"
+	if [ "$(wc -l <"$o")" -gt 1 ]; then echo "$1 can mean more than one feature" >"$o.why"; return; fi
+	folder=$(cat "$o")
+	printf ', %s' "${folder#*/"$1 "}" >"$o.name"
+	raw "$folder/${folder#*/} - Tech Plan.md" >"$o.plan" 2>"$o.why" || return 0
+	now=$(field Status "$o.plan")
+	if [[ $now =~ $finished ]]; then
+		if [ "${BASH_REMATCH[1]}" = Shipped ] || only_clash "$1"; then echo over >"$o.is"; return; fi
+		echo dropped >"$o.is"
+		# Its units matter only if one of them is waited for
+		F="$1/" awk -F'\t' '$1 == "other" && index($2, ENVIRON["F"]) == 1 {
+			print "unit\t" substr($2, length(ENVIRON["F"]) + 1) "\t0\t" }' "$T/units" >"$o.asked"
+		[ -s "$o.asked" ] || return 0
+	fi
+	if F="$folder/${folder#*/} - Task Breakdown.md" awk '$0 == ENVIRON["F"] { found = 1 } END { exit !found }' "$T/files"; then
+		TATTY_UNITS_ALONE=1 TATTY_PLANS_REPO=$plans bash "$0" "$1" >"$o.units" 2>"$o.why" || return 0
+		# A draft whose approval is still to come has no units that count yet
+		if [ "$(cat "$o.is")" = unreadable ]; then
+			if grep -qv '^#' "$o.units"; then echo split >"$o.is"; else echo unsplit >"$o.is"; fi
+		fi
+	elif [ "$(cat "$o.is")" = dropped ]; then
+		# Only its record is left, which links its pull requests
+		build=$(field "Pull requests" "$o.plan")
+		[[ $build =~ github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/ ]] || return 0
+		if read_pulls "${BASH_REMATCH[1]}" "$o.pulls"; then states "$o.asked" "$o.pulls" "$1" "" 1 "" >"$o.units"
+		else cp "$T/why" "$o.why"; fi
+	else
+		echo unsplit >"$o.is"
+	fi
+}
+# settle <name>: a row for a wait: "over <name>", or "wait <name> <where it stands>"
+settle() {
+	local o="$T/other-${1%%/*}" unit= is state= text
+	[ "${1#*/}" = "$1" ] || unit=${1#*/}
+	[ -e "$o.is" ] || look_up "${1%%/*}"
+	is=$(cat "$o.is")
+	[ -z "$unit" ] || state=$(U=$unit awk -F'\t' '$1 == ENVIRON["U"] { print $2 }' "$o.units")
+	case "$is" in
+		missing) text="there is no such feature" ;;
+		unsplit) text="it isn't split into units yet" ;;
+		dropped) text="it was dropped" ;;
+		split)
+			if [ -n "$unit" ]; then text=${state:-there is no such unit}
+			else
+				text=$(awk -F'\t' '/^#/ { next } { n++ } $2 == "done" { d++ }
+					END { if (d == n) print "done"; else print d + 0 " of " n " units are merged" }' "$o.units")
+				state=$text
+			fi ;;
+	esac
+	if [ "$is" = over ] || [ "$state" = done ]; then printf 'over\t%s\n' "$1"; return; fi
+	if [ "$is" = unreadable ] || { [ -n "$unit" ] && [ -s "$o.why" ]; }; then
+		text="its units can't be read: $(tr -s '\n\t' '  ' <"$o.why" | sed 's/^units\.sh: //; s/ $//')"
+	fi
+	printf 'wait\t%s\t%s: %s\n' "$1" "$(cat "$o.name")" "$text"
+}
+
+read_pulls "$repo" "$T/pulls" || die "$(cat "$T/why")"
+if [ "${TATTY_UNITS_ALONE:-}" != 1 ]; then
+	awk -F'\t' '$1 == "other" { print $2 }' "$T/units" >"$T/others"
+	while IFS= read -r other; do settle "$other"; done <"$T/others" >"$T/settled"
+	cat "$T/settled" >>"$T/units"
+fi
+states "$T/units" "$T/pulls" "$id" "$label" "$dropped" "$held" >"$T/states"
 [ -z "$note" ] || echo "$note"
 cat "$T/states"

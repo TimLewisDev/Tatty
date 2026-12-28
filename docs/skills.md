@@ -124,6 +124,10 @@ how to turn it on, and what the approver does.
 - **Units that change the same file never run at the same time.** The breakdown
   makes one wait for the other. Documentation pages are the exception: the unit
   that is merged second settles a clash.
+- **A unit can wait for another feature,** or for one unit of it, and only that unit
+  waits. A whole feature is there once all its units are merged or it has shipped. If
+  the other feature is dropped, a unit that still needs something from it stays
+  waiting until the plan is changed. A wait that was only about shared files ends.
 - **The project's chat starts the threads.** When a unit is merged, its thread
   reports which units are now ready. If a report is missed, "continue" finds them
   again. There is no timed check, because it would use up your allowance even
@@ -153,6 +157,10 @@ request can't be, because it is the work itself. The number after `r` is the
 plan's revision that the unit was built from, which shows when a unit is out of
 date. The line uses the feature's identifier and not its name, because the
 repository being built may be public while the plans are private.
+
+Waits for other features are worked out in the same way, from the other feature's pull
+requests, and no file records them. If those can't be read, only the unit that waits
+is held, and the report says why.
 
 `units.sh -h` explains each state.
 

@@ -45,8 +45,14 @@ name has none is named as `<project>/<folder>` instead.
 | Out of date | Its pull request is open, but names an older revision than the unit needs |
 | Building | Its pull request is an open draft |
 | In review | Its pull request is open and ready |
-| Ready | No pull request, the go-ahead is given, and every unit it depends on is done |
-| Waiting | Anything else, also a unit that a waiting change to the plan holds back |
+| Ready | No pull request, the go-ahead is given, every unit it depends on is done, and every wait for another feature is over |
+| Waiting | Anything else, also a unit that waits for another feature, or that a waiting change to the plan holds back |
+
+A unit can wait for a whole other feature (`ABC-2`) or for one unit of it
+(`ABC-2/WU3`). The whole feature is there once all its units are merged or it has
+shipped, and the one unit once it is merged. `units.sh` says which feature or unit
+is still missing, and where that one stands. `units.sh -h` says what happens when
+the other feature is dropped.
 
 The breakdown's header holds the build repository as `<owner>/<name>`, never a
 path on one computer, and the **Go-ahead** line: `not yet` until the engineer

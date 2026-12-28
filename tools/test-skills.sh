@@ -952,6 +952,110 @@ expect "no project" 2 units "Big Map"
 PATH="$U/bin:$PATH" GH_DIR="$U" expect "the plans repository by default" 2 env -u TATTY_PLANS_REPO bash "$U/tatty/units.sh" "Acme/Big Map"
 has "belongs to this repository's owner" "$U/log" "repos/acme/tatty-plans/contents/Acme/Big%20Map/Big%20Map%20-%20Task%20Breakdown.md?ref=main"
 
+# Units that wait for another feature
+mv "$U/page-1.json" "$T/page-1.json"
+# breakdown <project/folder> <repository> <Depends on>...: a breakdown with a
+# unit for each cell, in the stand-in
+breakdown() {
+	local d="$U/plans/${1// /%20}" r=$2 n=0 c; shift 2
+	{
+		printf '# Breakdown\n\n- **Repo:** `%s` · base `main`\n- **Go-ahead:** 2026-01-01, Sam: "go"\n\n## Work Units\n\n| ID | Depends on |\n|---|---|\n' "$r"
+		for c in "$@"; do n=$((n + 1)); printf '| WU%s | %s |\n' $n "$c"; done
+		while [ $n -gt 0 ]; do printf '\n## WU%s — Unit\n\n| | |\n|---|---|\n| **Needs revision** | 1 |\n' $n; n=$((n - 1)); done
+	} >"$d/$(basename "$d")%20-%20Task%20Breakdown.md"
+}
+# pulls "<number> <state> <identifier> <unit>"...: the pull requests of the stand-in
+pulls() { local p; for p in "$@"; do pr "${p%% *}" "$(echo "$p" | cut -d' ' -f2)" "Tatty-Unit: $(echo "$p" | cut -d' ' -f3-) r1"; done | jq -s . >"$U/page-1.json"; }
+# related <row>...: rows under Other Features in the plan of WAI-1
+related() { printf '\r\n## Other Features\r\n| Feature | Link | Files or reason |\r\n|---|---|---|\r\n' >>"$wp"; printf '| %s |\r\n' "$@" >>"$wp"; }
+uplan "Wait/WAI-1 Boat" "$so" WAI-1; wp="$U/plans/Wait/WAI-1%20Boat/WAI-1%20Boat%20-%20Tech%20Plan.md"
+uplan "Wait/WAI-2 Big River" "$so" WAI-2; breakdown "Wait/WAI-2 Big River" acme/demo — —
+breakdown "Wait/WAI-1 Boat" acme/demo — WAI-2 "WU1, WAI-2/WU1" WU1
+pulls "71 merged WAI-1 WU1" "72 draft WAI-2 WU1"
+one="WU1	done	https://example.test/71"
+says "units that wait for a whole feature and for one unit" WAI-1 "$one
+WU2	waiting	-
+WU3	waiting	-
+WU4	ready	-
+# WU2 waits for WAI-2, Big River: 0 of 2 units are merged
+# WU3 waits for WAI-2/WU1, Big River: building"
+pulls "71 merged WAI-1 WU1" "72 merged WAI-2 WU1"
+says "the unit is merged" WAI-1 "$one
+WU2	waiting	-
+WU3	ready	-
+WU4	ready	-
+# WU2 waits for WAI-2, Big River: 1 of 2 units are merged"
+free="$one
+WU2	ready	-
+WU3	ready	-
+WU4	ready	-"
+pulls "71 merged WAI-1 WU1" "72 merged WAI-2 WU1" "73 merged WAI-2 WU2"
+says "the whole feature is merged" WAI-1 "$free"
+pulls "71 merged WAI-1 WU1"
+uplan "Wait/WAI-2 Big River" "Shipped 2026-01-02" WAI-2; says "the feature has shipped" WAI-1 "$free"
+pulls "71 merged WAI-1 WU1" "72 merged WAI-2 WU1" "74 merged WAI-1 WU2" "75 open WAI-1 WU3"
+uplan "Wait/WAI-2 Big River" "$so" WAI-2; breakdown "Wait/WAI-1 Boat" acme/demo — WAI-2/WU2 WAI-2/WU9
+says "only a unit that isn't merged says what it waits for" WAI-1 "$one
+WU2	done	https://example.test/74
+WU3	in-review	https://example.test/75
+# WU3 waits for WAI-2/WU9, Big River: there is no such unit"
+
+# held <name> <reason for the whole feature> <reason for the unit, or none>: WU2 waits
+# for a whole feature and WU3 for one unit of it, and WU4 for neither
+held() {
+	local two="# WU2 waits for WAI-2$2" three="
+# WU3 waits for WAI-2/WU1$3" s=waiting
+	[ -n "$3" ] || three= s=ready
+	says "$1" WAI-1 "$one
+WU2	waiting	-
+WU3	$s	-
+WU4	ready	-
+$two$three"
+}
+river="$U/plans/Wait/WAI-2%20Big%20River"
+breakdown "Wait/WAI-1 Boat" acme/demo — WAI-2 WAI-2/WU1 WU1
+pulls "71 merged WAI-1 WU1"
+uplan "Wait/WAI-2 Big River" "Dropped 2026-01-03 · **Reason:** no need" WAI-2; r=", Big River: it was dropped"
+held "a dropped feature" "$r" "$r"
+pulls "71 merged WAI-1 WU1" "72 merged WAI-2 WU1"
+held "a unit that was merged before the drop" "$r" ""
+rm "$river/"*Breakdown.md
+held "a dropped feature whose record links nothing" "$r" "$r"
+printf -- '- **Pull requests:** [#72](https://github.com/acme/demo/pull/72), [#9](https://github.com/acme/other/pull/9)\r\n' >>"$river/WAI-2%20Big%20River%20-%20Tech%20Plan.md"
+held "a merged unit that only the record leads to" "$r" ""
+pulls "71 merged WAI-1 WU1" "72 closed WAI-2 WU1"
+held "a unit that the drop closed" "$r" "$r"
+sed -i 's#acme/demo/pull#acme/gone/pull#' "$river/WAI-2%20Big%20River%20-%20Tech%20Plan.md"
+held "a record whose repository can't be read" "$r" ", Big River: its units can't be read: can't read page 1 of the pull requests of acme/gone: gh: Not Found (HTTP 404)"
+cp "$wp" "$T/plain"
+related 'WAI-2 | after | `src/a.js`'; says "a wait only because of a clash ends with the drop" WAI-1 "$free"
+related "WAI-2 | needs | The river"; held "but not if the feature is needed too" "$r" ", Big River: its units can't be read: can't read page 1 of the pull requests of acme/gone: gh: Not Found (HTTP 404)"
+cp "$T/plain" "$wp"; related 'WAI-3 | after | `src/a.js`'
+held "nor because of a clash with a third one" "$r" ", Big River: its units can't be read: can't read page 1 of the pull requests of acme/gone: gh: Not Found (HTTP 404)"
+cp "$T/plain" "$wp"; related 'WAI-2 | after | `src/a.js`'; uplan "Wait/WAI-2 Big River" "$so" WAI-2; r=", Big River: it isn't split into units yet"
+held "a feature that isn't split yet, also after a clash" "$r" "$r"
+cp "$T/plain" "$wp"
+breakdown "Wait/WAI-2 Big River" acme/gone —; r=", Big River: its units can't be read: can't read page 1 of the pull requests of acme/gone: gh: Not Found (HTTP 404)"
+held "a feature whose repository can't be read holds only what waits for it" "$r" "$r"
+mv "$river" "$T/river"; r=": there is no such feature"
+held "a feature that doesn't exist" "$r" "$r"
+mv "$T/river" "$river"
+breakdown "Wait/WAI-2 Big River" acme/demo WAI-1/WU3 —; pulls "71 merged WAI-1 WU1"; : >"$U/log"
+held "two features that wait for each other" ", Big River: 0 of 2 units are merged" ", Big River: waiting"
+[ "$(grep -c 'WAI-2.*Tech%20Plan' "$U/log")" = 2 ] && ok "the other one is looked up once" || bad "the other one is looked up once" "$(cat "$U/log")"
+TATTY_UNITS_ALONE=1 says "alone, nothing is looked up" WAI-1 "$one
+WU2	waiting	-
+WU3	waiting	-
+WU4	ready	-"
+for c in WAI-2/ "WAI-2/WU1–WU2" wai-2 WU9; do
+	breakdown "Wait/WAI-1 Boat" acme/demo "$c"
+	expect "$c isn't something to wait for" 2 units WAI-1; has "  and it says so" "$T/out" "says WU1 depends on $c, which is not one of its units"
+done
+cp -r "$root/tools/fixtures/demo-draft" "$T/waits"; sed "s#^| WU1 \(.*\) | — | \(.*\)#| WU1 \1 | ABC-2/WU3 | \2#; s#^| WU2 \(.*\) | WU1 | #| WU2 \1 | WU1, ABC-2/WU3 | #" "$T/skeleton.good" >"$T/waits/skeleton.md"
+[ "$(grep -c 'ABC-2/WU3' "$T/waits/skeleton.md")" = 2 ] && ok "a skeleton whose units wait for ABC-2/WU3" || bad "a skeleton whose units wait for ABC-2/WU3"
+expect "  passes its check" 0 bash "$S/skeleton-check.sh" "$T/waits"
+mv "$T/page-1.json" "$U/page-1.json"
+
 echo "# ship-plan.sh"
 SH="$S/ship-plan.sh"
 DL="$T/ship/Map"; mkdir -p "$DL"; DP="$DL/Map - Tech Plan.md" DD="$DL/Map - Decisions.md"
