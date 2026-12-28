@@ -41,7 +41,7 @@ function setText(place, text) {
 }
 
 /** Draws what a feature waits for or clashes with, as a line of its own. */
-function drawLink(text) {
+function drawRelation(text) {
   const line = element("span", text);
   line.className = "relation";
   return line;
@@ -56,7 +56,7 @@ function drawProject(project) {
     const status = element("span", feature.status);
     status.className = "status";
     button.type = "button";
-    button.append(element("span", feature.name), status, ...feature.links.map(drawLink));
+    button.append(element("span", feature.name), status, ...feature.links.map(drawRelation));
     button.addEventListener("click", () => openFeature(project.name, feature.name, button));
     item.append(button);
     features.append(item);
