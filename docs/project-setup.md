@@ -165,7 +165,7 @@ need it, and what it doesn't protect against.
 - **A thread asks whether it may save a plan:** the instructions from step 3 are
   missing, or the thread started before you saved them.
 - **No unit starts:** the breakdown has no go-ahead yet, every remaining unit waits
-  for a pull request that you haven't merged, or a change to the plan waits for its
-  second approval. "Continue" tells you which.
+  for a pull request that you haven't merged or for another feature, or a
+  change to the plan waits for its second approval. "Continue" tells you which.
 - **A finished feature still shows as signed off:** say "continue". That finishes
   what was missed after the last merge.

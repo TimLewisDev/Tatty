@@ -56,10 +56,11 @@ question, and a thread couldn't tell which of them to follow.
 
 A clash between two features is a warning, and never stops a feature. You can always
 decide that your own feature waits, or that both go ahead. The other one is made to wait
-at once if you own it too and none of its parts that change those files has been
-started. If it belongs to someone else, Claude gives you a sentence to pass on to them,
-and the clash stays undecided until they answer. Nobody can make another owner's feature
-wait.
+at once if you own it too, none of its parts that change those files has been started,
+and no version of its plan waits for a second approval. Otherwise the clash stays
+undecided for now. If the other feature belongs to someone else, Claude gives you a
+sentence to pass on to them, and their answer settles it. Nobody can make another
+owner's feature wait.
 
 The second approval is off until someone turns it on for a project, so if you work
 alone, nothing is added. [The second approval](#the-second-approval) says how it
@@ -136,9 +137,10 @@ how to turn it on, and what the approver does.
 - **One thread builds one unit,** and writes the code itself, task by task. It
   claims the unit by opening a draft pull request before it writes anything. If
   two threads claim the same unit, the lower-numbered pull request keeps it.
-- **Units that change the same file never run at the same time.** The breakdown
-  makes one wait for the other. Documentation pages are the exception: the unit
-  that is merged second settles a clash.
+- **Units of one feature that change the same file never run at the same time.** The
+  breakdown makes one wait for the other. Documentation pages are the exception: the
+  unit that is merged second settles a clash. For units of two features,
+  [you decide](#what-you-decide).
 - **A unit can wait for another feature,** or for one unit of it, and only that unit
   waits. A whole feature is there once all its units are merged or it has shipped. If
   the other feature is dropped, a unit that still needs something from it stays

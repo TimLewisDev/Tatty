@@ -109,7 +109,8 @@ by comparing the lists of files in the plans.
   settles the files that it names, also if the other plan still says `undecided`.
 - **Only the identifier is given,** because a feature can be renamed.
 - **Older plans need no change.** A plan without the line or the section stays
-  valid, and shows no links.
+  valid, and has no links of its own. A clash that another plan names still counts for
+  both.
 
 ## The second approval
 
@@ -201,7 +202,7 @@ itself with `-h`.
 | `assemble.sh` | Puts a long document together from its parts in `.tt/` |
 | `approval.sh` | A project's `Settings.md`, and a version of a plan that was approved on GitHub, with a line in its header on who approved it. It checks the approval first, and saves through `save-plan.sh` |
 | `units.sh` | Nothing. It reads the breakdown and the pull requests from GitHub, and prints where each unit stands |
-| `features.sh` | Nothing. It reads all plans from `main`, and finds features that change the same files and links that lead nowhere. It also lists who waits for a feature, and prints an overview |
+| `features.sh` | Nothing. It reads the plans from `main`, apart from one that is being checked before it is saved, and finds features that change the same files and links that lead nowhere. It also lists who waits for a feature, and prints an overview |
 
 `save-plan.sh` is the only way a thread pushes to `main`. It never forces a push:
 when another thread saved first, it puts its own commit on top of theirs, and it
