@@ -16,7 +16,7 @@ The code is in [`app/`](../app), a Rust workspace with three packages:
 | Package | Does |
 |---|---|
 | [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, puts them in order, and works out how they relate. Reads a feature's documents into parts, works out where their links lead, and finds what each code such as `R12` says. Reads how a feature is split into units, and which unit a pull request names, and works out where each unit stands |
-| [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans and the pull requests from there, and keeps a copy that survives a failed update |
+| [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans and the pull requests from there, and keeps a copy that survives a failed update. Also finds and downloads a newer version of the app |
 | [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it. The same package also builds for Android |
 
 **The two libraries hold no window code.** Everything that can go wrong with
@@ -29,8 +29,12 @@ also in a cloud thread, which runs Linux.
 [the screens can be looked at](#looking-at-the-screens) without a window. A new command
 goes into both.
 
-**`github-plans` has one interface for the apps,** `Plans`, in
-[`plans.rs`](../app/github-plans/src/plans.rs). Behind it,
+**`github-plans` has two interfaces for the apps.** `Plans`, in
+[`plans.rs`](../app/github-plans/src/plans.rs), is for the plans and the pull
+requests. `NewVersions`, in
+[`new_version.rs`](../app/github-plans/src/new_version.rs), finds a newer version of
+the Android app on its public release page, downloads it and checks that it arrived
+whole. It needs no sign-in. Behind them,
 [`github.rs`](../app/github-plans/src/github.rs) makes every request to GitHub,
 [`pulls.rs`](../app/github-plans/src/pulls.rs) puts together what is known about the
 pull requests, and [`copy.rs`](../app/github-plans/src/copy.rs) keeps the copy on the

@@ -58,7 +58,7 @@ impl GitHub {
         Self::with_limit(addresses, client_id, LIMIT)
     }
 
-    fn with_limit(addresses: Addresses, client_id: &str, limit: Duration) -> Self {
+    pub fn with_limit(addresses: Addresses, client_id: &str, limit: Duration) -> Self {
         let config = Agent::config_builder()
             .timeout_resolve(Some(limit))
             .timeout_connect(Some(limit))
@@ -299,6 +299,14 @@ impl GitHub {
         let path = format!("/repos/{repository}/tarball/{commit}");
         let response = readable(self.get(keys, &path, JSON)?)?;
         Ok(response.into_body().into_reader())
+    }
+
+    /// A file of one of Tatty's own releases. They are public, so no key is sent.
+    /// The download goes on while it is read, as with `archive`.
+    pub fn release_file(&self, tag: &str, file: &str) -> Result<Response<Body>, Problem> {
+        let web = &self.addresses.web;
+        let address = format!("{web}/TimLewisDev/Tatty/releases/download/{tag}/{file}");
+        readable(self.agent.get(address).call().map_err(unreachable)?)
     }
 
     fn keys(&self, form: &[(&str, &str)]) -> Result<Result<Keys, Refusal>, Problem> {
@@ -611,6 +619,12 @@ pub(crate) mod server {
             let body = self.parts.pop().unwrap();
             self.parts.extend(body.iter().map(|byte| vec![*byte]));
             self.pause = pause;
+            self
+        }
+
+        /// Closes the connection before the last byte of the body.
+        pub fn cut_off(mut self) -> Self {
+            self.parts.last_mut().unwrap().pop();
             self
         }
 
