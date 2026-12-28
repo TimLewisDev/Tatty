@@ -65,11 +65,15 @@ has no fingerprint or PIN of its own, so the phone's lock is what protects it.
 A pull request's download for Android, `Tatty-Trial.apk`, is a second app. It has its
 own identity, `dev.timlewis.tatty.trial`, its own name and an orange icon. So it sits
 beside the real app, with its own sign-in, and never changes the real one or its data.
-Every trial has the same version number, so any of them installs over any other.
+Each trial has its own version, `0.1.` and the number of the build. The number that
+Android compares, the version code, is 1 in all of them, so any trial installs over any
+other.
 
 **The newest trial is on [one page that stays the same](https://github.com/TimLewisDev/Tatty/releases/tag/trial-app),**
 whichever pull request it is from. The page names the pull request, the build and the
-commit. Nobody has to sign in to download it. [`trial.yml`](../.github/workflows/trial.yml)
+commit. A small file beside the trial, `update.json`, has its `version`, its `size` in
+bytes, its `sha256`, and the `number` and `title` of the pull request under `pull`.
+Nobody has to sign in to download them. [`trial.yml`](../.github/workflows/trial.yml)
 puts it there a minute or so after the checks of a pull request have ended. GitHub always
 runs that workflow as it is on `main`, so no pull request can use its permission to write
 before it is merged.
@@ -82,15 +86,33 @@ needed for what they can't show, and once at the end of a feature.
 
 ## How the real app is published
 
-After every merge, the job `phone-app` in
+After a merge that changes the app, the job `phone-app` in
 [`app.yml`](../.github/workflows/app.yml) puts `Tatty.apk` on
 [one page that stays the same](https://github.com/TimLewisDev/Tatty/releases/tag/phone-app),
 in place of the one before. Nobody has to sign in to download it. The page names the
-version, the date and the commit. The job publishes nothing if:
+version, the date and the commit. The job runs after every merge, but publishes nothing
+if:
 
+- nothing changed in what the app is built from. That is everything in `app/`, except
+  `app/screens` and `app/desktop/src/stand_in.rs`, which only serve to look at the screens;
 - the key is missing, or the app is signed with another key than the one whose
   fingerprint is in the workflow;
 - `main` has a newer commit by then. That commit's own build publishes the app.
+
+A small file beside the app,
+[`update.json`](https://github.com/TimLewisDev/Tatty/releases/download/phone-app/update.json),
+says which version it is and what is new in it:
+
+| Field | Holds |
+|---|---|
+| `version` | The version, such as `0.1.180` |
+| `size` | The size of `Tatty.apk` in bytes |
+| `sha256` | Its SHA-256, in small letters |
+| `count` | How many changes to the app `main` has had. If the page already has this number, nothing is published |
+| `changes` | The titles of the newest 30 of them, the newest first. For a merged pull request, that is its title |
+
+`Tatty.apk` is uploaded first. If the second upload fails, the old number stays, so the
+next merge publishes again.
 
 ### The two keys
 
@@ -110,8 +132,8 @@ The build takes the key from `ANDROID_KEYSTORE`, the path of the file, and
 
 ### What must never change
 
-Otherwise Android refuses the update, or installs the app as a second one beside the
-old one:
+Otherwise Android refuses the update, installs the app as a second one beside the old
+one, or an installed Tatty can't read what is new:
 
 - **The key of the real app.** Android installs an update only if it is signed with
   the same key as the app it replaces.
@@ -119,6 +141,9 @@ old one:
 - **The file `app.yml` and the name in it.** The version comes from the number of the
   workflow's run, and Android refuses an app with a lower number than the one it has.
   In another file, or under another name, the number starts again at 1.
+- **The address of `update.json` and the fields in it,** for the real app and for the
+  trial. They are what an installed Tatty goes by to find a newer version, also an old
+  one. A new field can be added.
 
 The app isn't registered with Google, because the setting that the README describes is
 enough. It could be registered later, with the same key and identity. It isn't on
