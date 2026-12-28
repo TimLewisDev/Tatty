@@ -165,7 +165,7 @@ yet.
 Each time the app has got the plans, it gets the pull requests of the repositories
 where features are built. The new plans are shown first, and everything works
 meanwhile. **Refresh** starts over, and signing out ends it. The app keeps the result,
-but the list doesn't show how far a feature is built.
+and [the list](#the-list) shows how far each feature is built.
 
 Which repositories it asks for is in the plans: those of the signed-off features that
 are split into units, and of the features that an unfinished one waits for.
@@ -189,8 +189,9 @@ How it gets them:
 | `Tatty can't read acme/demo yet. Choose it on GitHub.` | The repository is private, or it isn't there. **Choose it on GitHub** opens the page where you add it |
 | `Tatty needs new permissions to read acme/demo. Approve them on GitHub.` | Tatty was installed before it asked for these permissions. **Approve on GitHub** opens the page for it |
 
-On a PC, press **Refresh** afterwards. Any other reason, such as a lost connection,
-isn't shown.
+On a PC, press **Refresh** afterwards. Any other reason, such as a lost connection, is
+shown only at a feature whose pull requests the app has never got. Where it has some,
+the line in the list says from when they are.
 
 ## Tatty's registration on GitHub
 
@@ -237,7 +238,33 @@ own the format of the status line, so two tests read the status lines in the
 skills' own [templates](../.claude/skills/tatty-common/templates). They fail when
 the format changes and the app doesn't.
 
-**Lines under a feature say what it waits for and clashes with.** Two features clash
+**A line under each signed-off feature says how far its build is,** such as
+`3 of 8 units merged · 1 ready to start · 2 wait for you`. It has these parts, as far as
+they apply:
+
+| Shown | When |
+|---|---|
+| `3 of 8 units merged` | Always, if the app knows the progress |
+| `1 ready to start` | Units that can start now |
+| `2 wait for you` | Finished pull requests that you can merge. One that needs a fix, or that merges by itself, isn't counted. One where GitHub is still working out whether it conflicts is |
+| `Waits for the go-ahead` | Nobody has approved the build yet |
+| `Waits for approval` | A change to the plan [waits for a second approval](skills.md#the-second-approval) |
+| `as of 3/14/2025, 9:26:53 AM` | The app hasn't read the pull requests again since it was opened, or the last try failed |
+| `needs access to acme/demo` | The same, because Tatty may not read that repository. The line at the top of the list has the button that helps |
+
+One of these stands there instead if there is no progress to show:
+
+| Shown | When |
+|---|---|
+| `Not split into units yet` | The feature has no breakdown |
+| `Progress not known yet` | The app hasn't read the pull requests yet |
+| `Tatty needs access to acme/demo to show the progress` | Tatty may not read that repository, and never could |
+| `Progress can't be read: …` | The breakdown can't be read, or the pull requests couldn't be got and the app has none from before. The reason follows |
+
+[How the states are worked out](skills.md#why-progress-is-read-from-pull-requests) is the
+same for the app and for Claude.
+
+**More lines say what a feature waits for and clashes with.** Two features clash
 when both change the same file. Only drafts and signed-off features have such lines:
 
 | Shown | When |
@@ -254,11 +281,13 @@ when both change the same file. Only drafts and signed-off features have such li
   in the plans. The app shows what the plans say and compares nothing itself, so a
   clash that no planning thread has looked at yet isn't shown.
 - A clash is shown under both features, also when only one of the two plans names it.
-- **A line disappears once the other feature has shipped.** The list doesn't use the
-  pull requests, so a wait stays until then, even if the part that this feature waits
-  for is merged already.
+- **A wait disappears once it is over,** together with the `Goes before` line under the
+  other feature. It is over when each unit that waits for the other feature is merged, or
+  has nothing left to wait for there. If no unit names the other feature, all units of
+  that one have to be merged. While the app doesn't know the other one's progress, the
+  wait stays.
+- Every line disappears once the other feature has shipped.
 - A row of the table that can't be read is left out. The feature is still listed.
-- Claude's overview of the features does use them, so it knows more than the list.
 
 The skills own the format of this table too, and a test reads the one in their
 template for plans.

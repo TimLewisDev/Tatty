@@ -158,12 +158,12 @@ header button {
 }
 
 .status,
-.relation {
+.line {
   opacity: 0.75;
 }
 
-/* A line of its own under the name and the status. */
-.relation {
+/* A line of its own under the name and the status: the progress, or a link. */
+.line {
   flex-basis: 100%;
   font-size: 0.875em;
 }
