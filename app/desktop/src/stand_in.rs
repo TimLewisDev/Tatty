@@ -6,13 +6,16 @@
 
 use std::env;
 use std::io::{self, BufRead};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use github_plans::{Addresses, Plans, SignInStore};
+use github_plans::{Addresses, App, Plans, SignInStore};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::new_version::{install_problem_text, Updates};
 use crate::CodePage;
 
 #[derive(Deserialize)]
@@ -43,6 +46,15 @@ impl SignInStore for Memory {
     }
 }
 
+/// What the commands share, as in the window.
+struct Shared {
+    plans: Plans,
+    page: CodePage,
+    updates: Updates,
+    /// How often an update was handed over.
+    installs: AtomicUsize,
+}
+
 /// Answers until nothing more comes in. The program gets the folder for the copy of
 /// the plans, and the address of a stand-in for GitHub: it never asks the real one.
 pub fn run() {
@@ -51,19 +63,26 @@ pub fn run() {
         eprintln!("There is no window on this system. To see the pages, use app/screens.");
         std::process::exit(2);
     };
-    let addresses = Addresses {
+    let addresses = || Addresses {
         web: address.clone(),
-        api: address,
+        api: address.clone(),
     };
-    let plans = Plans::with_addresses(folder.into(), Box::<Memory>::default(), addresses);
-    let app = Arc::new((plans, CodePage::default()));
+    let folder = PathBuf::from(folder);
+    let downloads = folder.with_file_name("new-version");
+    let app = Arc::new(Shared {
+        plans: Plans::with_addresses(folder, Box::<Memory>::default(), addresses()),
+        page: CodePage::default(),
+        // As if the first version, with the first change, were installed.
+        updates: Updates::new(addresses(), App::Tatty, 1, Some(1), downloads),
+        installs: AtomicUsize::new(0),
+    });
     for line in io::stdin().lock().lines() {
         let line = line.expect("the calls can't be read");
         let call: Call = serde_json::from_str(&line).expect("this is no call");
         let app = app.clone();
         // Side by side, as in the window, where one call doesn't wait for another.
         thread::spawn(move || {
-            let answered = match answer(&app.0, &app.1, &call) {
+            let answered = match answer(&app, &call) {
                 Ok(answer) => json!({ "id": call.id, "answer": answer }),
                 Err(problem) => json!({ "id": call.id, "problem": problem }),
             };
@@ -74,7 +93,8 @@ pub fn run() {
 
 /// Does what the command of the same name does in the window. One that opens a page
 /// answers with its address instead.
-fn answer(plans: &Plans, page: &CodePage, call: &Call) -> Result<Value, String> {
+fn answer(app: &Shared, call: &Call) -> Result<Value, String> {
+    let Shared { plans, page, .. } = app;
     let argument = |name: &str| {
         let value = call.arguments[name].as_str().map(str::to_owned);
         value.ok_or_else(|| format!("{} needs {name}", call.command))
@@ -99,6 +119,25 @@ fn answer(plans: &Plans, page: &CodePage, call: &Call) -> Result<Value, String> 
         "open_page" => value(crate::page_address(plans, page, &argument("page")?)),
         "open_repository_access" => value(plans.repository_access_page(&argument("repository")?)),
         "open_link" => value(crate::link_address(argument("address")?)?),
+        "find_new_version" => value(app.updates.find()?),
+        "prepare_update" => value(true),
+        "download_update" => {
+            let build = call.arguments["build"].as_u64();
+            value(
+                app.updates
+                    .download(build.ok_or("download_update needs build")?)?,
+            )
+        }
+        "install_update" => {
+            app.updates.ready()?;
+            // Everything that Android can answer, one after the other.
+            match app.installs.fetch_add(1, Ordering::Relaxed) % 4 {
+                0 => value("cancelled"),
+                1 => value("offline"),
+                2 => Err(install_problem_text("There is no room for it")),
+                _ => value("blocked"),
+            }
+        }
         other => Err(format!("There is no command {other}")),
     }
 }

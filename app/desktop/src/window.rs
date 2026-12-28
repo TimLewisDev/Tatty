@@ -1,9 +1,10 @@
 //! The window, and the commands that its page can call.
 
-use github_plans::Plans;
+use github_plans::{Addresses, App, Plans};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::new_version::{NewVersionView, Updates};
 use crate::sign_in_store::DeviceStore;
 use crate::{CodePage, CodeView, OpenedView, SignInView, View};
 
@@ -12,7 +13,15 @@ async fn with_plans<T: Send + 'static>(
     app: AppHandle,
     work: impl FnOnce(&Plans) -> T + Send + 'static,
 ) -> T {
-    tauri::async_runtime::spawn_blocking(move || work(&app.state::<Plans>()))
+    with_state(app, work).await
+}
+
+/// The same for anything that the commands share.
+async fn with_state<S: Send + Sync + 'static, T: Send + 'static>(
+    app: AppHandle,
+    work: impl FnOnce(&S) -> T + Send + 'static,
+) -> T {
+    tauri::async_runtime::spawn_blocking(move || work(&app.state::<S>()))
         .await
         .expect("the work was broken off")
 }
@@ -99,6 +108,118 @@ async fn open_link(app: AppHandle, address: String) -> Result<(), String> {
     open(&app, crate::link_address(address)?)
 }
 
+/// Looks for a newer version of the app. Only the one for Android has any.
+#[tauri::command]
+async fn find_new_version(app: AppHandle) -> Result<Option<NewVersionView>, String> {
+    if cfg!(not(target_os = "android")) {
+        return Ok(None);
+    }
+    with_state(app, Updates::find).await
+}
+
+/// Whether Tatty may install apps. If not, Android's setting for it is open now.
+#[tauri::command]
+async fn prepare_update(app: AppHandle) -> Result<bool, String> {
+    installer::prepare(&app).await
+}
+
+/// Downloads the version with this build. Answers with a still newer one, if there
+/// is one by now.
+#[tauri::command]
+async fn download_update(app: AppHandle, build: u64) -> Result<Option<NewVersionView>, String> {
+    if cfg!(not(target_os = "android")) {
+        return Err(ONLY_ON_A_PHONE.into());
+    }
+    with_state(app, move |updates: &Updates| updates.download(build)).await
+}
+
+/// Hands the download to Android. Answers only if that didn't work, with `cancelled`,
+/// `blocked` or `offline`: an update that works closes the app.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<String, String> {
+    installer::install(&app).await
+}
+
+const ONLY_ON_A_PHONE: &str = "Tatty can only update itself on a phone.";
+
+/// The link to `InstallPlugin.kt`, which hands an update to Android.
+#[cfg(target_os = "android")]
+mod installer {
+    use serde::de::DeserializeOwned;
+    use serde::Serialize;
+    use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
+    use tauri::{AppHandle, Manager, Wry};
+
+    use crate::new_version::{install_problem_text, Updates};
+
+    struct Installer(PluginHandle<Wry>);
+
+    #[derive(Serialize)]
+    struct Install {
+        path: std::path::PathBuf,
+    }
+
+    pub fn init() -> TauriPlugin<Wry> {
+        Builder::<Wry, ()>::new("install")
+            .setup(|app, api| {
+                let class = api.register_android_plugin("dev.timlewis.tatty", "InstallPlugin")?;
+                app.manage(Installer(class));
+                Ok(())
+            })
+            .build()
+    }
+
+    pub async fn prepare(app: &AppHandle) -> Result<bool, String> {
+        call(app, "prepare", ()).await
+    }
+
+    pub async fn install(app: &AppHandle) -> Result<String, String> {
+        let path = app.state::<Updates>().ready()?;
+        call(app, "install", Install { path }).await
+    }
+
+    /// Waits for the answer without holding up a thread, because Android may ask the
+    /// person first.
+    async fn call<T: DeserializeOwned>(
+        app: &AppHandle,
+        command: &str,
+        given: impl Serialize,
+    ) -> Result<T, String> {
+        let installer = app.state::<Installer>();
+        let answer = installer.0.run_mobile_plugin_async(command, given).await;
+        answer.map_err(|problem| install_problem_text(&problem.to_string()))
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+mod installer {
+    use super::{AppHandle, ONLY_ON_A_PHONE};
+
+    pub async fn prepare(_: &AppHandle) -> Result<bool, String> {
+        Err(ONLY_ON_A_PHONE.into())
+    }
+
+    pub async fn install(_: &AppHandle) -> Result<String, String> {
+        Err(ONLY_ON_A_PHONE.into())
+    }
+}
+
+/// The newer versions of this app. The build sets the variables, and a build by hand
+/// has the version 0.1.0, which never looks for another.
+fn updates(app: &tauri::App) -> tauri::Result<Updates> {
+    let which = match option_env!("TATTY_TRIAL") {
+        Some("true") => App::Trial,
+        _ => App::Tatty,
+    };
+    Ok(Updates::new(
+        Addresses::default(),
+        which,
+        app.package_info().version.patch,
+        option_env!("TATTY_CHANGES").and_then(|count| count.parse().ok()),
+        app.path().app_cache_dir()?.join("new-version"),
+    ))
+}
+
 fn open_on_github(app: &AppHandle, address: Option<String>) -> Result<(), String> {
     let address = address
         .filter(|address| address.starts_with("https://github.com/"))
@@ -127,12 +248,15 @@ pub fn run() {
             let _ = window.set_focus();
         }
     }));
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(installer::init());
     builder
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let copy = app.path().app_local_data_dir()?.join("plans");
             app.manage(Plans::new(copy, Box::new(DeviceStore::new()?)));
             app.manage(CodePage::default());
+            app.manage(updates(app)?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -147,7 +271,11 @@ pub fn run() {
             sign_out,
             open_page,
             open_repository_access,
-            open_link
+            open_link,
+            find_new_version,
+            prepare_update,
+            download_update,
+            install_update
         ])
         .run(tauri::generate_context!())
         .expect("Tatty could not start");

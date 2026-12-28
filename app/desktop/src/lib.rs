@@ -2,6 +2,7 @@
 //! itself is only built for Windows and Android. Elsewhere, a stand-in answers the
 //! pages, so that they can be looked at in a browser.
 
+mod new_version;
 #[cfg(any(windows, target_os = "android"))]
 mod sign_in_store;
 #[cfg(not(any(windows, target_os = "android")))]
@@ -240,6 +241,7 @@ fn page_address(plans: &Plans, code: &CodePage, page: &str) -> Option<String> {
         "code" => code.0.lock().unwrap().clone(),
         "access" => Some(plans.access_page()),
         "authorizations" => Some("https://github.com/settings/apps/authorizations".into()),
+        "blocked" => Some("https://github.com/TimLewisDev/Tatty#if-android-blocks-the-app".into()),
         _ => None,
     }
 }

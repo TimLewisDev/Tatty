@@ -9,7 +9,88 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { build, startTatty, DEVICES } = require("./tatty.js");
 
-async function walk({ page, github, opened, picture }, device) {
+/** Goes through an update of the app, from the list. */
+async function walkUpdate({ page, github, opened, picture }) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const section = page.locator("#new-version");
+  const says = (text) => section.getByText(text, { exact: true }).waitFor();
+  const inView = async (place) => {
+    const { y, height } = await place.boundingBox();
+    assert.ok(y + height <= page.viewportSize().height, "The features are out of view");
+  };
+
+  assert.ok(await section.isHidden());
+  github.build = 180;
+  await button("Refresh").click();
+  await says("Tatty 0.1.180 is ready.");
+  await picture("new-version");
+  const summary = section.locator("summary");
+  assert.ok((await summary.boundingBox()).height >= 44);
+  await summary.click();
+  assert.equal(await section.locator("li").count(), 30);
+  await section.getByText("Made-up change 180 of the garden").waitFor();
+  await inView(page.locator("#projects button span").first());
+  await picture("whats-new");
+  await summary.click();
+
+  // A failed look leaves the line, and its button still works.
+  github.offline = true;
+  const { looks } = github;
+  await button("Refresh").click();
+  await page.locator("#message").getByText("Tatty can't reach GitHub.").waitFor();
+  await button("Update").click();
+  await says("Tatty can't reach GitHub.");
+  await says("Tatty 0.1.180 is ready.");
+  assert.ok(github.looks >= looks + 2);
+  github.offline = false;
+
+  github.build = 181;
+  await button("Update").click();
+  await says("A newer version has come out. Press Update to get it.");
+  await says("Tatty 0.1.181 is ready.");
+  assert.equal(github.downloads, 0);
+  await picture("still-newer");
+
+  github.broken = true;
+  await button("Update").click();
+  await section.getByText("the new version isn't complete there yet").waitFor();
+  github.broken = false;
+
+  let release;
+  github.held = new Promise((resolve) => (release = resolve));
+  await button("Update").click();
+  await says("Downloading 1 MB. Keep Tatty open…");
+  assert.ok(await button("Update").isDisabled());
+  await picture("downloading");
+  release();
+  await says("The update was cancelled.");
+  await picture("cancelled");
+  // The same version keeps its message.
+  const before = github.looks;
+  await button("Refresh").click();
+  await until(() => github.looks > before);
+  await button("Update").click();
+  await says("Android couldn't check the update without a connection. Try again.");
+  await button("Update").click();
+  await says("Android couldn't install the update: There is no room for it.");
+  await button("Update").click();
+  await says("Android didn't allow the update, because Tatty isn't registered with Google.");
+  await inView(page.locator("#projects button span").first());
+  await picture("blocked");
+  const pages = opened.length;
+  await button("How to allow it").click();
+  await until(() => opened.length > pages);
+  const help = "https://github.com/TimLewisDev/Tatty#if-android-blocks-the-app";
+  assert.equal(opened[pages], help);
+
+  // As if it were the installed one.
+  github.build = 1;
+  await button("Refresh").click();
+  await section.waitFor({ state: "hidden" });
+}
+
+async function walk(tatty, device) {
+  const { page, github, opened, picture } = tatty;
   const button = (name) => page.getByRole("button", { name, exact: true });
   const says = (text) => page.getByText(text).first().waitFor();
   const feature = (name) =>
@@ -86,14 +167,32 @@ async function walk({ page, github, opened, picture }, device) {
   }
   await feature("GDN-1 Seed list").waitFor();
 
+  if (device === "phone") {
+    await walkUpdate(tatty);
+  } else {
+    github.build = 180;
+    await button("Refresh").click();
+  }
+
   github.offline = true;
   await button("Refresh").click();
-  await says("Tatty can't reach GitHub.");
+  await page.locator("#message").getByText("Tatty can't reach GitHub.").waitFor();
   await picture("offline");
 
   await button("Sign out").click();
   await says("You're signed out");
   await picture("signed-out-again");
+
+  // It also looks for a new version when nobody is signed in, but not on a PC.
+  github.offline = false;
+  github.build = 180;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  if (device === "phone") {
+    await says("Tatty 0.1.180 is ready.");
+  } else {
+    assert.ok(await page.locator("#new-version").isHidden());
+    assert.equal(github.looks, 0);
+  }
 }
 
 /** Waits until something holds. */

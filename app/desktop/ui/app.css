@@ -120,6 +120,36 @@ header button {
   gap: 0 4px;
 }
 
+/* The line about a newer version. It isn't in the header, where a running refresh would
+   turn off its button. */
+#new-version {
+  margin: 0 24px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+#new-version p {
+  margin: 0;
+}
+
+#new-version button {
+  margin-top: 8px;
+}
+
+#new-version #install-message {
+  margin-top: 12px;
+}
+
+/* Scrolls by itself, so that the features stay in view. */
+#change-list {
+  max-height: 24vh;
+  margin: 0;
+  padding-left: 1.4em;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
 /* Features and sections: a list of buttons that look like lines of text. */
 #projects ul,
 #section-list {
@@ -453,6 +483,10 @@ dialog {
 /* High enough for a thumb. */
 .phone button {
   min-height: 44px;
+}
+
+.phone summary {
+  line-height: 44px;
 }
 
 .phone #projects button {

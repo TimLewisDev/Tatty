@@ -20,6 +20,13 @@ const signIn = byId("sign-in");
 const refresh = byId("refresh");
 const signOut = byId("sign-out");
 const projects = byId("projects");
+const newVersion = byId("new-version");
+const newVersionLine = byId("new-version-line");
+const changes = byId("changes");
+const changeList = byId("change-list");
+const install = byId("install");
+const installMessage = byId("install-message");
+const howToAllow = byId("how-to-allow");
 
 /** How long Tatty keeps checking by itself, in milliseconds. */
 const LONGEST_WAIT = 15 * 60 * 1000;
@@ -28,6 +35,18 @@ const ACCESS_SECONDS = 10;
 const ENTER_CODE = "Enter this code on GitHub:";
 const RAN_OUT = "The code has run out. Sign in again to get a new one.";
 const REFUSED = "GitHub didn't get your approval. Sign in again to get a new code.";
+
+const ALLOW = "Allow Tatty to install apps. Then come back and press Update again.";
+const STILL_NEWER = "A newer version has come out. Press Update to get it.";
+const INSTALLING =
+  "Android is installing it, and may ask you first. Tatty closes for that. " +
+  "Open it again afterwards.";
+/** What Android answers if it didn't install the update. */
+const NOT_INSTALLED = {
+  cancelled: "The update was cancelled.",
+  blocked: "Android didn't allow the update, because Tatty isn't registered with Google.",
+  offline: "Android couldn't check the update without a connection. Try again.",
+};
 
 /** Makes an element that holds text. Names are never read as HTML. */
 function element(tag, text) {
@@ -334,6 +353,89 @@ async function openOnGitHub(command, names, tell) {
   }
 }
 
+/** The newer version that is drawn, if there is one. */
+let offered = null;
+
+/** Whether Tatty is getting an update. Nothing may take its line away meanwhile. */
+let updating = false;
+
+/** The number of the newest press of Update. The answer to an older one is ignored. */
+let newestPress = 0;
+
+function sayOfUpdate(text) {
+  setText(installMessage, text);
+  howToAllow.hidden = true;
+}
+
+/** Draws the line about a newer version. `null` takes it away. */
+function drawNewVersion(found) {
+  offered = found;
+  newVersion.hidden = found === null;
+  sayOfUpdate("");
+  setText(newVersionLine, found?.line ?? "");
+  const titles = found?.changes ?? [];
+  changeList.replaceChildren(...titles.map((title) => element("li", title)));
+  changes.hidden = titles.length === 0;
+  changes.open = false;
+}
+
+/**
+ * Looks for a newer version of Tatty. It isn't an action for `run`, because neither
+ * may end the other. If it fails, everything stays as it is.
+ */
+async function lookForNewVersion() {
+  if (updating) return;
+  let found;
+  try {
+    found = await invoke("find_new_version");
+  } catch {
+    return;
+  }
+  // The version that is drawn keeps its message.
+  if (updating || found?.build === offered?.build) return;
+  newestPress++;
+  install.disabled = false;
+  drawNewVersion(found);
+}
+
+/** Downloads the version in the line and hands it to Android, which closes Tatty. */
+async function installUpdate() {
+  const press = ++newestPress;
+  updating = true;
+  install.disabled = true;
+  sayOfUpdate("");
+  try {
+    if (!(await invoke("prepare_update"))) return sayOfUpdate(ALLOW);
+    sayOfUpdate(`Downloading ${offered.megabytes} MB. Keep Tatty open…`);
+    const newer = await invoke("download_update", { build: offered.build });
+    if (newer !== null) {
+      drawNewVersion(newer);
+      return sayOfUpdate(STILL_NEWER);
+    }
+    // From here on, Android's question can be left without an answer.
+    updating = false;
+    sayOfUpdate(INSTALLING);
+    const answer = await invoke("install_update");
+    if (press !== newestPress) return;
+    sayOfUpdate(NOT_INSTALLED[answer]);
+    howToAllow.hidden = answer !== "blocked";
+  } catch (problem) {
+    if (press === newestPress) sayOfUpdate(String(problem));
+  } finally {
+    if (press === newestPress) {
+      updating = false;
+      install.disabled = false;
+    }
+  }
+}
+
+/** Looks again when the person comes back, also from Android's setting or question. */
+function comeBackToUpdate() {
+  if (document.visibilityState !== "visible") return;
+  if (!updating) install.disabled = false;
+  lookForNewVersion();
+}
+
 openCode.addEventListener("click", openCodePage);
 openAccess.addEventListener("click", () => openPage("access"));
 openAuthorizations.addEventListener("click", () => openPage("authorizations"));
@@ -342,7 +444,15 @@ cancel.addEventListener("click", stopWaiting);
 signIn.addEventListener("click", () => run(startSignIn));
 refresh.addEventListener("click", () => run(update));
 signOut.addEventListener("click", () => run(endOnThisPc));
-if (onPhone) document.addEventListener("visibilitychange", comeBack);
+install.addEventListener("click", installUpdate);
+howToAllow.addEventListener("click", () =>
+  openOnGitHub("open_page", { page: "blocked" }, sayOfUpdate),
+);
+if (onPhone) {
+  document.addEventListener("visibilitychange", comeBack);
+  document.addEventListener("visibilitychange", comeBackToUpdate);
+  refresh.addEventListener("click", lookForNewVersion);
+}
 
 // By then the reader is loaded too.
 document.addEventListener("DOMContentLoaded", () => {
@@ -350,4 +460,5 @@ document.addEventListener("DOMContentLoaded", () => {
   if (history.state?.steps) history.go(-history.state.steps);
   else history.replaceState({ steps: 0 }, "");
   run(showPlans);
+  if (onPhone) lookForNewVersion();
 });

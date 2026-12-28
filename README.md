@@ -47,8 +47,19 @@ nearly every phone of the last years has. To install it, on the phone:
    settings from that message, allow it for the browser, and go back.
 4. Tap **Install**, then **Open**, and [sign in](#sign-in-the-first-time).
 
-The page always has the newest version. To update Tatty, do the same again: the new
-version is installed over the old one, and you stay signed in.
+### Update the phone app
+
+When a newer version is out, Tatty says so above the list:
+
+1. Open **What's new** if you want to read what has changed, and press **Update**.
+2. The first time, Android wants you to allow Tatty to install apps. Tatty opens the
+   setting for it. Allow it, go back, and press **Update** again.
+3. Keep Tatty open while it downloads. If Android asks whether to update, confirm it.
+4. Android closes Tatty to update it, so open it again afterwards. You stay signed in.
+
+An older Tatty that never shows such a line has to be updated by hand once: do the same as
+when you installed it, and the new version is installed over the old one. That always
+works, because the download page has the newest version.
 
 ### If Android blocks the app
 
@@ -64,7 +75,8 @@ allow them once, which takes a day:
    restarts, and then you wait 24 hours.
 3. After that, confirm it, and choose to allow such apps **indefinitely**. With the
    other choice, seven days, a later update of Tatty would be blocked again.
-4. Open the downloaded file again, and tap **Install anyway**.
+4. Open the downloaded file again, and tap **Install anyway**. If you started the update
+   in Tatty, press **Update** there again instead.
 
 The names can differ a little from phone to phone.
 [Google's own instructions](https://support.google.com/android/answer/17588095) have

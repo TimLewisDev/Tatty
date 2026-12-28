@@ -9,15 +9,15 @@ It gets everything from GitHub. It has no link to your PC, which can be off.
 
 It is for Android 7 and later, on phones with a 64-bit ARM processor. Nearly every
 phone of the last years has one, and an app for all processors would be several times
-larger. It has no automatic updates: a newer version is downloaded and installed over
-the older one. You stay signed in, and the plans stay on the phone.
+larger. It can [update itself](#updating-it), which the app for Windows can't.
 
 ## Using it
 
 **It gets the plans when you come back to it,** and not only when it opens or when you
-press **Refresh**. It does nothing when nobody is signed in, while something else is
+press **Refresh**. It gets none when nobody is signed in, while something else is
 under way, or while it waits for the code or for access, because those waits go on by
-themselves. If you had a feature open, you keep your place in it.
+themselves. If you had a feature open, you keep your place in it. It also
+[looks for a newer version](#updating-it) of itself then, signed in or not.
 
 **Android sometimes closes an app in the background.** Tatty then starts with the list
 again. If that happens while you sign in, press **Sign in** again and use the new
@@ -34,12 +34,52 @@ so it keeps both side by side.
 **Every button is at least 44 pixels high,** so that a thumb hits it. The page knows
 that it is on a phone by the word `Android` in the browser's name for itself.
 
+## Updating it
+
+Tatty looks for a newer version of itself when it opens, when you come back to it and when
+you press **Refresh**. If there is one, a line above the list names it. **What's new** lists
+the changes since your version, the newest first, up to 30. If Tatty can't look, for
+example without a connection, it says nothing about it.
+
+**Nothing is downloaded or installed until you press Update.** Then:
+
+1. **From Android 8 on, you have to allow Tatty to install apps,** once. Tatty opens
+   Android's setting for it before it downloads anything. Android can close Tatty when you
+   allow it. Press **Update** again afterwards. Android 7 asks by itself after the download.
+2. **Tatty downloads the new version** and says how large it is. Keep it open meanwhile,
+   because Android may stop the download of an app in the background. If a still newer
+   version has come out, Tatty shows that one instead, and you press **Update** again.
+3. **Tatty checks that the file arrived whole,** by the size and the SHA-256 in
+   [`update.json`](#how-the-real-app-is-published). That it comes from the right person is
+   for Android to check: it only accepts [the same key](#what-must-never-change).
+4. **Android installs it over the old one.** From Android 12 on, it normally doesn't ask
+   again. If it does ask, confirm it. If you have left Tatty, the question waits until you
+   come back.
+
+Android closes Tatty for the update, so Tatty can't say that it worked. Open it again: the
+line is gone. You stay signed in, and the plans stay on the phone. If something goes wrong,
+the installed version stays as it is:
+
+| Message | What you can do |
+|---|---|
+| `The update was cancelled.` | Press **Update** again if you want it after all |
+| `Android didn't allow the update, because Tatty isn't registered with Google.` | **How to allow it** opens [the steps](../README.md#if-android-blocks-the-app). Press **Update** again afterwards |
+| `Android couldn't check the update without a connection. Try again.` | Press **Update** when you are online again |
+| `… the new version isn't complete there yet. Try again in a minute` | It is just being published. Press **Update** again a little later |
+| `Android couldn't install the update: …` | The reason is Android's own, such as too little space |
+
+Tatty sends no notification while it is closed, because that would need work in the
+background and one more permission. Android refuses to go back to an older version. A version without this line has to be
+[updated by hand](../README.md#update-the-phone-app) once, and that way stays open. A Tatty
+that somebody built by hand never looks for a newer one.
+
 ## What is kept on the phone
 
 - **The sign-in** is encrypted with a key that the Android Keystore holds.
 - **The copy of the plans** is in the app's own storage, which other apps can't read.
 - **What Tatty knows about the pull requests** of your features is beside it: their
   state, checks and unticked boxes, but not their descriptions or any code.
+- **The last update that it downloaded** is in the app's cache, until the next one.
 
 None of this is part of the phone's backup or of a move to a new phone. On a new phone, you
 install Tatty and sign in again.
@@ -77,6 +117,11 @@ Nobody has to sign in to download them. [`trial.yml`](../.github/workflows/trial
 puts it there a minute or so after the checks of a pull request have ended. GitHub always
 runs that workflow as it is on `main`, so no pull request can use its permission to write
 before it is merged.
+
+**An installed trial offers the newest one,** in [the same way](#updating-it) as the real app,
+from whichever pull request it is. The line names that pull request by its title and number
+before you press **Update**, so you see it if it isn't the one you are trying. There is no
+list to choose from: for another trial, install it by hand.
 
 Each pull request also keeps its own trial for 90 days, for people who are signed in. Use
 that one if the page already has a newer trial from another pull request.
@@ -141,9 +186,9 @@ one, or an installed Tatty can't read what is new:
 - **The file `app.yml` and the name in it.** The version comes from the number of the
   workflow's run, and Android refuses an app with a lower number than the one it has.
   In another file, or under another name, the number starts again at 1.
-- **The address of `update.json` and the fields in it,** for the real app and for the
-  trial. They are what an installed Tatty goes by to find a newer version, also an old
-  one. A new field can be added.
+- **The addresses of `update.json` and of the app beside it, and the fields in that file,**
+  for the real app and for the trial. They are what an installed Tatty goes by to find a
+  newer version, also an old one. A new field can be added.
 
 The app isn't registered with Google, because the setting that the README describes is
 enough. It could be registered later, with the same key and identity. It isn't on

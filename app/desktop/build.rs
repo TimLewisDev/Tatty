@@ -18,6 +18,10 @@ fn main() {
         "open_page",
         "open_repository_access",
         "open_link",
+        "find_new_version",
+        "prepare_update",
+        "download_update",
+        "install_update",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("the app could not be prepared");
