@@ -51,8 +51,8 @@ later fixes there are not carried over automatically.
 
 Run them as `bash "<this folder>/scripts/<name>.sh" …`. Each prints its usage
 with `-h`. They need only bash, git and standard tools;
-`approval.sh`, `ship-plan.sh` and `units.sh` also need GitHub's `gh`, which cloud
-threads have.
+`approval.sh`, `features.sh`, `ship-plan.sh` and `units.sh` also need GitHub's `gh`,
+which cloud threads have.
 
 | Script | Use |
 |---|---|
@@ -65,6 +65,7 @@ threads have.
 | `decide.sh` | List and record the decisions a feature folder is waiting for |
 | `decide-lib.sh` | Shared by the scripts that own a decision document; not run directly |
 | `donewhen.sh` | List a plan's "Done when" items, numbered `§N #k` |
+| `features.sh` | Compare the plans: find files that two unfinished features both change, check a plan's links to other features, list who waits for a feature, and print an overview of all features. Changes nothing |
 | `ids.sh` | List, cross-check, explain and link planning IDs |
 | `md-section.sh` | List a Markdown document's headings, or print one section |
 | `proposals.sh` | The only writer of a Tech Proposals document |

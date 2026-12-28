@@ -85,6 +85,8 @@ changes. It is there from the first save:
 The section **Other Features** says how the plan relates to features that aren't
 finished yet. Two features clash when both change the same file in the same
 repository. Documentation that both change is no clash.
+[`features.sh`](../.claude/skills/tatty-common/scripts/features.sh) finds the clashes
+by comparing the lists of files in the plans.
 
 ```markdown
 ## Other Features
@@ -199,6 +201,7 @@ itself with `-h`.
 | `assemble.sh` | Puts a long document together from its parts in `.tt/` |
 | `approval.sh` | A project's `Settings.md`, and a version of a plan that was approved on GitHub, with a line in its header on who approved it. It checks the approval first, and saves through `save-plan.sh` |
 | `units.sh` | Nothing. It reads the breakdown and the pull requests from GitHub, and prints where each unit stands |
+| `features.sh` | Nothing. It reads all plans from `main`, and finds features that change the same files and links that lead nowhere. It also lists who waits for a feature, and prints an overview |
 
 `save-plan.sh` is the only way a thread pushes to `main`. It never forces a push:
 when another thread saved first, it puts its own commit on top of theirs, and it
