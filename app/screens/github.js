@@ -1,0 +1,111 @@
+// Stands in for GitHub, with a made-up account, made-up plans and made-up pull requests.
+
+const http = require("node:http");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+
+const PLANS = path.join(__dirname, "plans");
+
+/** The pull requests of `acme/garden`: how each differs from a merged one. */
+const PULLS = [
+  { label: "GDN-1 WU1 r1" },
+  {
+    label: "GDN-1 WU2 r2",
+    open: true,
+    left: ["Open the list → every seed has its bed", "Make the window narrow → no name is cut off"],
+  },
+  { label: "GDN-1 WU3 r1", open: true, failed: ["test-app", "Links"] },
+  { label: "GDN-1 WU4 r1", open: true, draft: true, running: true },
+  { label: "GDN-1 WU5 r1", open: true, byItself: true, running: true },
+];
+
+const repository = { id: 1 };
+
+function pull({ label, open = false, draft = false, byItself = false, left = [] }, index) {
+  const number = index + 1;
+  const boxes = left.map((box) => `- [ ] ${box}`).join("\n");
+  return {
+    number,
+    state: open ? "open" : "closed",
+    merged_at: open ? null : "2026-03-08T09:00:00Z",
+    draft,
+    html_url: `https://github.com/acme/garden/pull/${number}`,
+    updated_at: `2026-03-0${number}T09:00:00Z`,
+    body: `Tatty-Unit: ${label}\n\n## For you to check\n\n${boxes}`,
+    auto_merge: byItself ? {} : null,
+    mergeable: true,
+    head: { sha: String(number).repeat(40), repo: repository },
+    base: { sha: "0".repeat(40), repo: repository },
+  };
+}
+
+function checkRuns({ failed = [], running = false }) {
+  const done = (name, conclusion) => ({ name, status: "completed", conclusion });
+  const runs = failed.map((name) => done(name, "failure"));
+  runs.push(done("build", "success"));
+  if (running) runs.push({ name: "android", status: "in_progress", conclusion: null });
+  return runs;
+}
+
+/**
+ * Starts it. What it answers depends on these, which can be changed at any time:
+ * - `approved`: the code has been entered;
+ * - `plans`: the repositories with plans that Tatty may read;
+ * - `offline`: no request gets an answer.
+ */
+async function startGitHub() {
+  const github = { approved: false, plans: [], offline: false };
+
+  function answer(address) {
+    const { pathname, searchParams } = new URL(address, "http://github");
+    const garden = pathname.match(/^\/repos\/acme\/garden\/(.*)$/)?.[1];
+    if (pathname === "/login/device/code") {
+      return {
+        user_code: "WDJB-MJHT",
+        verification_uri: "https://github.com/login/device",
+        device_code: "made-up",
+        interval: 1,
+        expires_in: 900,
+      };
+    }
+    if (pathname === "/login/oauth/access_token") {
+      return github.approved ? { access_token: "made-up" } : { error: "authorization_pending" };
+    }
+    if (pathname === "/user") return { id: 1 };
+    if (pathname === "/user/installations") {
+      return { installations: github.plans.length ? [{ id: 1 }] : [] };
+    }
+    if (pathname === "/user/installations/1/repositories") {
+      const repositories = github.plans.map((name) => ({
+        name: name.split("/")[1],
+        full_name: name,
+      }));
+      return { repositories };
+    }
+    if (pathname.endsWith("/commits/main")) return "a".repeat(40);
+    if (pathname.includes("/tarball/")) {
+      return execFileSync("tar", ["-czf", "-", "-C", path.dirname(PLANS), path.basename(PLANS)]);
+    }
+    if (garden === "pulls") return searchParams.get("page") === "1" ? PULLS.map(pull) : [];
+    const one = garden?.match(/^pulls\/(\d+)$/);
+    if (one) return pull(PULLS[one[1] - 1], one[1] - 1);
+    const commit = garden?.match(/^commits\/(\d)\1*\/(check-runs|status)$/);
+    if (commit?.[2] === "check-runs") return { check_runs: checkRuns(PULLS[commit[1] - 1]) };
+    if (commit) return { state: "pending", total_count: 0, statuses: [] };
+    return null;
+  }
+
+  const server = http.createServer((request, response) => {
+    if (github.offline) return request.socket.destroy();
+    const body = answer(request.url);
+    if (body === null) response.statusCode = 404;
+    const raw = typeof body === "string" || Buffer.isBuffer(body);
+    response.end(raw ? body : JSON.stringify(body ?? { message: "Not Found" }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  github.address = `http://127.0.0.1:${server.address().port}`;
+  github.stop = () => server.close();
+  return github;
+}
+
+module.exports = { startGitHub };

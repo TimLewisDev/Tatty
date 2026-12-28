@@ -1,0 +1,56 @@
+name: Trial page
+
+# Puts the newest Tatty Trial on the page that everyone downloads it from. A workflow
+# of its own, because GitHub always runs this one as it is on main. So no pull request
+# can use its permission to write before it is merged.
+on:
+  workflow_run:
+    workflows: [App]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: read
+
+# If several wait, only the last one runs. That is enough, because each run looks for
+# the newest trial there is, and not for that of the build that started it.
+concurrency:
+  group: trial-page
+  cancel-in-progress: false
+
+jobs:
+  trial-page:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # The file comes from a pull request, so nothing here opens or runs it.
+      - name: Publish the newest trial
+        run: |
+          cd "$RUNNER_TEMP"
+          # A trial from a fork has no key, so no phone installs it.
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/app.yml/runs?event=pull_request&per_page=30" --jq "
+            .workflow_runs | map(select(.head_repository.full_name == \"$GH_REPO\"))
+            | sort_by(-.run_number) | .[] | [.id, .run_number, .head_sha] | @tsv")
+          artifact=
+          while IFS=$'\t' read -r id number commit; do
+            artifact=$(gh api "repos/$GH_REPO/actions/runs/$id/artifacts?name=Tatty-Trial.apk" --jq '
+              [.artifacts[] | select(.expired | not) | .id] | max // empty')
+            if [ -n "$artifact" ]; then break; fi
+          done <<< "$runs"
+          if [ -z "$artifact" ]; then
+            echo "::notice::There is no trial to publish."
+            exit 0
+          fi
+
+          gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" > Tatty-Trial.apk
+          pull=$(gh api "repos/$GH_REPO/commits/$commit/pulls" --jq '.[0].number // empty')
+          if ! gh release view trial-app > /dev/null 2>&1; then
+            # A pre-release is never shown as the newest version of Tatty.
+            gh release create trial-app --target main --prerelease --title "Tatty Trial for Android" --notes ""
+          fi
+          gh release upload trial-app Tatty-Trial.apk --clobber
+          gh release edit trial-app --notes "To try a change before it is merged. This one is from pull request ${pull:+#}${pull:-unknown}: build $number, $(date -u +%Y-%m-%d), from commit $commit. The real app is [on its own page](https://github.com/$GH_REPO/releases/tag/phone-app)."

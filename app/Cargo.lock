@@ -3397,6 +3397,7 @@ dependencies = [
  "keyring-core",
  "plan-reader",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",

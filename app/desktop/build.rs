@@ -1,4 +1,9 @@
 fn main() {
+    // Only these systems have the window.
+    let system = std::env::var("CARGO_CFG_TARGET_OS").expect("cargo names the system");
+    if !matches!(system.as_str(), "windows" | "android") {
+        return;
+    }
     // Naming the commands lets the capability allow them one by one.
     let commands = tauri_build::AppManifest::new().commands(&[
         "plans",

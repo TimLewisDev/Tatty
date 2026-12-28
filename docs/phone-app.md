@@ -67,7 +67,18 @@ own identity, `dev.timlewis.tatty.trial`, its own name and an orange icon. So it
 beside the real app, with its own sign-in, and never changes the real one or its data.
 Every trial has the same version number, so any of them installs over any other.
 
-GitHub keeps each trial for 90 days, and only for people who are signed in.
+**The newest trial is on [one page that stays the same](https://github.com/TimLewisDev/Tatty/releases/tag/trial-app),**
+whichever pull request it is from. The page names the pull request, the build and the
+commit. Nobody has to sign in to download it. [`trial.yml`](../.github/workflows/trial.yml)
+puts it there a minute or so after the checks of a pull request have ended. GitHub always
+runs that workflow as it is on `main`, so no pull request can use its permission to write
+before it is merged.
+
+Each pull request also keeps its own trial for 90 days, for people who are signed in. Use
+that one if the page already has a newer trial from another pull request.
+
+[Pictures](desktop-app.md#looking-at-the-screens) show how a change looks, so a trial is only
+needed for what they can't show, and once at the end of a feature.
 
 ## How the real app is published
 
