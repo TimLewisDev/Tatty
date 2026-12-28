@@ -23,6 +23,12 @@ The code is in [`app/`](../app), a Rust workspace with three packages:
 files or with GitHub is in them, so it can be tested without opening a window,
 also in a cloud thread, which runs Linux.
 
+**The window's code is only built for Windows and Android,**
+[`window.rs`](../app/desktop/src/window.rs). Elsewhere,
+[`stand_in.rs`](../app/desktop/src/stand_in.rs) takes its place, so that
+[the screens can be looked at](#looking-at-the-screens) without a window. A new command
+goes into both.
+
 **`github-plans` has one interface for the apps,** `Plans`, in
 [`plans.rs`](../app/github-plans/src/plans.rs). Behind it,
 [`github.rs`](../app/github-plans/src/github.rs) makes every request to GitHub,
@@ -394,19 +400,49 @@ a second time brings the open window to the front, so there is only ever one.
 [`app.yml`](../.github/workflows/app.yml) runs on every pull request and after
 every merge:
 
-- on Linux, it checks the formatting, and runs the linter and the tests of the
-  libraries;
+- on Linux, it checks the formatting, and runs the linter and the tests;
 - for Android, on a pull request, it builds [Tatty Trial](phone-app.md#tatty-trial) and
-  offers it as a download;
+  offers it as a download. [`trial.yml`](../.github/workflows/trial.yml) then puts it on
+  the page for the newest trial;
 - for Android, after a merge, it builds the real app and
   [publishes it](phone-app.md#how-the-real-app-is-published);
 - on Windows, it runs the tests of the libraries. Then it builds `Tatty.exe`, with
   the pages and Microsoft's C++ runtime inside it, and offers it as a download.
 
 GitHub builds the app because cloud threads can't make a Windows program. No test
-opens the window, so a change that can be seen has to be looked at on a Windows PC
-before it is merged. The pull request's own download is there for that. No test
-opens the app on a phone either, which is what Tatty Trial is for.
+opens the window or the app on a phone. The pull request's own downloads are there for
+what only those can show.
+
+### Looking at the screens
+
+The screens are web pages, so Claude can open them in a browser in a cloud thread:
+
+```bash
+node app/screens/walk.js <folder for the pictures>
+```
+
+[`walk.js`](../app/screens/walk.js) builds the app without its window, and goes through its
+screens at the size of a PC and of a phone, from signing in to signing out. It takes a
+picture of each. It fails if a step doesn't lead where it should, if the page reports an
+error, or if something is cut off or too small for a thumb. A change that can be seen adds
+its own step there, and what it needs to the made-up [plans](../app/screens/plans) or
+pull requests.
+
+The app's own code answers the pages, so the words are the real ones. Only GitHub is
+replaced, by [`github.js`](../app/screens/github.js). It needs Linux, Node and Playwright,
+which cloud threads have.
+
+To show the pictures in a pull request, run this in the place of the last push. It pushes
+the branch too, and prints what to paste:
+
+```bash
+bash app/screens/upload.sh <picture.png>...
+```
+
+**What the pictures can't show:** the window or the phone itself, such as its Back button, the
+space around the camera, opening the browser and keeping the sign-in, and what the real
+GitHub answers. The font is another one than on Windows, and the messages say `PC` on the
+phone too.
 
 ### Building it yourself
 

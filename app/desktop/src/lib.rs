@@ -1,4 +1,13 @@
+//! Turns what the libraries return into the words that the pages show. The window
+//! itself is only built for Windows and Android. Elsewhere, a stand-in answers the
+//! pages, so that they can be looked at in a browser.
+
+#[cfg(any(windows, target_os = "android"))]
 mod sign_in_store;
+#[cfg(not(any(windows, target_os = "android")))]
+mod stand_in;
+#[cfg(any(windows, target_os = "android"))]
+mod window;
 
 use std::collections::BTreeMap;
 use std::io;
@@ -12,10 +21,11 @@ use plan_reader::{
     PullRequests, Status, Unit, UnitState, Wait,
 };
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
-use tauri_plugin_opener::OpenerExt;
 
-use sign_in_store::DeviceStore;
+#[cfg(not(any(windows, target_os = "android")))]
+pub use stand_in::run;
+#[cfg(any(windows, target_os = "android"))]
+pub use window::run;
 
 /// What the messages call the device.
 const DEVICE: &str = if cfg!(target_os = "android") {
@@ -147,72 +157,40 @@ enum SignInView {
     Cancelled,
 }
 
-/// Runs work that waits for GitHub or the disk where it holds up nothing else.
-async fn with_plans<T: Send + 'static>(
-    app: AppHandle,
-    work: impl FnOnce(&Plans) -> T + Send + 'static,
-) -> T {
-    tauri::async_runtime::spawn_blocking(move || work(&app.state::<Plans>()))
-        .await
-        .expect("the work was broken off")
-}
-
-/// The plans that are on this device. Makes no request.
-#[tauri::command]
-async fn plans(app: AppHandle) -> View {
-    with_plans(app, |plans| view(plans, None)).await
-}
-
 /// Every document of a feature on this device, with how far its build is, and `None` if
 /// it isn't there. Doesn't wait for an update.
-#[tauri::command]
-async fn read_feature(
-    app: AppHandle,
-    project: String,
-    feature: String,
-) -> Result<Option<OpenedView>, String> {
-    with_plans(app, move |plans| {
-        // Got first, because nothing else may be asked for while the folder is lent.
-        let pulls = plans.pull_requests();
-        let problems = plans.progress_problems();
-        plans.read(|folder| match folder {
-            Some(folder) => open(folder, &project, &feature, &pulls, &problems),
+fn read_feature(plans: &Plans, project: &str, feature: &str) -> Result<Option<OpenedView>, String> {
+    // Got first, because nothing else may be asked for while the folder is lent.
+    let pulls = plans.pull_requests();
+    let problems = plans.progress_problems();
+    plans
+        .read(|folder| match folder {
+            Some(folder) => open(folder, project, feature, &pulls, &problems),
             None => Ok(None),
         })
-    })
-    .await
-    .map_err(|reason| unreadable_text(&reason))
+        .map_err(|reason| unreadable_text(&reason))
 }
 
 /// Gets the current plans from GitHub.
-#[tauri::command]
-async fn update(app: AppHandle) -> View {
-    with_plans(app, |plans| {
-        let updated = plans.update();
-        view(plans, Some(updated))
-    })
-    .await
+fn update(plans: &Plans) -> View {
+    let updated = plans.update();
+    view(plans, Some(updated))
 }
 
 /// Gets from GitHub how far the plans on this device are built. Everything else works
 /// meanwhile.
-#[tauri::command]
-async fn update_progress(app: AppHandle) -> View {
-    with_plans(app, |plans| {
-        // What went wrong is noted for each repository.
-        let _ = plans.update_progress();
-        view(plans, None)
-    })
-    .await
+fn update_progress(plans: &Plans) -> View {
+    // What went wrong is noted for each repository.
+    let _ = plans.update_progress();
+    view(plans, None)
 }
 
 /// Gets a code that the person enters on GitHub.
-#[tauri::command]
-async fn start_sign_in(app: AppHandle) -> Result<CodeView, String> {
-    let code = with_plans(app.clone(), Plans::start_sign_in)
-        .await
+fn start_sign_in(plans: &Plans, page: &CodePage) -> Result<CodeView, String> {
+    let code = plans
+        .start_sign_in()
         .map_err(|problem| problem_text(&problem, None))?;
-    *app.state::<CodePage>().0.lock().unwrap() = Some(code.page);
+    *page.0.lock().unwrap() = Some(code.page);
     Ok(CodeView {
         code: code.code,
         seconds: code.check_every.as_secs(),
@@ -221,9 +199,8 @@ async fn start_sign_in(app: AppHandle) -> Result<CodeView, String> {
 
 /// Asks GitHub once whether the code has been approved. After an error the
 /// sign-in is still under way, and can be checked again.
-#[tauri::command]
-async fn check_sign_in(app: AppHandle) -> Result<SignInView, String> {
-    match with_plans(app, Plans::check_sign_in).await {
+fn check_sign_in(plans: &Plans) -> Result<SignInView, String> {
+    match plans.check_sign_in() {
         Ok(SignIn::Waiting(time)) => Ok(SignInView::Waiting {
             seconds: time.as_secs(),
         }),
@@ -235,79 +212,45 @@ async fn check_sign_in(app: AppHandle) -> Result<SignInView, String> {
     }
 }
 
-#[tauri::command]
-async fn cancel_sign_in(app: AppHandle) {
-    with_plans(app, Plans::cancel_sign_in).await;
-}
-
 /// Remembers which repository to use. The next update gets its plans.
-#[tauri::command]
-async fn choose_repository(app: AppHandle, repository: String) -> Result<(), String> {
-    with_plans(app, move |plans| plans.choose(&repository))
-        .await
+fn choose_repository(plans: &Plans, repository: &str) -> Result<(), String> {
+    plans
+        .choose(repository)
         .map_err(|reason| format!("Tatty couldn't remember that repository: {reason}."))
 }
 
 /// Deletes the sign-in and the plans from this device.
-#[tauri::command]
-async fn sign_out(app: AppHandle) -> View {
-    with_plans(app, |plans| {
-        let message = match plans.sign_out() {
-            Ok(()) => format!(
-                "You're signed out, and the plans are deleted from this {DEVICE}. \
-                 To end the sign-in on GitHub too, open your authorized apps there."
-            ),
-            Err(reason) => {
-                format!("Tatty couldn't delete everything from this {DEVICE}: {reason}.")
-            }
-        };
-        View {
-            message: Some(message),
-            ..view(plans, None)
-        }
-    })
-    .await
+fn sign_out(plans: &Plans) -> View {
+    let message = match plans.sign_out() {
+        Ok(()) => format!(
+            "You're signed out, and the plans are deleted from this {DEVICE}. \
+             To end the sign-in on GitHub too, open your authorized apps there."
+        ),
+        Err(reason) => format!("Tatty couldn't delete everything from this {DEVICE}: {reason}."),
+    };
+    View {
+        message: Some(message),
+        ..view(plans, None)
+    }
 }
 
-/// Opens one of GitHub's pages in the browser. The page in the window only names
-/// one. For the addresses in a document there is [`open_link`].
-#[tauri::command]
-async fn open_page(app: AppHandle, page: String) -> Result<(), String> {
-    let address = match page.as_str() {
-        "code" => app.state::<CodePage>().0.lock().unwrap().clone(),
-        "access" => Some(app.state::<Plans>().access_page()),
+/// The address of one of GitHub's pages. The page in the window only names one.
+fn page_address(plans: &Plans, code: &CodePage, page: &str) -> Option<String> {
+    match page {
+        "code" => code.0.lock().unwrap().clone(),
+        "access" => Some(plans.access_page()),
         "authorizations" => Some("https://github.com/settings/apps/authorizations".into()),
         _ => None,
-    };
-    open_on_github(&app, address)
-}
-
-/// Opens the page on GitHub where the person gives Tatty the access to a code
-/// repository that it lacks.
-#[tauri::command]
-async fn open_repository_access(app: AppHandle, repository: String) -> Result<(), String> {
-    let address = app.state::<Plans>().repository_access_page(&repository);
-    open_on_github(&app, address)
-}
-
-fn open_on_github(app: &AppHandle, address: Option<String>) -> Result<(), String> {
-    let address = address
-        .filter(|address| address.starts_with("https://github.com/"))
-        .ok_or("Tatty can't open that page.")?;
-    app.opener()
-        .open_url(address, None::<&str>)
-        .map_err(|reason| format!("Tatty couldn't open your browser: {reason}."))
-}
-
-/// Opens a link from a document in the browser. Only `https` addresses.
-#[tauri::command]
-async fn open_link(app: AppHandle, address: String) -> Result<(), String> {
-    if !plan_reader::is_web_address(&address) {
-        return Err("Tatty can't open that link.".into());
     }
-    app.opener()
-        .open_url(address, None::<&str>)
-        .map_err(|reason| format!("Tatty couldn't open your browser: {reason}."))
+}
+
+/// The address of a link in a document. Only `https` ones are opened.
+fn link_address(address: String) -> Result<String, String> {
+    if plan_reader::is_web_address(&address) {
+        Ok(address)
+    } else {
+        Err("Tatty can't open that link.".into())
+    }
 }
 
 /// Turns what is on this device, and how an update went, into what the page draws.
@@ -711,45 +654,4 @@ fn readable_date(date: &str) -> Option<String> {
     let day: u8 = parts.next()?.parse().ok()?;
     let month = MONTHS.get(month.checked_sub(1)?)?;
     Some(format!("{day} {month} {year}"))
-}
-
-/// Starts the app. Android calls this itself, and on a PC the program does.
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    let builder = tauri::Builder::default();
-    // First, because plugins start in this order and a second Tatty should stop
-    // before it does anything else. Android never opens a second one.
-    #[cfg(windows)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _folder| {
-        if let Some(window) = app.get_webview_window("main") {
-            // A window that is going away can't be brought to the front.
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
-    }));
-    builder
-        .plugin(tauri_plugin_opener::init())
-        .setup(|app| {
-            let copy = app.path().app_local_data_dir()?.join("plans");
-            app.manage(Plans::new(copy, Box::new(DeviceStore::new()?)));
-            app.manage(CodePage::default());
-            Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
-            plans,
-            read_feature,
-            update,
-            update_progress,
-            start_sign_in,
-            check_sign_in,
-            cancel_sign_in,
-            choose_repository,
-            sign_out,
-            open_page,
-            open_repository_access,
-            open_link
-        ])
-        .run(tauri::generate_context!())
-        .expect("Tatty could not start");
 }

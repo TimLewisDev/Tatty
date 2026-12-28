@@ -16,16 +16,17 @@ defaults:
 # The rule finds a job by its name, so no two workflows may share one, and a new
 # name has to be changed in the repository's settings too.
 jobs:
-  # Every package but the window, so a library added later is covered too.
+  # Every package. The window itself is only in the builds for Windows and Android.
   test-app:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - run: cargo fmt --check
-      - run: cargo clippy --locked --workspace --exclude tatty-desktop --all-targets -- -D warnings
-      - run: cargo test --locked --workspace --exclude tatty-desktop
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
 
   # Tatty Trial, a second app for a phone, to try a change before it is merged.
+  # trial.yml puts the newest one on a page that stays the same.
   android:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -80,8 +81,8 @@ jobs:
           archive: false
           if-no-files-found: error
 
-  # The real app, on the page that everyone downloads it from. Only this job may
-  # write to the repository, and only main can use the key in its environment.
+  # The real app, on the page that everyone downloads it from. No other job here
+  # may write to the repository, and only main can use the key in its environment.
   phone-app:
     if: github.event_name == 'push'
     needs: test-app

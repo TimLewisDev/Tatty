@@ -35,14 +35,27 @@ bash tools/test-skills.sh
 ```bash
 cd app
 cargo fmt --check
-cargo clippy --locked --workspace --exclude tatty-desktop --all-targets -- -D warnings
-cargo test --locked --workspace --exclude tatty-desktop
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
 ```
 
-`tatty-desktop` is the window. GitHub builds it for Windows, because a cloud
-thread can't. For every pull request it also builds Tatty Trial, a second app for
-Android. After a merge to `main` it publishes the real Android app on the release
-`phone-app`.
+The window itself is only built for Windows and Android. GitHub does that, because a
+cloud thread can't. For every pull request it also builds Tatty Trial, a second app for
+Android, and puts the newest one on the release `trial-app`. After a merge to `main` it
+publishes the real Android app on the release `phone-app`.
+
+### Checking what can be seen
+
+If a change can be seen in the app, check it yourself, as
+[Looking at the screens](docs/desktop-app.md#looking-at-the-screens) says, and put the
+pictures of what changed in the pull request, under "Checked by Claude".
+
+**A box under "For you to check" is only for what the pictures can't show:** what needs a
+real phone or PC, such as Back, flight mode or installing, and what needs the real
+sign-in, such as new permissions. The box links to the
+[page with the newest trial](https://github.com/TimLewisDev/Tatty/releases/tag/trial-app).
+Everything else is tried in the real app once, with the last unit of the feature. Plan
+the checks of a feature's units in the same way.
 
 ### Rules
 
