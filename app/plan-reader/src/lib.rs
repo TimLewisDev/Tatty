@@ -131,12 +131,18 @@ impl Status {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Feature {
     pub name: String,
+    /// What the skills call it: its identifier, or "project/feature" without one.
+    pub called: String,
     pub status: Status,
     pub links: Vec<Link>,
     /// How far its build is. Only a signed-off feature has any.
     pub progress: Option<Progress>,
+    /// The GitHub login of its owner, as written.
+    pub owner: Option<String>,
     /// The Claude Project that it belongs to. Only a draft or a signed-off feature has one.
     pub claude: Option<ClaudeProject>,
+    /// Whether a version of the plan waits for its second approval.
+    pub waits_for_approval: bool,
 }
 
 /// How a feature relates to another one.
@@ -208,12 +214,29 @@ impl Plan {
         }
     }
 
+    fn called(&self) -> String {
+        match identifier(&self.name) {
+            Some(identifier) => identifier.to_owned(),
+            None => format!("{}/{}", self.project, self.name),
+        }
+    }
+
+    /// The text of a line in the plan's header.
+    fn header(&self, name: &str) -> Option<&str> {
+        header_field(self.text.as_deref()?, name)
+    }
+
+    fn owner(&self) -> Option<String> {
+        let login = self.header("Owner")?.split_whitespace().next()?;
+        Some(login.to_owned())
+    }
+
     /// The Claude Project that the plan names, while the feature is unfinished.
     fn claude(&self) -> Option<ClaudeProject> {
         if !matches!(self.status, Status::Draft { .. } | Status::SignedOff { .. }) {
             return None;
         }
-        claude::project(header_field(self.text.as_deref()?, "Claude Project")?)
+        claude::project(self.header("Claude Project")?)
     }
 }
 
@@ -261,10 +284,15 @@ pub fn read_plans(root: &Path, pulls: &PullRequests) -> io::Result<Vec<Project>>
                 .iter()
                 .map(|plan| Feature {
                     name: plan.name.clone(),
+                    called: plan.called(),
                     status: plan.status.clone(),
                     links: links(plan, &all, pulls),
                     progress: progress::progress(plan, &all, pulls),
+                    owner: plan.owner(),
                     claude: plan.claude(),
+                    waits_for_approval: plan
+                        .header("Waiting for approval")
+                        .is_some_and(|line| !line.is_empty()),
                 })
                 .collect(),
         })
@@ -822,10 +850,13 @@ mod tests {
             name: project.into(),
             features: vec![Feature {
                 name: name.into(),
+                called: format!("{project}/{name}"),
                 progress: matches!(status, Status::SignedOff { .. }).then_some(Progress::NotSplit),
                 status,
                 links: Vec::new(),
+                owner: None,
                 claude: None,
+                waits_for_approval: false,
             }],
         };
         assert_eq!(
@@ -834,6 +865,39 @@ mod tests {
                 one("Attic", "Boxes", signed_off(Some("2025-03-14"))),
                 one("garden", "Watering", draft(Some("Scope"))),
                 one("Kitchen", "Recipes", draft(None)),
+            ]
+        );
+    }
+
+    #[test]
+    fn says_what_a_feature_is_called_whose_it_is_and_whether_it_waits() {
+        let root = TempFolder::new();
+        let waits =
+            "- **Waiting for approval:** [#7](https://example.com) · revision 2 · holds WU3";
+        root.plan(
+            "Garden",
+            "GDN-1 Beds",
+            &format!("Draft\n- **Owner:** Sam (before: robin until 2025-03-02)\n{waits}"),
+        );
+        root.plan("Garden", "GDN-2 Seeds", "Draft\n- **Owner:**\t sam");
+        // Below the header, the lines are examples.
+        root.plan(
+            "Garden",
+            "Watering",
+            &format!("Draft\n- **Owner:**\n\n## Notes\n- **Owner:** sam\n{waits}"),
+        );
+        let garden = read_plans(&root.0, &PullRequests::new()).unwrap().remove(0);
+        let found: Vec<_> = garden
+            .features
+            .iter()
+            .map(|f| (f.called.as_str(), f.owner.as_deref(), f.waits_for_approval))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("GDN-1", Some("Sam"), true),
+                ("GDN-2", Some("sam"), false),
+                ("Garden/Watering", None, false),
             ]
         );
     }

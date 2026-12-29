@@ -397,21 +397,24 @@ Below that are the lines that apply:
 
 **Click a unit's name** to open its section in the breakdown. **Open pull request** opens
 its page on GitHub in your browser. You tick the boxes and merge there, because Tatty
-only reads. **Open thread** opens [the thread that builds the unit](#opening-claude).
+only reads. **Open thread** opens
+[the thread that builds the unit](#opening-claude-and-handing-over).
 
-### Opening Claude
+### Opening Claude and handing over
 
-Buttons lead from an open feature to where Claude works on it. They open the page in your
+Buttons lead from an open feature to where Claude works on it. They open pages in your
 browser:
 
 | Button | Opens | Where it is |
 |---|---|---|
 | **Open project** | The Claude Project that the feature belongs to | At the top of what the feature opens with |
 | **Open planning thread** | The thread that plans it, for example to answer its questions | Beside **Open project** |
+| **Hand over** | [A message](#the-message-that-hands-a-feature-over) that lets a Claude Project carry on with the feature, and then the project | In the same row |
 | **Open thread** | The thread that builds the unit, or built it | At the unit, beside **Open pull request** |
 
-- The first two links come from [the line in the plan](plan-files.md#the-claude-project)
-  that names its Claude Project. Only drafts and signed-off features have these buttons.
+- The links to the project and to the planning thread come from
+  [the line in the plan](plan-files.md#the-claude-project) that names its Claude Project. Only drafts and signed-off features have these buttons and
+  **Hand over**.
 - A unit's link is the first one to a thread in the description of its pull request. Claude
   Projects puts it there.
 - **Without a link, its button is missing,** and everything else works as before. That is so
@@ -419,7 +422,41 @@ browser:
   another form than Claude's own counts as missing too.
 - **Only the person whose project it is can open the page.** Tatty shows the buttons at other
   people's features too, because it doesn't know whose they are.
-- If the browser can't be opened, a message above the text says so.
+- If the browser can't be opened, a message says so.
+
+#### The message that hands a feature over
+
+**Hand over** shows the message, and nothing is copied yet. **Copy and open** then copies it
+and opens the project. Paste it into the project's chat and send it. Tatty can't do that
+part, because Claude documents no link that fills in the message for a project.
+
+The message fits how far the feature is:
+
+| Handed to | When | Message |
+|---|---|---|
+| Its own project | A draft | `Carry on planning this feature: /tatty-plan ABC-4` |
+| Its own project | Signed off, and not split into units or without a go-ahead | `Split this feature into units, or ask me for the go-ahead: /tatty-breakdown ABC-4` |
+| Its own project | Signed off otherwise, also if the progress isn't known | `Continue: /tatty-build ABC-4` |
+| Another project | Any of these | `Move this feature here from my project "Recipe app", and carry on with it: /tatty-plan ABC-4, move it here` |
+
+A feature without an identifier is named as `<project>/<feature>`.
+
+**You can choose another project** to
+[move the feature there](project-setup.md#one-project-or-several). Tatty offers the projects
+that the drafts and signed-off plans of the same owner name, because it can't look up your
+projects. The feature's own comes first and is chosen, and the others follow by name. For
+one that isn't offered, write to it yourself, as described there.
+
+**Sometimes only its own project is offered,** and the dialog says why:
+
+| Shown | When |
+|---|---|
+| `It can move to another project once the approval is through.` | A version of the plan waits for its second approval, which moving would undo |
+| `It can move to another project once no unit is being built or waits to be merged.` | A unit has an open pull request. Its thread's questions would no longer reach the thread that plans the feature |
+| `It can move to another project once Tatty knows how far its units are.` | The progress isn't known or can't be read |
+
+If the message can't be copied, Tatty says so and doesn't open the project. The message stays
+there, so that you can select it and copy it yourself.
 
 ## It only reads
 
