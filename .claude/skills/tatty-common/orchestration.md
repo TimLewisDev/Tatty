@@ -51,7 +51,7 @@ missing.
 
 ## Git
 
-A product's plans are in the repository of the project whose name ends in `-plans`.
+A product's plans are in the Claude project's repository whose name ends in `-plans`.
 `plans-repo.sh` prints it and its checkout. If it stops, tell the engineer what it says,
 and save nothing.
 

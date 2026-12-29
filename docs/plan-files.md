@@ -19,8 +19,8 @@ any account or organization can own it. The plans for Tatty itself are in one ca
 
 The skills find it by that ending, among the repositories of the Claude project.
 [`plans-repo.sh`](../.claude/skills/tatty-common/scripts/plans-repo.sh) does this for
-all of them. If the project has no such repository, or more than one, Claude names what
-it found and saves nothing, because it can't tell which one you mean. A code repository
+all of them. If the Claude project has no such repository, or more than one, Claude
+names what it found and saves nothing, because it can't tell which one you mean. A code repository
 shouldn't have a name with that ending.
 
 ## The layout

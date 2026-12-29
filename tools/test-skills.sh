@@ -503,7 +503,7 @@ from() {
 	expect "$n" "$rc" in_dir "$d" env -u TATTY_PLANS_REPO bash "$PR" "$@"
 	[ "$(cat "$T/out")" = "$want" ] && ok "  and prints just that" || bad "  and prints just that" "$(cat "$T/out")"
 }
-none="plans-repo.sh: there is no plans repository in this project. Its name has to end in -plans; add it to the project's repositories"
+none="plans-repo.sh: there is no plans repository in this Claude project. Its name has to end in -plans; add it to the project's repositories"
 checkout "$B/recipe-app" https://github.com/kim/recipe-app.git; mkdir "$B/recipe-app/src"
 from "none, from the code" "$B/recipe-app" 2 "$none"
 from "none, from the folder around it" "$B" 2 "$none"
@@ -533,7 +533,7 @@ checkout "$B/same again" git@github.com:acme/recipe-app-plans.git
 from "the same one twice" "$B/recipe-app-plans" 0 "Acme/Recipe-App-PLANS	$B/recipe-app-plans"
 checkout "$B/chess" https://github.com/zoe/chess-plans.git
 git -C "$B/recipe-app-plans" remote set-url origin https://github.com/acme/recipe-app-plans
-from "more than one" "$B/recipe-app" 1 "plans-repo.sh: there is more than one plans repository: acme/recipe-app-plans, zoe/chess-plans. Keep one in this project"
+from "more than one" "$B/recipe-app" 1 "plans-repo.sh: there is more than one plans repository: acme/recipe-app-plans, zoe/chess-plans. Keep one in this Claude project"
 from "a folder's own, with more than one" "$B" 0 "$it" "$B/recipe-app-plans"
 expect "the variable wins" 0 in_dir "$B" env TATTY_PLANS_REPO=zoe/chess-plans bash "$PR"; has "  with its checkout" "$T/out" "zoe/chess-plans	$B/chess"
 expect "also for one that isn't here" 0 in_dir "$B" env TATTY_PLANS_REPO=acme/other bash "$PR"; has "  without a checkout" "$T/out" "acme/other	-"

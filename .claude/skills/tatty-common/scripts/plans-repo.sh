@@ -93,9 +93,9 @@ if [ -n "$want" ]; then
 elif [ ${#names[@]} -eq 1 ]; then
 	printf '%s\t%s\n' "${names[0]}" "${paths[0]}"
 elif [ ${#names[@]} -eq 0 ]; then
-	die "there is no plans repository in this project. Its name has to end in -plans; add it to the project's repositories"
+	die "there is no plans repository in this Claude project. Its name has to end in -plans; add it to the project's repositories"
 else
 	all=$(printf '%s\n' "${names[@]}" | sort | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }')
-	echo "plans-repo.sh: there is more than one plans repository: $all. Keep one in this project" >&2
+	echo "plans-repo.sh: there is more than one plans repository: $all. Keep one in this Claude project" >&2
 	exit 1
 fi
