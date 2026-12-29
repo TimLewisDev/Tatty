@@ -121,6 +121,7 @@ fn answer(app: &Shared, call: &Call) -> Result<Value, String> {
         "open_page" => value(crate::page_address(plans, page, &argument("page")?)),
         "open_repository_access" => value(plans.repository_access_page(&argument("repository")?)),
         "open_link" => value(crate::link_address(argument("address")?)?),
+        "installed_version" => value(app.updates.installed("0.1.1")),
         "find_new_version" => value(app.updates.find()?),
         "prepare_update" => value(true),
         "download_update" => {

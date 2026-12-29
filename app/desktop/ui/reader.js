@@ -13,8 +13,9 @@
  *   for the start of it. `at` is the name of a heading, an item, a row or a unit,
  *   and `below` is how far it is scrolled past. Without `at`, that is from the
  *   start. `under` is the name of the heading above it;
- * - `over` is what is open on top: "sections" for the list of sections, or else a
- *   code, which always starts with a capital or a sign;
+ * - `over` is what is open on top: "sections" for the list of sections, "hand-over"
+ *   for handing the feature over, or else a code, which always starts with a capital
+ *   or a sign;
  * - `beneath` is the `steps` of the document under that.
  */
 
@@ -31,14 +32,22 @@ const panelTitle = byId("panel-title");
 const panelSays = byId("panel-says");
 const panelFrom = byId("panel-from");
 const panelMessage = byId("panel-message");
+const handOver = byId("hand-over");
+const handOverProjects = byId("hand-over-projects");
+const handOverStays = byId("hand-over-stays");
+const handOverText = byId("hand-over-text");
+const handOverMessage = byId("hand-over-message");
 
 /** How long scrolling has to stop before the place is kept, in milliseconds. */
 const SCROLL_REST = 200;
 
+const NOT_COPIED =
+  "Tatty couldn't copy the message. Select it and copy it yourself, then open the project.";
+
 /**
  * The feature that was read last: `{ project, feature, documents, codes, progress,
  * claude, problem }`. Only a signed-off one has progress, and only an unfinished one whose
- * plan names its Claude Project has `claude`, the pages there.
+ * plan names its Claude Project has `claude`, the pages there and how to hand it over.
  * `outdated` is set when it has to be read again before it is used.
  */
 let opened = null;
@@ -46,6 +55,10 @@ let opened = null;
 let drawn = null;
 /** The same for the panel. */
 let drawnPanel = null;
+/** The same for handing over. */
+let drawnHandOver = null;
+/** The project that the feature is handed to: `{ name, address, message }`. */
+let receiver = null;
 /** The number of the newest reading. The answer of an older one is dropped. */
 let newestReading = 0;
 /** Starts the reading that is under way again. */
@@ -246,10 +259,15 @@ function drawProgress({ line, failure, unread, units }, codes) {
   return parts;
 }
 
-/** The buttons that open the feature's Claude Project and the thread that plans it. */
+/** The buttons that open the feature's Claude pages, and the one that hands it over. */
 function drawClaude({ project, thread }) {
   const buttons = [drawPageButton("Open project", project)];
   if (thread !== null) buttons.push(drawPageButton("Open planning thread", thread));
+  const give = element("button", "Hand over");
+  give.type = "button";
+  give.setAttribute("aria-haspopup", "dialog");
+  give.addEventListener("click", () => openOver("hand-over"));
+  buttons.push(give);
   const row = holding("div", buttons);
   row.className = "buttons";
   return row;
@@ -261,6 +279,54 @@ function drawPageButton(title, address) {
   button.type = "button";
   button.addEventListener("click", () => follow({ kind: "web", address }));
   return button;
+}
+
+/**
+ * Draws the projects that can get the feature, and the message for the chosen one. While
+ * it is open, that stays the same one if it is still there. Otherwise it is the first.
+ */
+function drawHandOver({ hand_over: receivers, stays }) {
+  const next = JSON.stringify([receivers, stays]);
+  if (handOver.open && drawnHandOver === next) return;
+  drawnHandOver = next;
+  const before = handOver.open ? receiver.address : null;
+  const chosen = receivers.find(({ address }) => address === before) ?? receivers[0];
+  const hadFocus = handOverProjects.contains(document.activeElement);
+  handOverProjects.replaceChildren(
+    ...(receivers.length > 1
+      ? receivers.map((one) => drawReceiver(one, one === chosen))
+      : [element("p", chosen.name)]),
+  );
+  if (hadFocus) (handOverProjects.querySelector(":checked") ?? byId("copy-and-open")).focus();
+  setText(handOverStays, stays ?? "");
+  chooseReceiver(chosen);
+}
+
+function drawReceiver(one, isChosen) {
+  const choice = document.createElement("input");
+  choice.type = "radio";
+  choice.name = "receiver";
+  choice.checked = isChosen;
+  choice.addEventListener("change", () => chooseReceiver(one));
+  return holding("label", [choice, element("span", one.name)]);
+}
+
+function chooseReceiver(one) {
+  receiver = one;
+  setText(handOverText, one.message);
+  setText(handOverMessage, "");
+}
+
+/** Copies before the browser opens, because that takes the focus away. */
+async function copyAndOpen() {
+  const { address, message: text } = receiver;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    say(NOT_COPIED);
+    return;
+  }
+  await follow({ kind: "web", address });
 }
 
 function drawUnit({ id, name, state, lines, left, address, thread }, codes) {
@@ -384,9 +450,10 @@ async function follow(to) {
   }
 }
 
-/** Shows a message where it can be seen: in the panel if that is open. */
+/** Shows a message where it can be seen: in the dialog that is open, if there is one. */
 function say(text) {
-  setText(panel.open ? panelMessage : readerMessage, text);
+  const inDialog = handOver.open ? handOverMessage : panelMessage;
+  setText(handOver.open || panel.open ? inDialog : readerMessage, text);
 }
 
 /**
@@ -400,7 +467,7 @@ function addEntry({ place, ...entry }) {
   history.pushState({ ...entry, steps, place: place ?? null }, "");
 }
 
-/** Opens the list of sections, or what a code says, on top of the document. */
+/** Opens something on top of the document. `over` says what, as in an entry. */
 function openOver(over) {
   keepPlace();
   const { state } = history;
@@ -416,6 +483,12 @@ function leaveOver() {
   if (over) history.go(beneath - steps);
 }
 
+/** The dialog that shows what is open on top. */
+function dialogFor(over) {
+  if (!over) return null;
+  return { sections, "hand-over": handOver }[over] ?? panel;
+}
+
 /** Shows what the current entry of the history says. */
 function showEntry() {
   // Whatever was still being read or kept was for another entry.
@@ -423,8 +496,10 @@ function showEntry() {
   newestReading++;
   startOver = null;
   const entry = history.state;
-  if (entry?.over !== "sections") sections.close();
-  if (!entry?.over || entry.over === "sections") panel.close();
+  const over = dialogFor(entry?.over);
+  for (const dialog of [sections, panel, handOver]) {
+    if (dialog !== over) dialog.close();
+  }
   if (!entry?.feature) {
     closeReader();
   } else if (
@@ -513,6 +588,11 @@ function showOpened(place) {
 
   if (entry.over === "sections") {
     if (!sections.open) sections.showModal();
+  } else if (entry.over === "hand-over") {
+    // After an update, the plan may name no project any more.
+    if (!claude) return leaveOver();
+    drawHandOver(claude);
+    if (!handOver.open) handOver.showModal();
   } else if (entry.over) {
     const definition = codes[entry.over];
     // After an update, nothing may explain the code any more.
@@ -565,7 +645,7 @@ function distanceTo(part) {
 function closeReader() {
   const hadFocus = reader.contains(document.activeElement);
   document.body.classList.remove("reading");
-  opened = drawn = drawnPanel = afterClosing = null;
+  opened = drawn = drawnPanel = drawnHandOver = receiver = afterClosing = null;
   featureName.textContent = "";
   setText(readerMessage, "");
   documentButtons.replaceChildren();
@@ -575,6 +655,10 @@ function closeReader() {
   panelSays.replaceChildren();
   panelFrom.textContent = "";
   setText(panelMessage, "");
+  handOverProjects.replaceChildren();
+  setText(handOverStays, "");
+  setText(handOverText, "");
+  setText(handOverMessage, "");
   if (hadFocus) openedFrom?.focus({ preventScroll: true });
 }
 
@@ -615,7 +699,10 @@ byId("back").addEventListener("click", () => history.back());
 openSections.addEventListener("click", () => openOver("sections"));
 byId("close-sections").addEventListener("click", () => sections.close());
 byId("close-panel").addEventListener("click", () => panel.close());
+byId("close-hand-over").addEventListener("click", () => handOver.close());
+byId("copy-and-open").addEventListener("click", copyAndOpen);
 // Close, Escape and a choice all end here. After Back, the entry of what was open
 // has been left already.
 sections.addEventListener("close", leaveOver);
 panel.addEventListener("close", leaveOver);
+handOver.addEventListener("close", leaveOver);

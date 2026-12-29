@@ -36,8 +36,9 @@ documents and the units to the list. From the list, it leaves the app.
 width, and the list scrolls together with the buttons above it. A tablet is higher,
 so it keeps both side by side.
 
-**The buttons that [open Claude](desktop-app.md#opening-claude)** lead to the Claude app, if
-it is installed and Android gives it such links. Otherwise the page opens in the browser.
+**The buttons that [open Claude](desktop-app.md#opening-claude-and-handing-over)** lead
+to the Claude app, if it is installed and Android gives it such links. Otherwise the page
+opens in the browser.
 
 **Every button is at least 44 pixels high,** so that a thumb hits it. The page knows
 that it is on a phone by the word `Android` in the browser's name for itself.
@@ -48,6 +49,10 @@ Tatty looks for a newer version of itself when it opens, when you come back to i
 you press **Refresh**. If there is one, a line above the list names it. **What's new** lists
 the changes since your version, the newest first, up to 30. If Tatty can't look, for
 example without a connection, it says nothing about it.
+
+**Your version stands beside the title,** such as `Version 0.1.205 · up to date`. Without
+`up to date`, there is a newer version, or Tatty couldn't look for one. Tatty Trial says
+`Trial version`, and compares itself with the newest trial.
 
 **Nothing is downloaded or installed until you press Update.** Then:
 

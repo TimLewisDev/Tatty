@@ -20,6 +20,7 @@ fn main() {
         "open_page",
         "open_repository_access",
         "open_link",
+        "installed_version",
         "find_new_version",
         "prepare_update",
         "download_update",

@@ -77,14 +77,18 @@ Plan and build a feature in the same project, so that a building thread's questi
 reaches the thread that planned it. The plan names that project, and in your other projects
 Claude tells you where the feature is instead of working on it.
 
-**To move a feature to another of your projects,** say this there, with the feature's
-identifier: `/tatty-plan ABC-4, move it here`. Claude carries on where the feature stands,
-and from then on its units and their questions belong to that project. You stay the plan's
-owner. The other project needs the same `tatty-plans` repository, and the one being built.
+**To move a feature to another of your projects,** open the feature in Tatty's app, press
+[**Hand over**](desktop-app.md#the-message-that-hands-a-feature-over) and choose the project.
+Then paste the message into that project's chat. If the app doesn't offer the project, for
+example because it is new and no unfinished plan names it yet, write there yourself, with the
+feature's identifier: `/tatty-plan ABC-4, move it here`. Claude carries on where the feature
+stands, and from then on its units and their questions belong to that project. You stay the
+plan's owner. The other project needs the same `tatty-plans` repository, and the one being
+built.
 
 A feature can't move while one of its units has an open pull request, or while a version of
-its plan waits for a second approval. Claude then tells you what it waits for, and changes
-nothing.
+its plan waits for a second approval. The app then offers only the feature's own project
+and says why, and Claude tells you what it waits for and changes nothing.
 
 ### Automatic merging
 

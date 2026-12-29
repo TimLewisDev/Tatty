@@ -23,6 +23,7 @@ async function walkUpdate({ page, github, opened, picture }) {
   github.build = 180;
   await button("Refresh").click();
   await says("Tatty 0.1.180 is ready.");
+  await page.locator("#version").getByText("Version 0.1.1", { exact: true }).waitFor();
   await picture("new-version");
   const summary = section.locator("summary");
   assert.ok((await summary.boundingBox()).height >= 44);
@@ -130,7 +131,7 @@ async function walkClaude({ page, github, opened, picture }, device) {
   // The feature moves to another project while it is open.
   github.moved = true;
   if (device === "phone") {
-    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await comeBack(page);
   } else {
     await button("Refresh").click();
   }
@@ -255,6 +256,113 @@ async function walkSwitch({ page, github, opened, picture }, device) {
   assert.equal(await page.locator("#message").textContent(), "");
 }
 
+/** What Tatty does when the person comes back to it on a phone. */
+function comeBack(page) {
+  return page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+}
+
+/** Looks at handing over GDN-1, which has units that are being built. */
+async function walkStaying({ page, picture }) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const dialog = page.locator("#hand-over");
+  await button("Hand over").click();
+  await dialog.getByText("Garden", { exact: true }).waitFor();
+  const reason = "It can move to another project once no unit is being built or waits to be merged.";
+  await dialog.getByText(reason, { exact: true }).waitFor();
+  assert.equal(await dialog.getByRole("radio").count(), 0);
+  assert.equal(await page.locator("#hand-over-text").textContent(), "Continue: /tatty-build GDN-1");
+  await picture("hand-over-stays");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+}
+
+/** Hands GDN-3 over, to its own project and to that of GDN-1. */
+async function walkHandOver({ page, github, opened, picture }, device) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const claude = "https://claude.ai/code/project";
+  const dialog = page.locator("#hand-over");
+  const project = (name) => dialog.getByRole("radio", { name, exact: true });
+  const shown = () => page.locator("#hand-over-text").textContent();
+  const copied = () => page.evaluate(() => navigator.clipboard.readText());
+  const own = "Carry on planning this feature: /tatty-plan GDN-3";
+  const move =
+    'Move this feature here from my project "Weather", and carry on with it: ' +
+    "/tatty-plan GDN-3, move it here";
+  const copyAndOpen = async (message, address) => {
+    const pages = opened.length;
+    assert.equal(await shown(), message);
+    await button("Copy and open").click();
+    await until(() => opened.length > pages);
+    assert.equal(opened.at(-1), address);
+    assert.equal(await copied(), message);
+  };
+
+  await button("Hand over").click();
+  await dialog.waitFor();
+  assert.ok(await project("Weather").isChecked());
+  assert.equal(await dialog.getByRole("radio").count(), 2);
+  assert.equal(await page.locator("#hand-over-stays").textContent(), "");
+  if (device === "phone") {
+    for (const choice of await dialog.locator("label").all()) {
+      assert.ok((await choice.boundingBox()).height >= 44, "A project is too low for a thumb");
+    }
+  }
+  await picture("hand-over");
+  await copyAndOpen(own, `${claude}/chan_weather`);
+
+  // Choosing only changes the message.
+  const pages = opened.length;
+  await dialog.getByText("Garden", { exact: true }).click();
+  assert.equal(await shown(), move);
+  assert.equal(await copied(), own);
+  assert.equal(opened.length, pages);
+  await picture("hand-over-move");
+  await copyAndOpen(move, `${claude}/chan_shed`);
+
+  // Copying fails, once.
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => {
+      delete navigator.clipboard.writeText;
+      throw new Error("made up");
+    };
+  });
+  await project("Weather").click();
+  const before = opened.length;
+  await button("Copy and open").click();
+  const failed =
+    "Tatty couldn't copy the message. Select it and copy it yourself, then open the project.";
+  await dialog.getByText(failed, { exact: true }).waitFor();
+  assert.equal(await copied(), move);
+  assert.equal(opened.length, before);
+  await picture("not-copied");
+  // It can be selected by hand.
+  await page.locator("#hand-over-text").click({ clickCount: 3 });
+  assert.equal(await page.evaluate(() => getSelection().toString().trim()), own);
+
+  if (device === "phone") {
+    // GDN-1 moves while its project is chosen here, so that one is gone.
+    await project("Garden").click();
+    github.moved = false;
+    await comeBack(page);
+    await page.locator("#hand-over input:checked + span", { hasText: "Weather" }).waitFor();
+    assert.equal(await shown(), own);
+    await project("Garden").click();
+    await copyAndOpen(move, `${claude}/chan_garden`);
+  }
+
+  // As a phone's own Back does.
+  await page.goBack();
+  await dialog.waitFor({ state: "hidden" });
+  await button("Hand over").waitFor();
+  // Opened again, it starts with its own project.
+  await button("Hand over").click();
+  assert.ok(await project("Weather").isChecked());
+  assert.equal(await shown(), own);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await button("Hand over").waitFor();
+}
+
 async function walk(tatty, device) {
   const { page, github, opened, picture } = tatty;
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -263,7 +371,15 @@ async function walk(tatty, device) {
     page.locator("#projects button", { has: page.locator(`span:first-child:text-is("${name}")`) });
   const heading = (name) => page.locator("#page").getByRole("heading", { name });
 
+  const version = (text) => page.locator("#version").getByText(text, { exact: true }).waitFor();
+
   await says("Sign in to GitHub to see your plans.");
+  // Nothing is published yet, so there is nothing to compare it with.
+  await version("Version 0.1.1");
+  github.build = 1;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  // Only a phone looks for a newer version.
+  if (device === "phone") await version("Version 0.1.1 · up to date");
   await picture("signed-out");
 
   await button("Sign in").click();
@@ -302,6 +418,7 @@ async function walk(tatty, device) {
   await picture("units");
   await button("Open pull request").first().click();
   await until(() => opened.at(-1) === "https://github.com/acme/garden/pull/1");
+  await walkStaying(tatty);
   await walkClaude(tatty, device);
   await page.locator("#page").getByText("The list is shown").click();
   await heading("WU2 — The list is shown").waitFor();
@@ -345,6 +462,7 @@ async function walk(tatty, device) {
   assert.equal(opened.at(-1), "https://claude.ai/code/project/chan_weather");
   assert.equal(await button("Open planning thread").count(), 0);
   await picture("draft");
+  await walkHandOver(tatty, device);
   await button("Back").click();
   await feature("GDN-2 Watering plan").click();
   await page.locator("#feature-name").getByText("GDN-2 Watering plan").waitFor();
@@ -364,6 +482,7 @@ async function walk(tatty, device) {
   github.offline = true;
   await button("Refresh").click();
   await page.locator("#message").getByText("Tatty can't reach GitHub.").waitFor();
+  await version("Version 0.1.1");
   await picture("offline");
 
   await button("Sign out").click();
@@ -373,7 +492,7 @@ async function walk(tatty, device) {
   // It also looks for a new version when nobody is signed in, but not on a PC.
   github.offline = false;
   github.build = 180;
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await comeBack(page);
   if (device === "phone") {
     await says("Tatty 0.1.180 is ready.");
   } else {

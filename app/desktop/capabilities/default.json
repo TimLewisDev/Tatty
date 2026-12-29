@@ -19,6 +19,7 @@
     "allow-open-page",
     "allow-open-repository-access",
     "allow-open-link",
+    "allow-installed-version",
     "allow-find-new-version",
     "allow-prepare-update",
     "allow-download-update",
