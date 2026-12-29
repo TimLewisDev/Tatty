@@ -56,9 +56,9 @@ A pull request names its unit on a line "Tatty-Unit: <identifier> <unit>
 r<revision>". For a feature whose folder has no identifier in its name,
 "Tatty-Unit: <project>/<folder> <unit> r<revision>" counts as well.
 
-Everything is read from GitHub with gh, never from a local copy. The plans
-repository is tatty-plans, owned by the owner of the repository this script is
-in. Set TATTY_PLANS_REPO=<owner>/<name> to use another.
+Everything is read from GitHub with gh, never from a local copy. plans-repo.sh
+says which plans repository is meant: the one checked out here whose name ends in
+-plans. Set TATTY_PLANS_REPO=<owner>/<name> to use another.
 
 With TATTY_UNITS_ALONE=1, no other feature is looked up. A unit that names one is
 then waiting until it is merged, and no line says what for. This script runs
@@ -82,14 +82,8 @@ case "$1" in
 	*) [[ $1 =~ ^$ID$ ]] || usage ;;
 esac
 
-plans=${TATTY_PLANS_REPO:-}
-if [ -z "$plans" ]; then
-	url=$(git -C "$(dirname "$0")" remote get-url origin 2>/dev/null) ||
-		die "can't tell who owns this repository; set TATTY_PLANS_REPO=<owner>/<name>"
-	owner=$(printf '%s\n' "$url" | sed 's#/*$##; s#/[^/]*$##; s#.*[/:]##')
-	[ -n "$owner" ] || die "can't tell who owns this repository; set TATTY_PLANS_REPO=<owner>/<name>"
-	plans="$owner/tatty-plans"
-fi
+plans=$(bash "$(dirname "$0")/plans-repo.sh" 2>&1) || die "${plans#plans-repo.sh: }"
+plans=${plans%%$'\t'*}
 
 # url_path <path>: percent-encoded, slashes kept
 url_path() {

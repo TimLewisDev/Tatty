@@ -51,6 +51,10 @@ missing.
 
 ## Git
 
+A product's plans are in the repository of the project whose name ends in `-plans`.
+`plans-repo.sh` prints it and its checkout. If it stops, tell the engineer what it says,
+and save nothing.
+
 A thread **may**, without asking: push to its own branch, open pull requests from it
 and edit them; save plans to `main` of the plans repository, only through
 `save-plan.sh`, `ship-plan.sh` and `approval.sh`; and, once the owner has dropped a

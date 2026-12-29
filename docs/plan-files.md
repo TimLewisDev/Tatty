@@ -1,18 +1,32 @@
 # Plan files
 
-Tatty keeps its plans in a private repository called `tatty-plans`, apart from
+Tatty keeps a product's plans in a private repository of their own, apart from
 the code. This page describes what is in it, what each file may be used for, and
 which script writes it. [How Tatty's skills work](skills.md) describes the
 process around the files.
 
 Plans have a repository of their own because the code may be public while the
-plans are private, and because one place then holds the plans of every project.
+plans are private, and because one place then holds all the plans of the product,
+also if its code is in several repositories.
 The files are plain Markdown, so GitHub, Obsidian or any editor can show them.
+
+## One repository for each product
+
+Each product has its own plans repository, so that only the people who work on the
+product can read its plans. Its name ends in `-plans`, such as `recipe-app-plans`, and
+any account or organization can own it. The plans for Tatty itself are in one called
+`tatty-plans`.
+
+The skills find it by that ending, among the repositories of the Claude project.
+[`plans-repo.sh`](../.claude/skills/tatty-common/scripts/plans-repo.sh) does this for
+all of them. If the project has no such repository, or more than one, Claude names what
+it found and saves nothing, because it can't tell which one you mean. A code repository
+shouldn't have a name with that ending.
 
 ## The layout
 
 ```text
-tatty-plans/
+recipe-app-plans/
   Recipe app/                              a project
     Ideas.md                               its ideas for later
     Settings.md                            whether its plans need a second approval
@@ -153,7 +167,7 @@ scripts stop with an error and don't take it as off.
 While a version waits, the plan on `main` has a line that links its pull request:
 
 ```markdown
-- **Waiting for approval:** [#12](https://github.com/acme/tatty-plans/pull/12) · revision 2 · holds WU3, WU5
+- **Waiting for approval:** [#12](https://github.com/acme/recipe-app-plans/pull/12) · revision 2 · holds WU3, WU5
 ```
 
 - **A new plan** stays a `Draft` on `main`, and its Status says that it waits for
@@ -166,7 +180,7 @@ Once it is approved, the version replaces the plan on `main`, and a new line und
 time, the revision, the pull request and the commit that was approved:
 
 ```markdown
-- **Approved by:** kim, 2026-03-05T10:15:00Z, revision 2, [#12](https://github.com/acme/tatty-plans/pull/12) at `1a2b3c4`
+- **Approved by:** kim, 2026-03-05T10:15:00Z, revision 2, [#12](https://github.com/acme/recipe-app-plans/pull/12) at `1a2b3c4`
 ```
 
 [How the second approval works](skills.md#the-second-approval) has the reasons.
@@ -227,6 +241,7 @@ itself with `-h`.
 | `assemble.sh` | Puts a long document together from its parts in `.tt/` |
 | `approval.sh` | A project's `Settings.md`, and a version of a plan that was approved on GitHub, with a line in its header on who approved it. It checks the approval first, and saves through `save-plan.sh` |
 | `plan-check.sh` | Nothing. It checks a finished plan for what a script can see, such as a step without a check |
+| `plans-repo.sh` | Nothing. It finds the plans repository of the Claude project, for the skills and the other scripts |
 | `units.sh` | Nothing. It reads the breakdown and the pull requests from GitHub, and prints where each unit stands |
 | `features.sh` | Nothing. It reads the plans from `main`, apart from one that is being checked before it is saved, and finds features that change the same files and links that lead nowhere. It also lists who waits for a feature, and prints an overview |
 

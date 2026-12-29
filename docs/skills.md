@@ -13,7 +13,7 @@ them from every repository in its project, so there is nothing to install.
 
 | Step | Skill | What comes out |
 |---|---|---|
-| Plan | [`tatty-plan`](../.claude/skills/tatty-plan/SKILL.md) | A signed-off plan in the private `tatty-plans` repository |
+| Plan | [`tatty-plan`](../.claude/skills/tatty-plan/SKILL.md) | A signed-off plan in the product's private [plans repository](plan-files.md#one-repository-for-each-product) |
 | Split | [`tatty-breakdown`](../.claude/skills/tatty-breakdown/SKILL.md) | A breakdown: units that are one pull request each, and what each waits for |
 | Build | [`tatty-build`](../.claude/skills/tatty-build/SKILL.md) | One pull request for each unit |
 | Ship | `tatty-build`, after the last merge | The plan cut to a short record |
@@ -138,7 +138,7 @@ how to turn it on, and what the approver does.
 - **What it covers.** Exactly the version that was approved. Any later edit of that
   version needs a new approval. The approver's remarks go to the owner, who decides
   what comes of them.
-- **It happens on GitHub,** on a pull request in `tatty-plans`, because a Claude
+- **It happens on GitHub,** on a pull request in the plans repository, because a Claude
   Project belongs to one person and can't be shared. The approver couldn't answer in
   the owner's thread.
 - **Claude saves the approved version, and nobody merges it.** A merge button checks
@@ -150,7 +150,7 @@ how to turn it on, and what the approver does.
   second look. This is meant for teams of up to about ten people. Larger ones can use
   it too.
 - **It is an agreement, not a lock.** The scripts keep to it, but GitHub doesn't
-  enforce it: anyone who can write to `tatty-plans` can still change `main` by hand.
+  enforce it: anyone who can write to the plans repository can still change `main` by hand.
   GitHub can protect a branch of a private repository only on a paid plan, and Tatty
   doesn't ask for one.
 

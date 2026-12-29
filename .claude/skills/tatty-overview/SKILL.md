@@ -20,7 +20,8 @@ Answers in one message. **Save nothing, change nothing and start nothing**, also
 when something looks ready or wrong: say it, and name the skill that deals with it.
 
 `<scripts>` is `${CLAUDE_SKILL_DIR}/../tatty-common/scripts`, and `<plans>` is the
-checkout of the plans repository, `tatty-plans`.
+checkout that `bash "<scripts>/plans-repo.sh"` prints. If that stops, say what it says,
+and stop too.
 
 ## 1. Read
 
