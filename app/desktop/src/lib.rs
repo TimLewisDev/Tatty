@@ -18,8 +18,8 @@ use std::time::UNIX_EPOCH;
 
 use github_plans::{Plans, Problem, RepositoryProblem, SignIn, Updated};
 use plan_reader::{
-    Checks, Conflict, FeatureDocuments, FeatureProgress, Link, LinkKind, Other, Progress, Project,
-    PullRequests, Status, Unit, UnitState, Wait,
+    Checks, ClaudeProject, Conflict, FeatureDocuments, FeatureProgress, Link, LinkKind, Other,
+    Progress, Project, PullRequests, Status, Unit, UnitState, Wait,
 };
 use serde::Serialize;
 
@@ -71,6 +71,17 @@ struct OpenedView {
     documents: FeatureDocuments,
     /// How far its build is, if it is signed off.
     progress: Option<OpenedProgressView>,
+    /// Where it is planned, if it isn't finished and its plan says so.
+    claude: Option<ClaudeView>,
+}
+
+/// The pages of Claude that belong to a feature.
+#[derive(Serialize)]
+struct ClaudeView {
+    /// The page of the project.
+    project: String,
+    /// The page of the planning thread.
+    thread: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -98,6 +109,8 @@ struct UnitView {
     left: Vec<String>,
     /// The page of its pull request.
     address: Option<String>,
+    /// The page of the thread that builds it.
+    thread: Option<String>,
 }
 
 /// Why pull requests couldn't be read, by repository.
@@ -373,17 +386,27 @@ fn open(
     };
     // All of them, because a unit can wait for another feature.
     let projects = plan_reader::read_plans(folder, pulls)?;
-    let progress = projects
+    let found = projects
         .iter()
         .filter(|found| found.name == project)
         .flat_map(|found| &found.features)
-        .find(|found| found.name == feature)
-        .and_then(|found| found.progress.as_ref())
-        .map(|progress| opened_progress_view(progress, &projects, problems));
+        .find(|found| found.name == feature);
     Ok(Some(OpenedView {
         documents,
-        progress,
+        progress: found
+            .and_then(|found| found.progress.as_ref())
+            .map(|progress| opened_progress_view(progress, &projects, problems)),
+        claude: found
+            .and_then(|found| found.claude.as_ref())
+            .map(claude_view),
     }))
+}
+
+fn claude_view(project: &ClaudeProject) -> ClaudeView {
+    ClaudeView {
+        project: project.address.clone(),
+        thread: project.planning_thread.clone(),
+    }
 }
 
 /// Why the plans on this device can't be read.
@@ -592,6 +615,7 @@ fn unit_view(unit: &Unit, units: &[Unit], projects: &[Project]) -> UnitView {
             _ => Vec::new(),
         },
         address: unit.address.clone(),
+        thread: unit.thread.clone(),
     }
 }
 
@@ -656,4 +680,52 @@ fn readable_date(date: &str) -> Option<String> {
     let day: u8 = parts.next()?.parse().ok()?;
     let month = MONTHS.get(month.checked_sub(1)?)?;
     Some(format!("{day} {month} {year}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    const PROJECT: &str = "https://claude.ai/code/project/chan_1";
+    const THREAD: &str = "https://claude.ai/code/project/chan_1?thread=cmsg_1";
+
+    #[test]
+    fn only_an_unfinished_feature_with_the_line_leads_to_claude() {
+        let root = std::env::temp_dir().join(format!("tatty-desktop-{}", std::process::id()));
+        let line =
+            format!("- **Claude Project:** [Garden]({PROJECT}) · [planning thread]({THREAD})");
+        for (name, status, line) in [
+            ("draft", "Draft · **Stage:** Scope", line.as_str()),
+            ("signed", "Signed off 2025-03-14", &line),
+            ("shipped", "Shipped 2025-03-14", &line),
+            ("dropped", "Dropped 2025-03-14", &line),
+            ("unknown", "Paused", &line),
+            ("without", "Draft", ""),
+        ] {
+            let folder = root.join("Garden").join(name);
+            fs::create_dir_all(&folder).unwrap();
+            let text = format!("# Beds\n\n- **Status:** {status}\n{line}\n");
+            fs::write(folder.join(format!("{name} - Tech Plan.md")), text).unwrap();
+        }
+        let found = [
+            "draft", "signed", "shipped", "dropped", "unknown", "without",
+        ]
+        .map(|name| {
+            let opened = open(
+                &root,
+                "Garden",
+                name,
+                &PullRequests::new(),
+                &Problems::new(),
+            );
+            let claude = opened.unwrap().unwrap().claude;
+            claude.map(|claude| (claude.project, claude.thread))
+        });
+        fs::remove_dir_all(&root).unwrap();
+
+        let pages = Some((PROJECT.to_owned(), Some(THREAD.to_owned())));
+        assert_eq!(found, [pages.clone(), pages, None, None, None, None]);
+    }
 }

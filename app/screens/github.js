@@ -1,6 +1,8 @@
 // Stands in for GitHub, with a made-up account, made-up plans and made-up pull requests.
 
+const fs = require("node:fs");
 const http = require("node:http");
+const os = require("node:os");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
@@ -15,7 +17,8 @@ const PULLS = [
     open: true,
     left: ["Open the list → every seed has its bed", "Make the window narrow → no name is cut off"],
   },
-  { label: "GDN-1 WU3 r1", open: true, failed: ["test-app", "Links"] },
+  // The only one that doesn't link its thread.
+  { label: "GDN-1 WU3 r1", linked: false, open: true, failed: ["test-app", "Links"] },
   { label: "GDN-1 WU4 r1", open: true, draft: true, running: true },
   { label: "GDN-1 WU5 r1", open: true, byItself: true, running: true },
 ];
@@ -39,8 +42,12 @@ function aboutBuild(build) {
 
 const repository = { id: 1 };
 
-function pull({ label, open = false, draft = false, byItself = false, left = [] }, index) {
+function pull(given, index) {
+  const { label, linked = true, open = false, draft = false, byItself = false, left = [] } = given;
   const number = index + 1;
+  // As Claude Projects writes it.
+  const thread = `https://claude.ai/code/project/chan_garden?thread=cmsg_wu${number}`;
+  const by = linked ? `_Requested by **Sam** · [project thread](${thread})_\n\n` : "";
   const boxes = left.map((box) => `- [ ] ${box}`).join("\n");
   return {
     number,
@@ -49,7 +56,7 @@ function pull({ label, open = false, draft = false, byItself = false, left = [] 
     draft,
     html_url: `https://github.com/acme/garden/pull/${number}`,
     updated_at: `2026-03-0${number}T09:00:00Z`,
-    body: `Tatty-Unit: ${label}\n\n## For you to check\n\n${boxes}`,
+    body: `${by}Tatty-Unit: ${label}\n\n## For you to check\n\n${boxes}`,
     auto_merge: byItself ? {} : null,
     mergeable: true,
     head: { sha: String(number).repeat(40), repo: repository },
@@ -65,10 +72,28 @@ function checkRuns({ failed = [], running = false }) {
   return runs;
 }
 
+/** The archive of the plans. In a moved one, GDN-1 belongs to another Claude Project. */
+function archive(moved) {
+  const pack = (folder) =>
+    execFileSync("tar", ["-czf", "-", "-C", path.dirname(folder), path.basename(folder)]);
+  if (!moved) return pack(PLANS);
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tatty-moved-"));
+  try {
+    const copy = path.join(folder, "plans");
+    fs.cpSync(PLANS, copy, { recursive: true });
+    const plan = path.join(copy, "Garden", "GDN-1 Seed list", "GDN-1 Seed list - Tech Plan.md");
+    fs.writeFileSync(plan, fs.readFileSync(plan, "utf8").replaceAll("chan_garden", "chan_shed"));
+    return pack(copy);
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 /**
  * Starts it. What it answers depends on these, which can be changed at any time:
  * - `approved`: the code has been entered;
  * - `plans`: the repositories with plans that Tatty may read;
+ * - `moved`: the plans have a newer commit, in which GDN-1 has moved to another project;
  * - `offline`: no request gets an answer;
  * - `build`: the build of the app that is published, or `null` if none is;
  * - `broken`: the published app is cut short;
@@ -80,6 +105,7 @@ async function startGitHub() {
   const github = {
     approved: false,
     plans: [],
+    moved: false,
     offline: false,
     build: null,
     broken: false,
@@ -117,10 +143,8 @@ async function startGitHub() {
       }));
       return { repositories };
     }
-    if (pathname.endsWith("/commits/main")) return "a".repeat(40);
-    if (pathname.includes("/tarball/")) {
-      return execFileSync("tar", ["-czf", "-", "-C", path.dirname(PLANS), path.basename(PLANS)]);
-    }
+    if (pathname.endsWith("/commits/main")) return (github.moved ? "b" : "a").repeat(40);
+    if (pathname.includes("/tarball/")) return archive(github.moved);
     if (garden === "pulls") return searchParams.get("page") === "1" ? PULLS.map(pull) : [];
     const one = garden?.match(/^pulls\/(\d+)$/);
     if (one) return pull(PULLS[one[1] - 1], one[1] - 1);

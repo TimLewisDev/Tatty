@@ -53,7 +53,7 @@ pub(crate) struct Kept {
 pub(crate) type Progress = BTreeMap<String, Kept>;
 
 /// The version of the form in which the progress is written.
-const PROGRESS_FORMAT: u32 = 1;
+const PROGRESS_FORMAT: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 struct ProgressFile<T> {
@@ -385,7 +385,7 @@ mod tests {
 
         let file = copy.root.join("progress.json");
         let text = fs::read_to_string(&file).unwrap();
-        for other in [&text.replace("\"format\": 1", "\"format\": 2"), "{", ""] {
+        for other in [&text.replace("\"format\": 2", "\"format\": 1"), "{", ""] {
             assert_ne!(other, text);
             fs::write(&file, other).unwrap();
             assert!(copy.progress().is_empty());

@@ -37,7 +37,8 @@ const SCROLL_REST = 200;
 
 /**
  * The feature that was read last: `{ project, feature, documents, codes, progress,
- * problem }`. Only a signed-off one has progress.
+ * claude, problem }`. Only a signed-off one has progress, and only an unfinished one whose
+ * plan names its Claude Project has `claude`, the pages there.
  * `outdated` is set when it has to be read again before it is used.
  */
 let opened = null;
@@ -245,7 +246,24 @@ function drawProgress({ line, failure, unread, units }, codes) {
   return parts;
 }
 
-function drawUnit({ id, name, state, lines, left, address }, codes) {
+/** The buttons that open the feature's Claude Project and the thread that plans it. */
+function drawClaude({ project, thread }) {
+  const buttons = [drawPageButton("Open project", project)];
+  if (thread !== null) buttons.push(drawPageButton("Open planning thread", thread));
+  const row = holding("div", buttons);
+  row.className = "buttons";
+  return row;
+}
+
+/** A button that opens a page in the browser. */
+function drawPageButton(title, address) {
+  const button = element("button", title);
+  button.type = "button";
+  button.addEventListener("click", () => follow({ kind: "web", address }));
+  return button;
+}
+
+function drawUnit({ id, name, state, lines, left, address, thread }, codes) {
   // Only a code that something explains leads to a section.
   const section = Object.hasOwn(codes, id) ? codes[id] : null;
   const open = () => openDocument(section.document, { at: section.place, below: 0 });
@@ -258,11 +276,13 @@ function drawUnit({ id, name, state, lines, left, address }, codes) {
     const boxes = holding("ul", left.map((text) => element("li", text)));
     parts.push(drawLine("For you to check:"), boxes);
   }
-  if (address !== null) {
-    const button = element("button", "Open pull request");
-    button.type = "button";
-    button.addEventListener("click", () => follow({ kind: "web", address }));
-    parts.push(holding("div", [button]));
+  const buttons = [];
+  if (address !== null) buttons.push(drawPageButton("Open pull request", address));
+  if (thread !== null) buttons.push(drawPageButton("Open thread", thread));
+  if (buttons.length) {
+    const row = holding("div", buttons);
+    row.className = "buttons";
+    parts.push(row);
   }
   return named(holding("li", parts), id);
 }
@@ -307,9 +327,9 @@ async function read(project, feature, show) {
     returnToList(`${feature} isn't in your plans any more.`);
     return;
   }
-  const { documents = [], codes = {}, progress = null } = found ?? {};
+  const { documents = [], codes = {}, progress = null, claude = null } = found ?? {};
   const outdated = problem !== null;
-  opened = { project, feature, documents, codes, progress, problem, outdated };
+  opened = { project, feature, documents, codes, progress, claude, problem, outdated };
   show();
 }
 
@@ -424,7 +444,7 @@ function showEntry() {
  * Without a place, the reader keeps the one they are at.
  */
 function showOpened(place) {
-  const { project, feature, documents, codes, progress, problem } = opened;
+  const { project, feature, documents, codes, progress, claude, problem } = opened;
   let entry = history.state;
   if (entry.view && !progress && !problem) {
     // It isn't signed off any more.
@@ -440,6 +460,9 @@ function showOpened(place) {
   }
 
   const shownProgress = entry.view ? progress : null;
+  const first = firstView(opened);
+  const isFirst = entry.view === first.view && entry.document === first.document;
+  const shownClaude = isFirst ? claude : null;
 
   document.body.classList.add("reading");
   const titles = documents.map(({ title }) => title);
@@ -449,7 +472,7 @@ function showOpened(place) {
     view: entry.view,
     document: entry.document,
     bar: JSON.stringify([feature, progress !== null, titles, entry.view, entry.document]),
-    text: JSON.stringify([problem, shownProgress ? [progress, codes] : shown]),
+    text: JSON.stringify([problem, shownClaude, shownProgress ? [progress, codes] : shown]),
   };
   if (drawn?.bar !== next.bar) {
     featureName.textContent = feature;
@@ -474,6 +497,7 @@ function showOpened(place) {
     }
     const hadFocus = page.contains(document.activeElement);
     page.replaceChildren(
+      ...(shownClaude ? [drawClaude(shownClaude)] : []),
       ...(shownProgress
         ? drawProgress(shownProgress, codes)
         : (shown?.content.parts ?? []).map(drawPart)),

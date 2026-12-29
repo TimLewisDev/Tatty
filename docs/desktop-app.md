@@ -15,7 +15,7 @@ The code is in [`app/`](../app), a Rust workspace with three packages:
 
 | Package | Does |
 |---|---|
-| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, puts them in order, and works out how they relate. Reads a feature's documents into parts, works out where their links lead, and finds what each code such as `R12` says. Reads how a feature is split into units, and which unit a pull request names, and works out where each unit stands |
+| [`plan-reader`](../app/plan-reader/src/lib.rs) | Finds the features in a folder, reads each status, puts them in order, and works out how they relate. Reads a feature's documents into parts, works out where their links lead, and finds what each code such as `R12` says. Reads how a feature is split into units, and which unit a pull request names, and works out where each unit stands. Finds the links to Claude in both |
 | [`github-plans`](../app/github-plans/src/lib.rs) | Signs in to GitHub, gets the plans and the pull requests from there, and keeps a copy that survives a failed update. Also finds and downloads a newer version of the app |
 | [`desktop`](../app/desktop) | The window, made with [Tauri](https://tauri.app). Turns what the libraries return into words, and draws it. The same package also builds for Android |
 
@@ -88,8 +88,8 @@ nothing in a document can run in the window. The content security policy in
 and the page can call only the commands named in
 [`capabilities/default.json`](../app/desktop/capabilities/default.json). To open one
 of GitHub's pages in the browser, it only names the page or the repository. For a
-link in a document or the pull request of a unit it gives the address, and the app opens
-it only if it is an `https` one.
+link in a document, the pull request of a unit or a page of Claude it gives the address,
+and the app opens it only if it is an `https` one.
 
 ## Signing in
 
@@ -198,8 +198,8 @@ How it gets them:
   without the list. For one that is no draft, it also asks whether it conflicts with
   its base branch. Pull requests from forks are left out of this.
 - It keeps only pull requests that name a unit, in one file beside the copy of the
-  plans, `progress.json`. The file has their state, checks, conflicts and unticked
-  boxes, but not their descriptions.
+  plans, `progress.json`. The file has their state, checks, conflicts, unticked boxes and
+  the link to the thread that builds the unit, but not their descriptions.
 - A repository that can't be read keeps what was got before, and the others are brought
   up to date all the same.
 
@@ -397,7 +397,29 @@ Below that are the lines that apply:
 
 **Click a unit's name** to open its section in the breakdown. **Open pull request** opens
 its page on GitHub in your browser. You tick the boxes and merge there, because Tatty
-only reads.
+only reads. **Open thread** opens [the thread that builds the unit](#opening-claude).
+
+### Opening Claude
+
+Buttons lead from an open feature to where Claude works on it. They open the page in your
+browser:
+
+| Button | Opens | Where it is |
+|---|---|---|
+| **Open project** | The Claude Project that the feature belongs to | At the top of what the feature opens with |
+| **Open planning thread** | The thread that plans it, for example to answer its questions | Beside **Open project** |
+| **Open thread** | The thread that builds the unit, or built it | At the unit, beside **Open pull request** |
+
+- The first two links come from [the line in the plan](plan-files.md#the-claude-project)
+  that names its Claude Project. Only drafts and signed-off features have these buttons.
+- A unit's link is the first one to a thread in the description of its pull request. Claude
+  Projects puts it there.
+- **Without a link, its button is missing,** and everything else works as before. That is so
+  for a feature whose plan has no such line, and for a unit without a pull request. A link in
+  another form than Claude's own counts as missing too.
+- **Only the person whose project it is can open the page.** Tatty shows the buttons at other
+  people's features too, because it doesn't know whose they are.
+- If the browser can't be opened, a message above the text says so.
 
 ## It only reads
 

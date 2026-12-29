@@ -31,6 +31,9 @@ documents and the units to the list. From the list, it leaves the app.
 width, and the list scrolls together with the buttons above it. A tablet is higher,
 so it keeps both side by side.
 
+**The buttons that [open Claude](desktop-app.md#opening-claude)** lead to the Claude app, if
+it is installed and Android gives it such links. Otherwise the page opens in the browser.
+
 **Every button is at least 44 pixels high,** so that a thumb hits it. The page knows
 that it is on a phone by the word `Android` in the browser's name for itself.
 
@@ -78,7 +81,8 @@ that somebody built by hand never looks for a newer one.
 - **The sign-in** is encrypted with a key that the Android Keystore holds.
 - **The copy of the plans** is in the app's own storage, which other apps can't read.
 - **What Tatty knows about the pull requests** of your features is beside it: their
-  state, checks and unticked boxes, but not their descriptions or any code.
+  state, checks, unticked boxes and links to Claude's threads, but not their descriptions
+  or any code.
 - **The last update that it downloaded** is in the app's cache, until the next one.
 
 None of this is part of the phone's backup or of a move to a new phone. On a new phone, you
