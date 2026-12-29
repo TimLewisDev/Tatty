@@ -31,8 +31,9 @@ documents and the units to the list. From the list, it leaves the app.
 width, and the list scrolls together with the buttons above it. A tablet is higher,
 so it keeps both side by side.
 
-**The buttons that [open Claude](desktop-app.md#opening-claude)** lead to the Claude app, if
-it is installed and Android gives it such links. Otherwise the page opens in the browser.
+**The buttons that [open Claude](desktop-app.md#opening-claude-and-handing-over)** lead
+to the Claude app, if it is installed and Android gives it such links. Otherwise the page
+opens in the browser.
 
 **Every button is at least 44 pixels high,** so that a thumb hits it. The page knows
 that it is on a phone by the word `Android` in the browser's name for itself.

@@ -499,9 +499,49 @@ dialog {
   margin-bottom: 16px;
 }
 
+#hand-over p {
+  margin: 0 0 12px;
+}
+
+#hand-over label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+#hand-over label:last-child {
+  margin-bottom: 12px;
+}
+
+#hand-over input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+#hand-over label > span {
+  min-width: 0;
+}
+
+/* The message. It can be copied by hand, on a phone with a long press. */
+#hand-over #hand-over-text {
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--shade);
+  line-height: 1.5;
+}
+
+#copy-and-open {
+  margin-bottom: 16px;
+}
+
 /* Close to the thumb. */
 @media (max-width: 759px) {
-  #panel {
+  :is(#panel, #hand-over) {
     width: 100%;
     max-width: none;
     margin-bottom: 0;
@@ -511,7 +551,9 @@ dialog {
 }
 
 /* High enough for a thumb. */
-.phone button {
+.phone button,
+.phone #hand-over label {
+  box-sizing: border-box;
   min-height: 44px;
 }
 

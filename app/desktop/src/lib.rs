@@ -2,6 +2,7 @@
 //! itself is only built for Windows and Android. Elsewhere, a stand-in answers the
 //! pages, so that they can be looked at in a browser.
 
+mod hand_over;
 mod new_version;
 #[cfg(any(windows, target_os = "android"))]
 mod sign_in_store;
@@ -18,10 +19,12 @@ use std::time::UNIX_EPOCH;
 
 use github_plans::{Plans, Problem, RepositoryProblem, SignIn, Updated};
 use plan_reader::{
-    Checks, ClaudeProject, Conflict, FeatureDocuments, FeatureProgress, Link, LinkKind, Other,
-    Progress, Project, PullRequests, Status, Unit, UnitState, Wait,
+    Checks, Conflict, FeatureDocuments, FeatureProgress, Link, LinkKind, Other, Progress, Project,
+    PullRequests, Status, Unit, UnitState, Wait,
 };
 use serde::Serialize;
+
+use hand_over::{claude_view, ClaudeView};
 
 #[cfg(not(any(windows, target_os = "android")))]
 pub use stand_in::run;
@@ -73,15 +76,6 @@ struct OpenedView {
     progress: Option<OpenedProgressView>,
     /// Where it is planned, if it isn't finished and its plan says so.
     claude: Option<ClaudeView>,
-}
-
-/// The pages of Claude that belong to a feature.
-#[derive(Serialize)]
-struct ClaudeView {
-    /// The page of the project.
-    project: String,
-    /// The page of the planning thread.
-    thread: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -396,17 +390,8 @@ fn open(
         progress: found
             .and_then(|found| found.progress.as_ref())
             .map(|progress| opened_progress_view(progress, &projects, problems)),
-        claude: found
-            .and_then(|found| found.claude.as_ref())
-            .map(claude_view),
+        claude: found.and_then(|found| claude_view(found, &projects)),
     }))
-}
-
-fn claude_view(project: &ClaudeProject) -> ClaudeView {
-    ClaudeView {
-        project: project.address.clone(),
-        thread: project.planning_thread.clone(),
-    }
 }
 
 /// Why the plans on this device can't be read.
