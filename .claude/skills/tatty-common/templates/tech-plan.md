@@ -8,6 +8,7 @@ While the plan is a draft, its header has this Status line, these lines under it
 - **ID:** <identifier>
 - **Owner:** <login>
 - **Repository:** `<owner>/<name>`
+- **Claude Project:** [<name>](https://claude.ai/code/project/<id>) · [planning thread](https://claude.ai/code/project/<id>?thread=<id>)
 
 **Stages** (draft only; removed at sign-off)
 
@@ -25,6 +26,8 @@ While the plan is a draft, its header has this Status line, these lines under it
   `Reopened` · `Skipped`. The Challenges cell links the section in the Challenges document.
 - **ID, Owner and Repository** are there from the first save. `owners.md` has the exact
   form of the Owner line. `save-plan.sh --next-id` gives the next free identifier.
+- **Claude Project** names the project and the thread that plan the feature, also from the
+  first save. `owners.md`, "The Claude Project", says who writes it, and what to leave out.
 - **The section headings** below are there from the first save too, empty. **In short**
   holds only `_(written at sign-off)_` until then.
 
@@ -61,6 +64,7 @@ The signed-off plan:
 - **Challenges:** <link>
 - **Ticket:** <issue key; omit this line if there isn't one>
 - **Repository:** `<owner>/<name>`
+- **Claude Project:** [<name>](https://claude.ai/code/project/<id>) · [planning thread](https://claude.ai/code/project/<id>?thread=<id>)
 - **Base branch:** `<base>` · **Verified against:** `<base>` @ `<short sha>` on <YYYY-MM-DD>
 - **ID key:** `R` Requirements · `A` Chosen Approach · `S` Scope / Non-Goals · `C` Constraints · `CD` Resolved Critical Decisions · `NB` Non-Blocking Review Items · `P` Tech Proposals · `CH` Challenges · `§N` Implementation Plan step N
 

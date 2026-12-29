@@ -47,7 +47,8 @@ alone it is always you. When somebody else answers a question or signs off, Clau
 tells them who the owner is and asks whether they want to take the plan over. To
 take over, they clearly say so. The plan then names them and keeps the earlier
 owner on record, and the answer they already gave counts. An owner can also hand a
-plan to someone else. Anyone who may merge in the repository being built can merge
+plan to someone else. The plan then stops naming the earlier owner's Claude Project, and
+names the new owner's once a thread of theirs works on it. Anyone who may merge in the repository being built can merge
 a unit.
 
 A plan has one owner because two people can give two different answers to the same
@@ -177,6 +178,12 @@ how to turn it on, and what the approver does.
   The other project then looks at GitHub itself and starts what is ready. The first time,
   Claude asks you whether it may send the message. It reaches only your own projects, so
   a teammate still says "continue" in theirs.
+- **Only the project that the plan names builds the feature.** The planning thread writes
+  its project into the plan and keeps that right. If you say "continue" in another of your
+  projects, Claude says where the feature is and passes it on. Otherwise two projects could
+  build the same units, and a question could miss the thread that planned the feature. You can
+  [move a feature](project-setup.md#one-project-or-several) while none of its units is open.
+  A teammate's threads aren't held up by the line, because it is about the owner's projects.
 - **Each unit is checked against the newest code.** When a thread starts, and again
   before it hands over, it looks whether other work has changed the files that its
   unit relies on. If the plan still fits, it says nothing. If not, it stops and asks.

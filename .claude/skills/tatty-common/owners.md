@@ -79,9 +79,12 @@ over by clearly saying so. Nobody has to agree to it first.
 
 1. Put the new login on the Owner line. Add the previous owner at the end of the
    `before` list, with today's date.
-2. Change nothing else for it. A signed-off plan stays signed off, by whoever
+2. In the same save, put this thread's project on the Claude Project line if it works
+   for the new owner, and otherwise take the line out. Do this also while units are open
+   or a version waits for approval, because it is no move.
+3. Change nothing else for it. A signed-off plan stays signed off, by whoever
    signed it off, and at the same revision.
-3. Save with `save-plan.sh`, and say in one sentence who owns the plan now.
+4. Save with `save-plan.sh`, and say in one sentence who owns the plan now.
 
 If the plan has a line **Waiting for approval**, the new owner has to sign off the
 version that waits: see "A new owner while it waits" in
@@ -90,6 +93,35 @@ version that waits: see "A new owner while it waits" in
 A thread that plans or splits the feature does this itself, also for a signed-off
 plan. A building thread never edits a plan: it passes the engineer's message on
 to the project, for the planning thread.
+
+## The Claude Project
+
+The **Claude Project** line in the plan's header names the owner's project and the thread
+that plan the feature, in the form of `templates/tech-plan.md`.
+
+- **Names and IDs come from this session's context,** such as the "project thread" link
+  for pull requests. Never guess one. Without the thread's ID, leave out the second link,
+  and without the project's, the line. If only the project's name is missing, use the
+  plan's project folder. Leave `[` and `]` out of a name.
+- **Only a planning thread that works for the plan's owner writes it,** or whoever writes
+  a new Owner line. It needs no question, revision or Change Log row, also in a signed-off
+  plan.
+
+Each time a planning thread is asked something about the feature, also only a question or
+later in the same thread, it first compares the line on the latest `main` with itself, by
+the IDs:
+
+| The line names | Do |
+|---|---|
+| This project, but not this thread | Correct the thread's link, and carry on |
+| Another project | Say where the feature is planned, with the link, and stop, unless the engineer asks to move it here |
+| Nothing, or is missing | Write it, and carry on |
+
+A thread that works for someone else, or doesn't know its own project, leaves the line
+alone and carries on.
+
+While a version waits for its second approval, only a new owner changes the line. The first
+save afterwards corrects it.
 
 ## A plan without an owner
 

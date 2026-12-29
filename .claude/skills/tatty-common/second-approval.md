@@ -36,7 +36,8 @@ When in doubt, it needs one.
 ## Asking for it
 
 Keep to this order. Once the branch has started, the plan on `main` gets nothing
-but the waiting line. With any other edit the version is `outdated`.
+but the waiting line. With any other edit the version is `outdated`, also one of the Claude
+Project line, which changes only together with the Owner line until this is over.
 
 1. **For a new plan, mark the draft on `main`.** Give it the waiting Status and
    the Signed off by line from `templates/tech-plan.md`, and save. For a change to
@@ -199,12 +200,13 @@ git merge FETCH_HEAD
 The earlier sign-off no longer counts, also for a change to a signed-off plan, and
 the pull request has to be the new owner's.
 
-1. Save the new Owner line on `main` first. The waiting line stays.
+1. Save the new Owner line on `main` first, and the Claude Project line with it, as
+   [`owners.md`](owners.md) says. The waiting line stays.
 2. Ask the new owner to sign the version off. This has to be in a thread of
    theirs. If they aren't this thread's engineer, tell the owner that the new one
    says "continue" in their own project.
 3. In that thread, bring the version to its own branch as above, with the new Owner
-   line from `main`. Put the new owner and the time on its Signed off by line, and
+   and Claude Project lines from `main`. Put the new owner and the time on its Signed off by line, and
    ask with a new pull request.
 
 ## The setting is turned off while it waits

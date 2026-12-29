@@ -73,6 +73,31 @@ A plan from before there were owners gets its Owner line with the next decision 
 it. [What you decide](skills.md#what-you-decide) says what is the owner's to
 decide.
 
+## The Claude Project
+
+A line under the **Repository** line names the Claude Project in which the feature is
+planned and built, and the thread that plans it:
+
+```markdown
+- **Claude Project:** [Recipe app](https://claude.ai/code/project/chan_01AB) · [planning thread](https://claude.ai/code/project/chan_01AB?thread=cmsg_01CD)
+```
+
+- **You never have to write it.** The planning thread does, from the first save on, and
+  corrects it when another thread of the same project carries on. That needs no new
+  revision, also in a signed-off plan.
+- **It names another project only once you have moved the feature there.**
+  [One project or several](project-setup.md#one-project-or-several) says how.
+- **It is about the owner's projects,** because a Claude project belongs to one person. When
+  the plan gets a new owner, the line names their project, or is taken out until a thread of
+  theirs works on the plan.
+- **While a version waits for a second approval,** the line stays as it is, unless the
+  owner changes, because an edit of the plan would undo the approval.
+- **Part of it can be missing.** A thread that doesn't know its own address leaves out the
+  second link, or the whole line. Older plans without the line stay valid, and get it the
+  next time their planning goes on.
+
+[`owners.md`](../.claude/skills/tatty-common/owners.md) has the rules.
+
 ## Links to other features
 
 A line in the plan's header names the GitHub repository whose code the plan

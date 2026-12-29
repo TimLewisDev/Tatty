@@ -1,9 +1,9 @@
 # Changing a signed-off plan
 
 Turns one answer into a new revision of the plan and an updated breakdown. This is the
-only way a signed-off plan changes, apart from its Owner line. Use it when a building
-thread meets something the plan does not settle, or when the engineer wants something
-changed.
+only way a signed-off plan changes, apart from its Owner and Claude Project lines. Use it
+when a building thread meets something the plan does not settle, or when the engineer
+wants something changed.
 
 A shipped or dropped plan is never changed. What is wanted now is a new feature with its
 own identifier: say so, and start it as `SKILL.md` says.

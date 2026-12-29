@@ -46,9 +46,9 @@ Otherwise state it.
 
 Before you ask, create the draft, so that nothing is lost: the folder
 `<identifier> <feature>`, the plan from `<common>/templates/tech-plan.md` with its
-Status, ID, Owner and Repository lines and the Stages table, and the list of questions.
-Save, send the message, and end the turn. If they choose another repository, correct
-that line. If they choose another name, use `save-plan.sh --rename`.
+Status, ID, Owner, Repository and Claude Project lines and the Stages table, and the list
+of questions. Save, send the message, and end the turn. If they choose another repository,
+correct that line. If they choose another name, use `save-plan.sh --rename`.
 
 ## 3. Write what was agreed
 

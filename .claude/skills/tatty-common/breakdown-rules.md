@@ -7,8 +7,8 @@ For the skills that split a plan and that build it.
 The plan says what gets built, and a card never overrides it. If the plan and the code
 disagree in a way that matters, ask. Only the planning thread changes a signed-off plan or
 its breakdown, with two exceptions: a thread that plans or splits the feature may write
-the Owner line, and any thread may put an approved version into effect with
-`approval.sh apply`.
+the Owner line, and the Claude Project line as [`owners.md`](owners.md) says, and any
+thread may put an approved version into effect with `approval.sh apply`.
 
 ## The breakdown and progress
 
