@@ -38,6 +38,12 @@ thing in this thread.
 
 ## 1. See whether the unit can be built
 
+**Look at the project first.** If this thread works for the plan's owner, and the plan's
+**Claude Project** line on the latest `main` names another project, by its ID, only that one
+builds the feature. Say where it is, with the link, ask the project to send that one the
+"Continue with" message from [`after-merge.md`](after-merge.md), and stop. Go on in every
+other case, also without the line, and with a unit that this thread has already claimed.
+
 Run `units.sh` and find the unit's line.
 
 | State | Do |

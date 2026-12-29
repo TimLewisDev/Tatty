@@ -2,7 +2,12 @@
 
 For `/tatty-build` with only a feature, which "continue" uses too. Build nothing.
 `<common>`, `<identifier>`, `units.sh` and "the project" are what [`SKILL.md`](SKILL.md)
-says. Run `units.sh`.
+says.
+
+**First look at the project,** as step 1 there says. If another project builds the feature,
+do what it says in place of the report. Then only look for
+[ready units of other features](after-merge.md#ready-units-of-other-features), and give
+those under **Start now**. Otherwise run `units.sh`.
 
 **If it exits 2 because the feature has no breakdown,** read the plan's Status on
 `main`. For a draft, say that `/tatty-plan <identifier>` carries on with it. If that
@@ -73,8 +78,9 @@ Leave out empty groups. If this is a project thread, send the project the
 "Start now" list, also for a shipped feature, and ask it to start one thread for
 each. Start none yourself.
 
-If a ready unit's feature is built in another project of the same person, add the request
-from [`after-merge.md`](after-merge.md) for waking that project.
+If a ready unit's feature is built in another project of the same person, which its plan's
+**Claude Project** line says, add the request from [`after-merge.md`](after-merge.md)
+for waking that project.
 
 ## Waits for other features
 

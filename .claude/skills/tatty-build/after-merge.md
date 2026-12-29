@@ -17,7 +17,8 @@ after the merge comes later: say that it is still running, and report its result
 Ask it to start the ready units, one thread each with
 `/tatty-build <the unit's own feature's identifier> <unit>`, and to pass the last line to
 the planning thread if there is anything in it. If a ready unit belongs to another feature,
-add this, so that the work starts in the right place:
+add this, so that the work starts in the right place. That feature's plan names its project
+on the **Claude Project** line. Only if it has none, go by what you know:
 
 > If `<other feature>` is built in another of the engineer's projects, send that project this message
 > instead of starting the unit here: "Continue with `<other identifier>`: it has units

@@ -74,7 +74,17 @@ plan, and Tatty warns about clashes and starts waiting units across all of them.
 - **In a team, everyone has their own,** because a Claude project belongs to one person.
 
 Plan and build a feature in the same project, so that a building thread's question
-reaches the thread that planned it.
+reaches the thread that planned it. The plan names that project, and in your other projects
+Claude tells you where the feature is instead of working on it.
+
+**To move a feature to another of your projects,** say this there, with the feature's
+identifier: `/tatty-plan ABC-4, move it here`. Claude carries on where the feature stands,
+and from then on its units and their questions belong to that project. You stay the plan's
+owner. The other project needs the same `tatty-plans` repository, and the one being built.
+
+A feature can't move while one of its units has an open pull request, or while a version of
+its plan waits for a second approval. Claude then tells you what it waits for, and changes
+nothing.
 
 ### Automatic merging
 
