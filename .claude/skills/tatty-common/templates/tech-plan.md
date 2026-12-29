@@ -26,8 +26,7 @@ While the plan is a draft, its header has this Status line, these lines under it
   `Reopened` · `Skipped`. The Challenges cell links the section in the Challenges document.
 - **ID, Owner and Repository** are there from the first save. `owners.md` has the exact
   form of the Owner line. `save-plan.sh --next-id` gives the next free identifier.
-- **Claude Project** names the project and the thread that plan the feature, also from the
-  first save. `owners.md`, "The Claude Project", says who writes it, and what to leave out.
+- **Claude Project** is there from the first save too. `owners.md` has its rules.
 - **The section headings** below are there from the first save too, empty. **In short**
   holds only `_(written at sign-off)_` until then.
 

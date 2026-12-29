@@ -18,7 +18,7 @@ argument-hint: <a description, an identifier, or project/feature>
 /tatty-plan <a description of the feature>     start a plan
 /tatty-plan <identifier>                       carry on with a saved one, or change it
 /tatty-plan <project>/<feature>                the same, by name
-/tatty-plan <identifier>, move it here         plan and build it in this Claude Project from now on
+/tatty-plan <identifier>, move it here         from another Claude Project
 /tatty-plan <identifier>, drop it              give a feature up
 /tatty-plan turn on the second approval for <project>
                                                or off: whether someone else approves its plans
@@ -48,15 +48,15 @@ list, and offer this line for the project's instructions: "Threads may push plan
 Find the feature by its identifier, or by its name with or without one. A plain name
 means the feature that is not shipped or dropped.
 
-**Look at its Claude Project line first, each time you are asked something about it,** as
-"The Claude Project" in `<common>/owners.md` says. It can end your work here.
+**First look at its Claude Project line, each time you are asked something,** as
+`<common>/owners.md` says. It can end your work here.
 
 | Found | Do |
 |---|---|
 | A description of something new | Look for an unfinished plan of the same feature, and carry on with it if there is one. Otherwise start with [`stages/draft.md`](stages/draft.md) |
 | A saved draft | Read its Status line, its Stages table, and what is still open in its questions, proposals and challenges. Say in two or three lines where it stands, and carry on from there. Don't ask again what was answered |
 | A signed-off plan, or a question from a building thread | [`stages/change.md`](stages/change.md). Nothing else edits a signed-off plan, apart from its Owner and Claude Project lines |
-| A request to move the feature here, from another Claude Project | [Move it here](#move-it-here) |
+| A request to move the feature here | [Move it here](#move-it-here) |
 | A feature to give up, or one that says `Dropped` but still has its full plan | [`stages/drop.md`](stages/drop.md) |
 | Only a shipped or dropped record | That is history. Say that it exists, and start a new feature with its own identifier. It may have the same name |
 | A line **Waiting for approval** in the header, or a draft whose Status says that it waits for approval | `<common>/second-approval.md`: "What comes of it", or "Asking for it" if nobody was asked yet. A new wish for a signed-off plan still goes to `stages/change.md` |
