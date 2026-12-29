@@ -52,6 +52,7 @@ and `units.sh` also need GitHub's `gh`, which cloud threads have.
 
 | Script | Use |
 |---|---|
+| `plans-repo.sh` | Which plans repository this thread works with, and its checkout. The other scripts ask it |
 | `save-plan.sh` | The only way a thread pushes to `main` of the plans repository. Also renames a feature and gives the next free identifier |
 | `plan-check.sh` | Check a finished plan. `save-plan.sh` runs it at the sign-off |
 | `proposals.sh`, `challenges.sh`, `questions.sh` | The only writers of those three documents. `decide.sh` lists what is open in all of them, and `decide-lib.sh` is shared by them |

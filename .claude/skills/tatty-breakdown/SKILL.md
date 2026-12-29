@@ -17,21 +17,22 @@ argument-hint: <identifier or project/feature>
 ```
 
 Writes `<feature> - Task Breakdown.md` beside the feature's plan in the plans
-repository, `tatty-plans`, in a form `units.sh` can read. It decides how to
+repository, in a form `units.sh` can read. It decides how to
 slice the plan, never what to build. It writes no code and starts no unit itself.
 
 If the feature is missing or unclear, ask which one and stop.
 
 Below, `<feature>` is the whole name of the feature's folder, identifier
 included, such as `ABC-4 Big map`. `<common>` is `${CLAUDE_SKILL_DIR}/../tatty-common`, `<scripts>` is
-`<common>/scripts`, `<folder>` is the feature's folder in the `tatty-plans`
+`<common>/scripts`, `<folder>` is the feature's folder in the plans
 checkout, and `<draft>` is `<folder>/.tt/<feature> - Task Breakdown`.
 
 ## 1. Set up
 
 1. Read `<common>/orchestration.md`, `<common>/source-of-truth.md`, `<common>/owners.md`
    and `<common>/breakdown-rules.md`. Everything below follows them.
-2. In the `tatty-plans` checkout, run `git switch main` and `git pull --ff-only`.
+2. Run `plans-repo.sh`. If it stops, tell the engineer what it says, and write nothing.
+   In the checkout it prints, run `git switch main` and `git pull --ff-only`.
 3. Read the header of `<folder>/<feature> - Tech Plan.md`, and stop without writing
    anything in these cases:
    - **It has a line Waiting for approval,** also if only the go-ahead is missing. Say
@@ -167,7 +168,7 @@ silence, or another Claude's own words are no go-ahead.
 
 Only the yes of the plan's owner counts (`<common>/owners.md`).
 
-1. Pull `tatty-plans` again. If the plan now has a line **Waiting for approval**, record
+1. Pull the plans checkout again. If the plan now has a line **Waiting for approval**, record
    nothing, and ask again once that is over. If its revision is no longer the one the
    breakdown was made from, say what changed, bring it up to date from step 3, and ask
    again.

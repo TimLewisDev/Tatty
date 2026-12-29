@@ -62,7 +62,8 @@ on its breakdown's Repo line, else the one of the plan with the highest number i
 the same project that names one. If none does, only the plans of that project are
 compared.
 
-"overview" also needs gh, because it runs units.sh.
+"overview" also needs gh, because it runs units.sh, for the repository that the
+checkout is from. TATTY_PLANS_REPO=<owner>/<name> names it if the checkout doesn't say.
 
 Exit: check: 0 nothing found, 1 findings. waiting and overview: 0, also if there is
 nothing to print. All: 2 usage error, no such folder or project, or something could
@@ -94,6 +95,13 @@ if [ "$cmd" = check ]; then
 		*) die "not a <project>/<feature> folder: ${own:-the top of the checkout}" ;;
 	esac
 	[ -f "$top/$own/${own#*/} - Tech Plan.md" ] || die "no \"${own#*/} - Tech Plan.md\" in $own"
+fi
+
+# Only the units are read from GitHub by the repository's name
+here=$(cd "$(dirname "$0")" && pwd)
+if [ "$cmd" = overview ]; then
+	plans=$(bash "$here/plans-repo.sh" "$top" 2>&1) || die "${plans#plans-repo.sh: }"
+	plans=${plans%%$'\t'*}
 fi
 
 T=$(mktemp -d)
@@ -448,13 +456,12 @@ fi
 [ $rc = 0 ] || die "can't compare the plans"
 
 # Where the units of the signed-off features stand
-here=$(cd "$(dirname "$0")" && pwd)
 while IFS= read -r line; do
 	case "$line" in
 		units$'\t'*)
 			f=${line#*$'\t'}
 			[ -n "${there["$f/${f#*/} - Task Breakdown.md"]:-}" ] || continue
-			if bash "$here/units.sh" "$f" >"$T/states" 2>"$T/err" </dev/null; then sed 's/^/unit	/' "$T/states"
+			if TATTY_PLANS_REPO=$plans bash "$here/units.sh" "$f" >"$T/states" 2>"$T/err" </dev/null; then sed 's/^/unit	/' "$T/states"
 			else printf 'unread\t%s\n' "$(tr -s '\n\t' '  ' <"$T/err" | sed 's/^units\.sh: //; s/ $//')"; fi ;;
 		*) printf '%s\n' "$line" ;;
 	esac

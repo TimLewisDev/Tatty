@@ -60,9 +60,8 @@ with <message>, and closes the pull request. That file has one change on each li
 "add: - <idea>" or "remove: - <idea>", and is deleted. If the save fails, everything
 is put back. If only the closing failed, the same command finishes it.
 
-The plans repository on GitHub is found as units.sh finds it: tatty-plans, owned
-by the owner of the repository this script is in, or
-TATTY_PLANS_REPO=<owner>/<name>.
+The plans repository on GitHub is the one that the folder is checked out from.
+TATTY_PLANS_REPO=<owner>/<name> names it if the checkout doesn't say.
 
 Exit: 0 done, or approved
       1 refused, not approved, or nothing waits
@@ -145,17 +144,10 @@ read_waiting() {
 	[[ $waits =~ ^\[#([1-9][0-9]*)\]\( ]] || die "can't read the plan's line about its approval: $waits"
 	n=${BASH_REMATCH[1]}
 }
-# find_plans: set plans to the plans repository on GitHub
+# find_plans: set plans to the plans repository on GitHub, which is the folder's own
 find_plans() {
-	local url
-	plans=${TATTY_PLANS_REPO:-}
-	if [ -z "$plans" ]; then
-		url=$(git -C "$here" remote get-url origin 2>/dev/null) ||
-			die "can't tell who owns this repository; set TATTY_PLANS_REPO=<owner>/<name>"
-		url=$(printf '%s\n' "$url" | sed 's#/*$##; s#/[^/]*$##; s#.*[/:]##')
-		[ -n "$url" ] || die "can't tell who owns this repository; set TATTY_PLANS_REPO=<owner>/<name>"
-		plans="$url/tatty-plans"
-	fi
+	plans=$(bash "$here/plans-repo.sh" "$top" 2>&1) || die "${plans#plans-repo.sh: }"
+	plans=${plans%%$'\t'*}
 }
 # read_pull <n>: set state, merged_as, head, target, same_repo and author to what the
 # pull request says

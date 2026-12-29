@@ -45,11 +45,16 @@ line by line. Never forces a push.
 --next-id  prints the project's next free identifier. A project that has none
            yet needs the abbreviation.
 
+A save is refused if plans-repo.sh finds no plans repository here or more than one,
+or if the folder is not in a checkout of the one it finds. With
+TATTY_PLANS_REPO=<owner>/<name> set, that isn't checked.
+
 Exit: 0 saved, or nothing to save
       1 the plan's status, identifier or owner is missing or wrong, the
         identifier is taken, a second approval is missing, plan-check.sh found a
-        problem at the sign-off, the save conflicts with another one, or commits
-        from elsewhere are waiting to be pushed
+        problem at the sign-off, the save conflicts with another one, commits
+        from elsewhere are waiting to be pushed, or it isn't clear which plans
+        repository is meant
       2 usage or environment error, including a push that keeps failing
 EOF
 	exit 2
@@ -162,6 +167,15 @@ if [ $mode = next ]; then
 	[ -n "$next" ] || die "$project has no identifiers yet, so give its abbreviation too"
 	echo "$next"
 	exit 0
+fi
+
+# Nothing is saved unless it is clear which plans repository is meant
+if [ -z "${TATTY_PLANS_REPO:-}" ]; then
+	here=$(cd "$(dirname "$0")" && pwd)
+	found=$(cd "$top" && bash "$here/plans-repo.sh" 2>&1) || refuse "${found#plans-repo.sh: }. Nothing was saved"
+	# The checkout itself is looked at first, so it is the one found if it counts
+	[ "${found#*$'\t'}" = "$top" ] ||
+		refuse "$top is not a checkout of the plans repository, which is ${found%%$'\t'*}. Nothing was saved"
 fi
 
 branch=$(g symbolic-ref -q --short HEAD) || branch="no branch"

@@ -10,6 +10,9 @@ F="$root/tools/fixtures/demo"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
+# The stand-in repositories are paths on this disk, which name no plans repository.
+# The tests of how it is found unset this.
+export TATTY_PLANS_REPO=acme/plans
 
 ok() { pass=$((pass + 1)); echo "ok    $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL  $1"; [ -n "${2:-}" ] && printf '      %s\n' "$2"; }
@@ -486,6 +489,56 @@ bash "$DEC" pending --tsv "$DF" >"$T/out"
 has "pending: a proposal" "$T/out" "$DF/Ch - Tech Proposals.md	proposal	P2	open	Blocking decision	blocking	Where does a failed save go?"
 expect "set a proposal through decide.sh" 0 bash "$DEC" set "$DF/Ch - Tech Proposals.md" P2 A --note "a toast is enough"
 has "the proposal is decided" "$DF/Ch - Tech Proposals.md" "- **Why:** a toast is enough"
+
+echo "# plans-repo.sh"
+# The scripts are copied out of this repository, or they would look beside it too
+P="$T/a plugin/tatty-common"; mkdir -p "$T/a plugin"; cp -R "$C" "$P"; PR="$P/scripts/plans-repo.sh"
+B="$T/side by side"
+# checkout <folder> <origin>: an empty checkout with that origin
+checkout() { git init -q "$1" && git -C "$1" remote add origin "$2"; }
+# from <name> <folder> <exit code> <output> [<argument>]: exactly that is printed, by
+# plans-repo.sh started in the folder
+from() {
+	local n=$1 d=$2 rc=$3 want=$4; shift 4
+	expect "$n" "$rc" in_dir "$d" env -u TATTY_PLANS_REPO bash "$PR" "$@"
+	[ "$(cat "$T/out")" = "$want" ] && ok "  and prints just that" || bad "  and prints just that" "$(cat "$T/out")"
+}
+none="plans-repo.sh: there is no plans repository in this Claude project. Its name has to end in -plans; add it to the project's repositories"
+checkout "$B/recipe-app" https://github.com/kim/recipe-app.git; mkdir "$B/recipe-app/src"
+from "none, from the code" "$B/recipe-app" 2 "$none"
+from "none, from the folder around it" "$B" 2 "$none"
+checkout "$B/recipe-app-plans" https://github.com/acme/recipe-app-plans; mkdir "$B/recipe-app-plans/Acme"
+it="acme/recipe-app-plans	$B/recipe-app-plans"
+from "from the code" "$B/recipe-app" 0 "$it"
+from "from a folder in the code" "$B/recipe-app/src" 0 "$it"
+from "from the plans" "$B/recipe-app-plans" 0 "$it"
+from "from the folder that holds both" "$B" 0 "$it"
+from "from somewhere else" "$T/empty" 2 "$none"
+mkdir -p "$T/around/tatty"; cp -R "$P" "$T/around/tatty/"; checkout "$T/around/tatty" https://github.com/acme/tatty; checkout "$T/around/tatty-plans" https://github.com/acme/tatty-plans
+expect "beside the script" 0 in_dir "$T/empty" env -u TATTY_PLANS_REPO bash "$T/around/tatty/tatty-common/scripts/plans-repo.sh"; has "  prints that one" "$T/out" "acme/tatty-plans	$T/around/tatty-plans"
+from "the folder's own repository" "$B" 0 "$it" "$B/recipe-app-plans/Acme"
+from "whatever its name is" "$B/recipe-app-plans" 0 "kim/recipe-app	$B/recipe-app" "$B/recipe-app/src"
+expect "a folder outside a checkout" 2 env -u TATTY_PLANS_REPO bash "$PR" "$T/empty"; has "  says so" "$T/out" "not in a Git checkout"
+expect "a folder that isn't there" 2 bash "$PR" "$B/gone"; expect "two folders" 2 bash "$PR" "$B" "$B"; expect "an empty name" 2 bash "$PR" ""
+for a in https://github.com/acme/recipe-app-plans/ https://github.com/acme/recipe-app-plans.git/ git@github.com:acme/recipe-app-plans.git ssh://git@github.com:22/acme/recipe-app-plans http://name@127.0.0.1:4000/git/acme/recipe-app-plans; do
+	git -C "$B/recipe-app-plans" remote set-url origin "$a"; from "the address $a" "$B/recipe-app" 0 "$it"
+done
+for a in "$T/acme/recipe-app-plans" "file://$T/acme/recipe-app-plans" ../recipe-app-plans https://github.com/recipe-app-plans; do
+	git -C "$B/recipe-app-plans" remote set-url origin "$a"; from "no address: ${a#"$T"}" "$B/recipe-app" 2 "$none"
+done
+expect "nor for its own folder" 2 env -u TATTY_PLANS_REPO bash "$PR" "$B/recipe-app-plans"; has "  says so" "$T/out" "its origin is not an address"
+git -C "$B/recipe-app-plans" remote set-url origin https://github.com/Acme/Recipe-App-PLANS
+from "in capitals" "$B/recipe-app" 0 "Acme/Recipe-App-PLANS	$B/recipe-app-plans"
+checkout "$B/same again" git@github.com:acme/recipe-app-plans.git
+from "the same one twice" "$B/recipe-app-plans" 0 "Acme/Recipe-App-PLANS	$B/recipe-app-plans"
+checkout "$B/chess" https://github.com/zoe/chess-plans.git
+git -C "$B/recipe-app-plans" remote set-url origin https://github.com/acme/recipe-app-plans
+from "more than one" "$B/recipe-app" 1 "plans-repo.sh: there is more than one plans repository: acme/recipe-app-plans, zoe/chess-plans. Keep one in this Claude project"
+from "a folder's own, with more than one" "$B" 0 "$it" "$B/recipe-app-plans"
+expect "the variable wins" 0 in_dir "$B" env TATTY_PLANS_REPO=zoe/chess-plans bash "$PR"; has "  with its checkout" "$T/out" "zoe/chess-plans	$B/chess"
+expect "also for one that isn't here" 0 in_dir "$B" env TATTY_PLANS_REPO=acme/other bash "$PR"; has "  without a checkout" "$T/out" "acme/other	-"
+expect "against a folder of another one" 2 env TATTY_PLANS_REPO=zoe/chess-plans bash "$PR" "$B/recipe-app-plans"; has "  names the one" "$T/out" "zoe/chess-plans"; has "  and the other" "$T/out" "acme/recipe-app-plans"
+expect "with a folder of the same one" 0 env TATTY_PLANS_REPO=ACME/recipe-app-plans bash "$PR" "$B/recipe-app-plans"
 
 echo "# save-plan.sh"
 SP="$S/save-plan.sh"
@@ -1026,9 +1079,9 @@ mv "$T/page-1.json" "$U/page-1.json"
 sed -i '/Needs revision/d' "$bd"
 expect "a breakdown without the revisions" 2 units "Acme/Big Map"; has "says what is missing" "$T/out" "no Needs revision for WU1"
 expect "no project" 2 units "Big Map"
-: >"$U/log"; git init -q "$U/tatty"; git -C "$U/tatty" remote add origin https://github.com/acme/tatty.git; cp "$S/units.sh" "$U/tatty/"
-PATH="$U/bin:$PATH" GH_DIR="$U" expect "the plans repository by default" 2 env -u TATTY_PLANS_REPO bash "$U/tatty/units.sh" "Acme/Big Map"
-has "belongs to this repository's owner" "$U/log" "repos/acme/tatty-plans/contents/Acme/Big%20Map/Big%20Map%20-%20Task%20Breakdown.md?ref=main"
+: >"$U/log"; checkout "$U/tatty" https://github.com/acme/tatty.git; checkout "$U/tatty-plans" https://github.com/acme/tatty-plans; cp "$S/"{units,plans-repo}.sh "$U/tatty/"
+PATH="$U/bin:$PATH" GH_DIR="$U" expect "the plans repository by default" 2 in_dir "$U/tatty" env -u TATTY_PLANS_REPO bash "$U/tatty/units.sh" "Acme/Big Map"
+has "is the one beside the checkout" "$U/log" "repos/acme/tatty-plans/contents/Acme/Big%20Map/Big%20Map%20-%20Task%20Breakdown.md?ref=main"
 
 # Units that wait for another feature
 mv "$U/page-1.json" "$T/page-1.json"
@@ -1927,6 +1980,59 @@ plan x "Shed/SHD-1 Door" "$so" "$(whole)"; expect "and in a project without a se
 plan live "Shed/SHD-2 Lock" "$so" "- **Waiting for approval:** [#5](https://example.test/plans/5) · revision 1"
 git -C "$G/live" pull -q origin main 2>/dev/null; push_main; pull open; reviews
 expect "a version that waits in such a project" 1 approval apply "$G/live/Shed/SHD-2 Lock" x; has "still needs an approval" "$T/out" "Shed never turned the second approval off"
+
+echo "# the plans repository that each script uses"
+# recipe-app-plans is the stand-in repository, behind an address that goes through ssh
+mkdir "$T/ssh"; printf '#!/bin/sh\nfor c; do :; done\nexec ${c%%%% *} "%s"\n' "$G/origin.git" >"$T/ssh/ssh"; chmod +x "$T/ssh/ssh"
+export GIT_SSH="$T/ssh/ssh" GIT_SSH_VARIANT=simple
+work="$T/one product"; mkdir "$work"; checkout "$work/recipe-app" https://github.com/kim/recipe-app
+git -C "$G/s" reset -q --hard origin/main; feature "ACM-60 Kite" "$so"; pulls "$(pr 61 merged "Tatty-Unit: ACM-60 WU1 r1")" "$(pr 62 merged "Tatty-Unit: ACM-60 WU2 r1")" "$(pr 63 merged "Tatty-Unit: ACM-60 WU3 r1")"
+git clone -q ssh://git@example.test/acme/recipe-app-plans "$work/recipe-app-plans" 2>/dev/null
+git -C "$work/recipe-app-plans" config user.email t@t; git -C "$work/recipe-app-plans" config user.name t; git -C "$work/recipe-app-plans" config core.autocrlf false
+mine="$work/recipe-app-plans/Acme"
+# own <folder> <script> <arguments>: a script of the copy, started in the folder, with
+# an empty log of what it asks GitHub
+own() { local d=$1 s=$2; shift 2; : >"$U/log"; in_dir "$d" env -u TATTY_PLANS_REPO PATH="$U/bin:$PATH" GH_DIR="$U" GH_PLANS="$G/origin.git" bash "$P/scripts/$s" "$@"; }
+# asked <name>: GitHub was asked for recipe-app-plans, and for no other plans
+asked() { grep -q '^repos/acme/recipe-app-plans/' "$U/log" && ! grep '^repos/.*-plans/' "$U/log" | grep -qv '^repos/acme/recipe-app-plans/' && ok "$1" || bad "$1" "$(sort -u "$U/log")"; }
+silent() { [ ! -s "$U/log" ] && ok "  and asks GitHub nothing" || bad "  and asks GitHub nothing" "$(cat "$U/log")"; }
+# unsaved <name> <checkout> <words> <folder>: the save is refused, says why, and leaves
+# no commit, here or in the stand-in
+unsaved() {
+	local here main; here=$(git -C "$2" rev-parse -q --verify HEAD) main=$(now_main)
+	expect "$1" 1 own "$2" save-plan.sh "$4" x; has "  and says why" "$T/out" "$3"
+	[ "$(git -C "$2" rev-parse -q --verify HEAD)" = "$here" ] && [ "$(now_main)" = "$main" ] && ok "  and commits nothing" || bad "  and commits nothing"
+}
+expect "units.sh, from the code" 0 own "$work/recipe-app" units.sh ACM-60; asked "asks for the plans beside it"
+draft() { mkdir -p "$1/ACM-61 Rope"; printf '# Rope\n\n- **Status:** Draft\n- **ID:** ACM-61\n- **Owner:** robin\n' >"$1/ACM-61 Rope/ACM-61 Rope - Tech Plan.md"; }
+draft "$work/recipe-app/Acme"
+unsaved "save-plan.sh, in the checkout of the code" "$work/recipe-app" "is not a checkout of the plans repository, which is acme/recipe-app-plans" "$work/recipe-app/Acme/ACM-61 Rope"
+mv "$work/recipe-app-plans" "$T/aside"
+expect "units.sh without a plans repository" 2 own "$work/recipe-app" units.sh ACM-60; has "  says so" "$T/out" "units.sh: there is no plans repository"; silent
+unsaved "save-plan.sh without one" "$work/recipe-app" "there is no plans repository" "$work/recipe-app/Acme/ACM-61 Rope"
+mv "$T/aside" "$work/recipe-app-plans"; checkout "$work/chess-plans" https://github.com/zoe/chess-plans
+two="acme/recipe-app-plans, zoe/chess-plans"
+expect "units.sh with two" 2 own "$work/recipe-app" units.sh ACM-60; has "  names both" "$T/out" "$two"; silent
+draft "$mine"; unsaved "save-plan.sh with two" "$work/recipe-app-plans" "$two" "$mine/ACM-61 Rope"
+unsaved "also when it is started elsewhere" "$work/recipe-app-plans" "$two" "../recipe-app-plans/Acme/ACM-61 Rope"
+expect "nor does it rename" 1 own "$work" save-plan.sh --rename "$mine/ACM-60 Kite" "ACM-60 Glider" x; [ -d "$mine/ACM-60 Kite" ] && ok "  and moves nothing" || bad "  and moves nothing"
+expect "the next identifier needs no answer" 0 own "$work" save-plan.sh --next-id "$mine"; rm -r "$mine/ACM-61 Rope"
+expect "features.sh overview with two" 0 own "$work/chess-plans" features.sh overview "$work/recipe-app-plans" Acme; asked "asks for the folder's own"; has "  and reads its units" "$T/out" "unit	WU3	done"
+own "$work/chess-plans" approval.sh check "$work/recipe-app-plans/Shed/SHD-2 Lock" >/dev/null 2>&1; asked "so does approval.sh check"
+has "  for the pull request" "$U/log" "repos/acme/recipe-app-plans/pulls/5"
+kite="$mine/ACM-60 Kite"; OK=(--what "It flies." --docs "[Kite](https://example.test/kite)")
+expect "features.sh waiting needs no address" 0 own "$work" features.sh waiting "$G/s" ACM-60
+main=$(now_main)
+# whole_kite <name>: the feature is as it was, here and in the stand-in
+whole_kite() { [ -z "$(git -C "$work/recipe-app-plans" status --porcelain)" ] && [ "$(git -C "$work/recipe-app-plans" rev-parse HEAD)" = "$main" ] && [ "$(now_main)" = "$main" ] && ok "$1" || bad "$1" "$(git -C "$work/recipe-app-plans" status --porcelain)"; }
+expect "ship-plan.sh cut, when the save is refused" 1 own "$work" ship-plan.sh cut "$kite" "${OK[@]}"; has "  names both" "$T/out" "$two"
+asked "  after it asked for the folder's own"; whole_kite "  and puts everything back"
+PATH="$U/bin:$PATH" GH_DIR="$U" GH_PLANS="$G/origin.git" expect "ship-plan.sh cut with the variable of another one" 2 env TATTY_PLANS_REPO=zoe/chess-plans bash "$P/scripts/ship-plan.sh" cut "$kite" "${OK[@]}"
+has "  names it" "$T/out" "zoe/chess-plans"; whole_kite "  and changes nothing"
+rm -rf "$work/chess-plans"
+expect "ship-plan.sh cut with one" 0 own "$work" ship-plan.sh cut "$kite" "${OK[@]}"; has "  links the record there" "$T/out" "https://github.com/acme/recipe-app-plans/blob/main/Acme/"
+draft "$mine"; expect "save-plan.sh with one" 0 own "$work" save-plan.sh "$mine/ACM-61 Rope" x
+on_main "Acme/ACM-61 Rope/ACM-61 Rope - Tech Plan.md" >"$T/out"; has "  reaches main" "$T/out" "ACM-61"
 
 echo
 echo "$pass passed, $fail failed"
