@@ -85,7 +85,7 @@ pub fn install_problem_text(reason: &str) -> String {
 
 fn view(app: App, new: NewVersion) -> NewVersionView {
     let line = match (app, new.pull) {
-        (App::Tatty, _) => format!("Tatty {} is ready.", new.version),
+        (App::Tatty | App::Windows, _) => format!("Tatty {} is ready.", new.version),
         (App::Trial, Some((number, title))) => {
             format!("A new trial is ready: {title} (pull request {number}).")
         }
@@ -119,6 +119,8 @@ mod tests {
 
         let tatty = shown(App::Tatty, 21_028_240, None);
         assert_eq!(tatty, ("Tatty 0.1.180 is ready.".into(), 21));
+        let windows = shown(App::Windows, 4_000_000, None);
+        assert_eq!(windows, ("Tatty 0.1.180 is ready.".into(), 4));
         let trial = shown(App::Trial, 21_500_000, Some((4, "Water the garden")));
         let line = "A new trial is ready: Water the garden (pull request 4).";
         assert_eq!(trial, (line.into(), 22));

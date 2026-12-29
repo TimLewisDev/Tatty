@@ -33,8 +33,12 @@ goes into both.
 [`plans.rs`](../app/github-plans/src/plans.rs), is for the plans and the pull
 requests. `NewVersions`, in
 [`new_version.rs`](../app/github-plans/src/new_version.rs), finds a newer version of
-the Android app on its public release page, downloads it and checks that it arrived
-whole. It needs no sign-in. In the window,
+the app for Android or for Windows on its public release page, downloads it and checks
+that it arrived whole. For Windows it also checks the signature, which has to be made
+with Tatty's key for exactly that version. The public half of the key is in
+[`windows.pub`](../app/github-plans/windows.pub). Android checks the key of an app
+itself. Nothing publishes the app for Windows this way yet, and its window doesn't look
+for one. `NewVersions` needs no sign-in. In the window,
 [`new_version.rs`](../app/desktop/src/new_version.rs) turns what it finds into words. Behind them,
 [`github.rs`](../app/github-plans/src/github.rs) makes every request to GitHub,
 [`pulls.rs`](../app/github-plans/src/pulls.rs) puts together what is known about the
