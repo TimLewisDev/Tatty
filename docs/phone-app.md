@@ -44,6 +44,10 @@ you press **Refresh**. If there is one, a line above the list names it. **What's
 the changes since your version, the newest first, up to 30. If Tatty can't look, for
 example without a connection, it says nothing about it.
 
+**Your version stands beside the title,** such as `Version 0.1.205 · up to date`. Without
+`up to date`, there is a newer version, or Tatty couldn't look for one. Tatty Trial says
+`Trial version`, and compares itself with the newest trial.
+
 **Nothing is downloaded or installed until you press Update.** Then:
 
 1. **From Android 8 on, you have to allow Tatty to install apps,** once. Tatty opens

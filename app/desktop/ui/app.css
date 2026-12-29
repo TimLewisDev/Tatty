@@ -97,6 +97,19 @@ p:empty {
   display: none;
 }
 
+#title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+}
+
+#version {
+  margin: 0;
+  font-size: 0.875em;
+  opacity: 0.75;
+}
+
 button {
   padding: 6px 14px;
   font: inherit;

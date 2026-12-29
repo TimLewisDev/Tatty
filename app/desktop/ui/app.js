@@ -20,6 +20,7 @@ const signIn = byId("sign-in");
 const refresh = byId("refresh");
 const signOut = byId("sign-out");
 const projects = byId("projects");
+const version = byId("version");
 const newVersion = byId("new-version");
 const newVersionLine = byId("new-version-line");
 const changes = byId("changes");
@@ -353,6 +354,23 @@ async function openOnGitHub(command, names, tell) {
   }
 }
 
+/** The installed version: `{ line, comparable }`. */
+let installed = null;
+
+/** Whether the last look found nothing newer. Unknown after one that failed. */
+let upToDate = false;
+
+function drawVersion() {
+  if (installed === null) return;
+  const { line, comparable } = installed;
+  setText(version, comparable && upToDate ? `${line} · up to date` : line);
+}
+
+async function showVersion() {
+  installed = await invoke("installed_version");
+  drawVersion();
+}
+
 /** The newer version that is drawn, if there is one. */
 let offered = null;
 
@@ -381,7 +399,7 @@ function drawNewVersion(found) {
 
 /**
  * Looks for a newer version of Tatty. It isn't an action for `run`, because neither
- * may end the other. If it fails, everything stays as it is.
+ * may end the other. If it fails, the line about a newer version stays as it is.
  */
 async function lookForNewVersion() {
   if (updating) return;
@@ -389,8 +407,12 @@ async function lookForNewVersion() {
   try {
     found = await invoke("find_new_version");
   } catch {
+    upToDate = false;
+    drawVersion();
     return;
   }
+  upToDate = found === null;
+  drawVersion();
   // The version that is drawn keeps its message.
   if (updating || found?.build === offered?.build) return;
   newestPress++;
@@ -459,6 +481,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // A page that was loaded again can be in the middle of its old history.
   if (history.state?.steps) history.go(-history.state.steps);
   else history.replaceState({ steps: 0 }, "");
+  showVersion();
   run(showPlans);
   if (onPhone) lookForNewVersion();
 });

@@ -4,7 +4,7 @@ use github_plans::{Addresses, App, Plans};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::new_version::{NewVersionView, Updates};
+use crate::new_version::{InstalledView, NewVersionView, Updates};
 use crate::sign_in_store::DeviceStore;
 use crate::{CodePage, CodeView, OpenedView, SignInView, View};
 
@@ -106,6 +106,12 @@ async fn open_repository_access(app: AppHandle, repository: String) -> Result<()
 #[tauri::command]
 async fn open_link(app: AppHandle, address: String) -> Result<(), String> {
     open(&app, crate::link_address(address)?)
+}
+
+#[tauri::command]
+fn installed_version(app: AppHandle) -> InstalledView {
+    let version = app.package_info().version.to_string();
+    app.state::<Updates>().installed(&version)
 }
 
 /// Looks for a newer version of the app. Only the one for Android has any.
@@ -272,6 +278,7 @@ pub fn run() {
             open_page,
             open_repository_access,
             open_link,
+            installed_version,
             find_new_version,
             prepare_update,
             download_update,

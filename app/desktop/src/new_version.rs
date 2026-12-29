@@ -22,9 +22,19 @@ pub struct NewVersionView {
     megabytes: u64,
 }
 
+/// The installed version, as the page draws it.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct InstalledView {
+    line: String,
+    /// Whether a look for a newer one says anything. An app that was built by hand
+    /// has no number to compare.
+    comparable: bool,
+}
+
 /// The newer versions of the installed app, and the one that is downloaded.
 pub struct Updates {
     app: App,
+    installed: u64,
     versions: NewVersions,
     /// The finished download, until the next one starts.
     ready: Mutex<Option<PathBuf>>,
@@ -41,8 +51,21 @@ impl Updates {
     ) -> Self {
         Self {
             app,
+            installed,
             versions: NewVersions::new(addresses, app, installed, count, folder),
             ready: Mutex::default(),
+        }
+    }
+
+    /// `version` is the whole number of the installed version, such as `0.1.180`.
+    pub fn installed(&self, version: &str) -> InstalledView {
+        let word = match self.app {
+            App::Tatty => "Version",
+            App::Trial => "Trial version",
+        };
+        InstalledView {
+            line: format!("{word} {version}"),
+            comparable: self.installed != 0,
         }
     }
 
@@ -102,6 +125,22 @@ fn view(app: App, new: NewVersion) -> NewVersionView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_installed_version_is_named() {
+        let shown = |app, build, version: &str| {
+            let updates = Updates::new(Addresses::default(), app, build, None, PathBuf::new());
+            let view = updates.installed(version);
+            (view.line, view.comparable)
+        };
+
+        let tatty = shown(App::Tatty, 180, "0.1.180");
+        assert_eq!(tatty, ("Version 0.1.180".into(), true));
+        let trial = shown(App::Trial, 181, "0.1.181");
+        assert_eq!(trial, ("Trial version 0.1.181".into(), true));
+        let by_hand = shown(App::Tatty, 0, "0.1.0");
+        assert_eq!(by_hand, ("Version 0.1.0".into(), false));
+    }
 
     #[test]
     fn a_line_names_the_version_or_the_pull_request() {
