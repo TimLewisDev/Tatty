@@ -23,6 +23,7 @@ async function walkUpdate({ page, github, opened, picture }) {
   github.build = 180;
   await button("Refresh").click();
   await says("Tatty 0.1.180 is ready.");
+  await page.locator("#version").getByText("Version 0.1.1", { exact: true }).waitFor();
   await picture("new-version");
   const summary = section.locator("summary");
   assert.ok((await summary.boundingBox()).height >= 44);
@@ -150,7 +151,15 @@ async function walk(tatty, device) {
     page.locator("#projects button", { has: page.locator(`span:first-child:text-is("${name}")`) });
   const heading = (name) => page.locator("#page").getByRole("heading", { name });
 
+  const version = (text) => page.locator("#version").getByText(text, { exact: true }).waitFor();
+
   await says("Sign in to GitHub to see your plans.");
+  // Nothing is published yet, so there is nothing to compare it with.
+  await version("Version 0.1.1");
+  github.build = 1;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  // Only a phone looks for a newer version.
+  if (device === "phone") await version("Version 0.1.1 · up to date");
   await picture("signed-out");
 
   await button("Sign in").click();
@@ -250,6 +259,7 @@ async function walk(tatty, device) {
   github.offline = true;
   await button("Refresh").click();
   await page.locator("#message").getByText("Tatty can't reach GitHub.").waitFor();
+  await version("Version 0.1.1");
   await picture("offline");
 
   await button("Sign out").click();

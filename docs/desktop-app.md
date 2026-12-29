@@ -147,7 +147,11 @@ different account signs in, the copy of the one before is deleted first.
 When it opens, the app lists the plans it got last, and then gets the current ones.
 **Refresh** gets them again.
 
-On a PC, the app doesn't update by itself while it is open. On a phone,
+The version of the app stands beside its title, such as `Version 0.1.205`. The last part
+is the number of the build on GitHub, and an app that somebody built by hand has `0`. Only a
+phone [also says whether it is the newest](phone-app.md#updating-it).
+
+On a PC, the app doesn't get the plans by itself while it is open. On a phone,
 [coming back to it](phone-app.md#using-it) gets them too.
 
 How it gets them:
