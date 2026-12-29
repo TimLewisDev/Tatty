@@ -114,6 +114,20 @@ header button {
   user-select: all;
 }
 
+/* One block with the time below it. */
+#plans-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+#plans-name + #got {
+  margin-top: 4px;
+}
+
+#plans-name:empty + #got {
+  margin-top: 16px;
+}
+
 #repositories {
   display: flex;
   flex-wrap: wrap;

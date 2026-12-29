@@ -14,6 +14,8 @@ fn main() {
         "check_sign_in",
         "cancel_sign_in",
         "choose_repository",
+        "find_plans",
+        "change_plans",
         "sign_out",
         "open_page",
         "open_repository_access",

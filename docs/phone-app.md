@@ -19,6 +19,11 @@ under way, or while it waits for the code or for access, because those waits go 
 themselves. If you had a feature open, you keep your place in it. It also
 [looks for a newer version](#updating-it) of itself then, signed in or not.
 
+**To see the plans of another product,** press **Switch plans**, as
+[on a PC](desktop-app.md#switching-between-plans). An open feature covers the button, so go
+back to the list first. Coming back to the app while you choose leaves the choice open, and
+gets no plans.
+
 **Android sometimes closes an app in the background.** Tatty then starts with the list
 again. If that happens while you sign in, press **Sign in** again and use the new
 code.

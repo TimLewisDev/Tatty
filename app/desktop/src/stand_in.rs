@@ -115,6 +115,8 @@ fn answer(app: &Shared, call: &Call) -> Result<Value, String> {
             Ok(Value::Null)
         }
         "choose_repository" => value(crate::choose_repository(plans, &argument("repository")?)?),
+        "find_plans" => value(crate::find_plans(plans)?),
+        "change_plans" => value(crate::change_plans(plans, &argument("repository")?)),
         "sign_out" => value(crate::sign_out(plans)),
         "open_page" => value(crate::page_address(plans, page, &argument("page")?)),
         "open_repository_access" => value(plans.repository_access_page(&argument("repository")?)),

@@ -16,7 +16,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
-use github_plans::{Plans, Problem, RepositoryProblem, SignIn, Updated};
+use github_plans::{Plans, Problem, RepositoryProblem, SignIn, Updated, PLANS_ENDING};
 use plan_reader::{
     Checks, ClaudeProject, Conflict, FeatureDocuments, FeatureProgress, Link, LinkKind, Other,
     Progress, Project, PullRequests, Status, Unit, UnitState, Wait,
@@ -132,14 +132,18 @@ struct UnreadView {
 struct View {
     signed_in: bool,
     projects: Vec<ProjectView>,
+    /// Where the plans come from, as "owner/name".
+    repository: Option<String>,
     /// When the plans were last got, in milliseconds since 1970.
     got: Option<u64>,
     message: Option<String>,
     /// Names the files that are missing from the list.
     left_out: Option<String>,
-    /// The repositories to choose from, if there is more than one.
+    /// The repositories to choose from: several for the first choice, or any others if
+    /// `repository` can't be read any more.
     repositories: Vec<String>,
-    /// Tatty can't see a plans repository, so the person has to give it access.
+    /// Tatty can't see a plans repository, or no longer the one that is shown, so the
+    /// person has to give it access.
     no_access: bool,
     /// The code repositories that need the person to give access.
     unread: Vec<UnreadView>,
@@ -233,6 +237,28 @@ fn choose_repository(plans: &Plans, repository: &str) -> Result<(), String> {
         .map_err(|reason| format!("Tatty couldn't remember that repository: {reason}."))
 }
 
+/// The other repositories with plans that Tatty may read.
+fn find_plans(plans: &Plans) -> Result<Vec<String>, String> {
+    let mut found = plans
+        .repositories()
+        .map_err(|problem| problem_text(&problem, None))?;
+    let shown = plans.shown().repository;
+    found.retain(|repository| Some(repository) != shown.as_ref());
+    Ok(found)
+}
+
+/// Gets the plans of another repository. If that fails, the ones from before stay.
+fn change_plans(plans: &Plans, repository: &str) -> View {
+    match plans.change_to(repository) {
+        Ok(updated) => view(plans, Some(Ok(updated))),
+        Err(problem) => View {
+            message: Some(unchanged_text(&problem, repository)),
+            failed: true,
+            ..view(plans, None)
+        },
+    }
+}
+
 /// Deletes the sign-in and the plans from this device.
 fn sign_out(plans: &Plans) -> View {
     let message = match plans.sign_out() {
@@ -288,11 +314,17 @@ fn view(plans: &Plans, updated: Option<Result<Updated, Problem>>) -> View {
     let message = match updated {
         Some(Ok(Updated::NoRepository)) => {
             no_access = true;
-            Some("Tatty can't see your plans yet. Give it access to tatty-plans on GitHub.".into())
+            Some(no_repository_text(repository, !projects.is_empty()))
         }
         Some(Ok(Updated::Several(found))) => {
             repositories = found;
-            Some("Choose the repository that holds your plans.".into())
+            Some(several_text(repository, !projects.is_empty()))
+        }
+        // The next update looks which others there are.
+        Some(Err(Problem::NoAccess)) if repository.is_some() => {
+            failed = true;
+            no_access = true;
+            Some(no_repository_text(repository, !projects.is_empty()))
         }
         Some(Err(problem)) => {
             failed = true;
@@ -317,6 +349,7 @@ fn view(plans: &Plans, updated: Option<Result<Updated, Problem>>) -> View {
     View {
         signed_in: shown.signed_in,
         projects,
+        repository: shown.repository,
         got: shown
             .got
             .and_then(|got| got.duration_since(UNIX_EPOCH).ok())
@@ -414,6 +447,47 @@ fn unreadable_text(reason: &io::Error) -> String {
     format!("Tatty can't read its copy of the plans: {reason}.")
 }
 
+/// What to do without any plans repository. `chosen` is the one that could be read
+/// before.
+fn no_repository_text(chosen: Option<&str>, has_plans: bool) -> String {
+    match chosen {
+        Some(chosen) => format!(
+            "{} Give it access again on GitHub.",
+            lost_text(chosen, has_plans)
+        ),
+        None => format!(
+            "Tatty can't see your plans yet. \
+             Give it access to a repository whose name ends in {PLANS_ENDING}."
+        ),
+    }
+}
+
+/// What to do with several repositories, or with others than the `chosen` one.
+fn several_text(chosen: Option<&str>, has_plans: bool) -> String {
+    match chosen {
+        Some(chosen) => format!(
+            "{} Choose other plans, or give it access again.",
+            lost_text(chosen, has_plans)
+        ),
+        None => "Choose the repository that holds your plans.".into(),
+    }
+}
+
+fn lost_text(repository: &str, has_plans: bool) -> String {
+    let old = if has_plans {
+        ", so these plans may be old"
+    } else {
+        ""
+    };
+    format!("Tatty can't read {repository} any more{old}.")
+}
+
+/// Why the plans weren't changed to those of this repository.
+fn unchanged_text(problem: &Problem, repository: &str) -> String {
+    let reason = problem_text(problem, Some(repository));
+    format!("Tatty couldn't change to {repository}. {reason}")
+}
+
 /// What went wrong with an update, and that older plans are shown if they are.
 fn failure_text(problem: &Problem, repository: Option<&str>, has_plans: bool) -> String {
     let text = problem_text(problem, repository);
@@ -435,7 +509,7 @@ fn problem_text(problem: &Problem, repository: Option<&str>) -> String {
         Problem::SignInEnded => "GitHub has ended your sign-in.".into(),
         Problem::NoAccess => format!(
             "Tatty can't read {} any more.",
-            repository.unwrap_or("tatty-plans")
+            repository.unwrap_or("your plans repository")
         ),
         Problem::Unreachable => "Tatty can't reach GitHub.".into(),
         Problem::GitHub(text) => format!(
@@ -690,6 +764,46 @@ mod tests {
 
     const PROJECT: &str = "https://claude.ai/code/project/chan_1";
     const THREAD: &str = "https://claude.ai/code/project/chan_1?thread=cmsg_1";
+
+    #[test]
+    fn says_what_to_do_without_the_chosen_repository() {
+        assert_eq!(
+            no_repository_text(None, false),
+            "Tatty can't see your plans yet. \
+             Give it access to a repository whose name ends in -plans."
+        );
+        assert_eq!(
+            several_text(None, false),
+            "Choose the repository that holds your plans."
+        );
+        let chosen = Some("acme/garden-plans");
+        assert_eq!(
+            no_repository_text(chosen, true),
+            "Tatty can't read acme/garden-plans any more, so these plans may be old. \
+             Give it access again on GitHub."
+        );
+        assert_eq!(
+            several_text(chosen, true),
+            "Tatty can't read acme/garden-plans any more, so these plans may be old. \
+             Choose other plans, or give it access again."
+        );
+        assert_eq!(
+            no_repository_text(chosen, false),
+            "Tatty can't read acme/garden-plans any more. Give it access again on GitHub."
+        );
+    }
+
+    #[test]
+    fn a_failed_change_names_the_other_repository() {
+        assert_eq!(
+            unchanged_text(&Problem::Unreachable, "acme/garden-plans"),
+            "Tatty couldn't change to acme/garden-plans. Tatty can't reach GitHub."
+        );
+        assert_eq!(
+            problem_text(&Problem::NoAccess, None),
+            "Tatty can't read your plans repository any more."
+        );
+    }
 
     #[test]
     fn only_an_unfinished_feature_with_the_line_leads_to_claude() {

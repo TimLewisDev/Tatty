@@ -82,6 +82,16 @@ async fn choose_repository(app: AppHandle, repository: String) -> Result<(), Str
 }
 
 #[tauri::command]
+async fn find_plans(app: AppHandle) -> Result<Vec<String>, String> {
+    with_plans(app, crate::find_plans).await
+}
+
+#[tauri::command]
+async fn change_plans(app: AppHandle, repository: String) -> View {
+    with_plans(app, move |plans| crate::change_plans(plans, &repository)).await
+}
+
+#[tauri::command]
 async fn sign_out(app: AppHandle) -> View {
     with_plans(app, crate::sign_out).await
 }
@@ -268,6 +278,8 @@ pub fn run() {
             check_sign_in,
             cancel_sign_in,
             choose_repository,
+            find_plans,
+            change_plans,
             sign_out,
             open_page,
             open_repository_access,

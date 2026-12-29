@@ -13,6 +13,8 @@
     "allow-check-sign-in",
     "allow-cancel-sign-in",
     "allow-choose-repository",
+    "allow-find-plans",
+    "allow-change-plans",
     "allow-sign-out",
     "allow-open-page",
     "allow-open-repository-access",

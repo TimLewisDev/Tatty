@@ -21,6 +21,9 @@ pub const CLIENT_ID: &str = "Iv23li3vRGFNUt1yRmgX";
 /// The last part of the registration's public link.
 pub const SHORT_NAME: &str = "tatty-plans";
 
+/// How the name of every plans repository ends. Capitals make no difference.
+pub const PLANS_ENDING: &str = "-plans";
+
 /// Where GitHub is. Tests put a local server here.
 pub struct Addresses {
     pub web: String,

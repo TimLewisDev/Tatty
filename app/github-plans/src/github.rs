@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use ureq::http::{Response, StatusCode};
 use ureq::{Agent, Body};
 
-use crate::{Addresses, Problem};
+use crate::{Addresses, Problem, PLANS_ENDING};
 
 /// How long GitHub may take for each step of a request, and between two parts
 /// of a download. A slow download that keeps moving goes on.
@@ -149,7 +149,7 @@ impl GitHub {
         Ok(account.id)
     }
 
-    /// Every repository named `tatty-plans` that Tatty may read, as "owner/name".
+    /// Every plans repository that Tatty may read, as "owner/name".
     pub fn plans_repositories(&self, keys: &Keys) -> Result<Vec<String>, Problem> {
         let mut found = Vec::new();
         for installation in every_page(|page| self.installations(keys, page))? {
@@ -157,7 +157,9 @@ impl GitHub {
             found.extend(
                 repositories
                     .into_iter()
-                    .filter(|repository| repository.name.eq_ignore_ascii_case("tatty-plans"))
+                    .filter(|repository| {
+                        repository.name.to_ascii_lowercase().ends_with(PLANS_ENDING)
+                    })
                     .map(|repository| repository.full_name),
             );
         }
@@ -952,17 +954,22 @@ mod tests {
 
         server.prepare(Reply::ok(r#"{"installations": [{"id": 1}, {"id": 2}]}"#));
         let mut full_page = vec!["someone/garden"; 99];
-        full_page.push("someone/my-tatty-plans");
+        full_page.push("someone/recipe-app-plans");
         server.prepare(repositories(full_page));
-        server.prepare(repositories(["someone/tatty-plans", "someone/kitchen"]));
+        server.prepare(repositories(["someone/Tatty-Plans", "someone/kitchen"]));
         server.prepare(repositories([
-            "a-club/Tatty-Plans",
-            "a-club/tatty-plans-old",
-            "someone/tatty-plans",
+            "a-club/garden-plans",
+            "someone/plans-old",
+            "someone/plans",
+            "someone/Tatty-Plans",
         ]));
         assert_eq!(
             github.plans_repositories(&keys()).unwrap(),
-            ["a-club/Tatty-Plans", "someone/tatty-plans"]
+            [
+                "a-club/garden-plans",
+                "someone/Tatty-Plans",
+                "someone/recipe-app-plans"
+            ]
         );
         let paths: Vec<_> = server.requests().into_iter().map(|r| r.path).collect();
         assert_eq!(

@@ -177,8 +177,22 @@ impl Copy {
 
         // Only now, because an archive can take long to arrive.
         let _changing = self.change();
-        fs::rename(&new, self.root.join(commit))?;
-        self.write_state(&state)?;
+        let folder = self.root.join(commit);
+        // Another repository can have the same commit, and then the folder in use has
+        // this name already. It stays until the new one is in its place.
+        let old = self.root.join(format!("{commit}.old"));
+        let taken = folder.is_dir();
+        if taken {
+            fs::rename(&folder, &old)?;
+        }
+        let put_in_use = fs::rename(&new, &folder).and_then(|()| self.write_state(&state));
+        if let Err(error) = put_in_use {
+            if taken {
+                let _ = fs::remove_dir_all(&folder);
+                let _ = fs::rename(&old, &folder);
+            }
+            return Err(error.into());
+        }
 
         // If this fails, the next update does it.
         let _ = self.remove_folders_except(self.folder().as_deref());

@@ -2,8 +2,9 @@
 
 A small Windows app that lists your features by project, each with the status of
 its plan and how far its build is. Opening one shows each of its units, and lets you
-read its documents. You sign in to GitHub, and it gets the plans from `tatty-plans` and
-the pull requests of the units by itself. The [README](../README.md#get-the-desktop-app)
+read its documents. You sign in to GitHub, and it gets the plans from your plans
+repository and the pull requests of the units by itself. If you have the plans of several
+products, you can [switch between them](#switching-between-plans). The [README](../README.md#get-the-desktop-app)
 says how to download it and how to sign in the first time.
 
 The same app also runs on Android. This page holds there too, and
@@ -101,11 +102,12 @@ code lasts. **Cancel** stops it, and an approval that arrives later
 is thrown away.
 
 **Then you give Tatty access.** Signing in says who you are. Which repositories
-Tatty may read is a separate choice on GitHub, and `tatty-plans` is the only one it
-needs for the plans. Until it can see a repository with that name, the app offers
+Tatty may read is a separate choice on GitHub, and a plans repository is the only one it
+needs for the plans. **Its name has to end in `-plans`,** such as `recipe-app-plans`.
+Capitals make no difference. Until Tatty can see such a repository, the app offers
 the page for it, and checks every 10 seconds for 15 minutes. You stay signed in
-after that, and **Check again** starts over. If Tatty can see more than one
-`tatty-plans`, it asks which to use, and remembers that until you sign out.
+after that, and **Check again** starts over. If Tatty can see more than one, it asks which
+to use, and remembers that until you [switch](#switching-between-plans) or sign out.
 
 **To follow the build, Tatty also reads the pull requests** of the repositories where
 your features are built:
@@ -165,14 +167,34 @@ How it gets them:
 - Names that start with a dot are left out, because the app never shows them.
 - A file whose name Windows can't store is left out too, and a message names it.
 
-**When something goes wrong,** the last plans stay in the list, with their time and
-a message:
+### Switching between plans
+
+The app shows the plans of one repository at a time, and its name is above "Last updated".
+**Switch plans** lists the others that Tatty may read. Choose one to see its plans.
+**Cancel** goes back to the list as it was. You stay signed in, and the app remembers the
+choice.
+
+- The new plans are downloaded first, and only then take the place of the ones before. If
+  that fails, for example without a connection, a message says so and the earlier plans stay.
+- An open feature is closed, because it belongs to the plans before.
+- If there are no others, the app says so. **Give access on GitHub** opens the page where
+  you choose one more repository. Press **Switch plans** again afterwards.
+- To add one while others are listed, open
+  [the same page](https://github.com/apps/tatty-plans/installations/new) yourself.
+
+**The app never switches by itself.** If it can't read the shown repository any more, it
+says so at each update and keeps the earlier plans until you choose others or give it
+access again.
+
+### When something goes wrong
+
+The last plans stay in the list, with their time and a message:
 
 | What happened | What you can do |
 |---|---|
 | GitHub can't be reached, or hasn't answered for 30 seconds | **Refresh** when you are online again |
 | GitHub has ended the sign-in | **Sign in** again |
-| Tatty can't read the repository any more | Give it access again. **Refresh** looks for the repository once more |
+| Tatty can't read the repository any more | **Give access on GitHub** opens the page for it. **Check again** or **Refresh** looks once more, and then also lists the other plans that you can choose |
 
 If no feature in the repository has a plan file,
 `<project>/<feature>/<feature> - Tech Plan.md`, the app says that there are no plans
@@ -238,7 +260,8 @@ such as signing in and getting the plans.
 ## The list
 
 - A feature is a folder inside a project's folder. Names that start with a dot are
-  skipped, and a project without features isn't shown.
+  skipped, and so is a folder `Design` without a plan, which is for design documents. A
+  project without features isn't shown.
 - Projects are listed by name.
 - In a project, drafts come first, because they still need you. Then come features
   with an unknown status, and signed-off, shipped and dropped ones.
@@ -348,8 +371,8 @@ feature's documents explains is plain text.
   documents of other features, and addresses that aren't `https`.
 
 **Reading doesn't wait for GitHub.** It uses the copy on your PC, so it works
-without a connection and while an update is under way. Signing out closes what is
-open. The app opens with the list each time, and doesn't remember what you read last.
+without a connection and while an update is under way. Signing out and
+[switching plans](#switching-between-plans) close what is open. The app opens with the list each time, and doesn't remember what you read last.
 
 **You keep your place when the plans are refreshed** or the progress arrives, also in a
 document that has changed, and when you go back to one. The app remembers the heading, the item or the
@@ -424,7 +447,7 @@ browser:
 ## It only reads
 
 The app changes no plan, on GitHub or on your PC. A copy
-of `tatty-plans` that you keep yourself is neither read nor changed. Opening the app
+of the plans repository that you keep yourself is neither read nor changed. Opening the app
 a second time brings the open window to the front, so there is only ever one.
 
 ## Building it

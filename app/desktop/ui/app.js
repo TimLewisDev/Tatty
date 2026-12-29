@@ -8,6 +8,7 @@ const byId = (id) => document.getElementById(id);
 const message = byId("message");
 const code = byId("code");
 const leftOut = byId("left-out");
+const plansName = byId("plans-name");
 const got = byId("got");
 const repositories = byId("repositories");
 const unread = byId("unread");
@@ -17,6 +18,7 @@ const openAuthorizations = byId("open-authorizations");
 const checkAgain = byId("check-again");
 const cancel = byId("cancel");
 const signIn = byId("sign-in");
+const switchPlans = byId("switch");
 const refresh = byId("refresh");
 const signOut = byId("sign-out");
 const projects = byId("projects");
@@ -34,6 +36,8 @@ const ACCESS_SECONDS = 10;
 
 const ENTER_CODE = "Enter this code on GitHub:";
 const RAN_OUT = "The code has run out. Sign in again to get a new one.";
+const CHOOSE = "Choose the plans to show.";
+const NO_OTHERS = "Tatty can't see any other plans. Give it access on GitHub.";
 const REFUSED = "GitHub didn't get your approval. Sign in again to get a new code.";
 
 const ALLOW = "Allow Tatty to install apps. Then come back and press Update again.";
@@ -102,11 +106,13 @@ function drawProject(project) {
   return section;
 }
 
+/** Draws a repository to choose. The first choice has no plans that could stay. */
 function drawRepository(name) {
   const button = element("button", name);
   button.type = "button";
   button.addEventListener("click", () =>
     run(async (over) => {
+      if (shownView.repository !== null) return changePlans(over, name);
       await invoke("choose_repository", { repository: name });
       await update(over);
     }),
@@ -161,18 +167,34 @@ function drawAllUnread(found) {
   unread.replaceChildren(...found.map((one) => drawUnread(one, sayInList)));
 }
 
-/** Draws the header and the list, without a sign-in or a wait that is under way. */
+/** What the header shows, without a choice of other plans. */
+let shownView;
+
+/** Whether the person is choosing other plans. */
+let choosing = false;
+
+/**
+ * Draws the header and the list, without a sign-in, a wait or a choice that is under
+ * way.
+ */
 function draw(view) {
+  shownView = view;
+  choosing = false;
   setText(message, view.message ?? "");
   setText(code, "");
   setText(leftOut, view.leftOut ?? "");
+  setText(plansName, view.repository ?? "");
   setText(got, view.got === null ? "" : `Last updated ${timeText(view.got)}`);
   repositories.replaceChildren(...view.repositories.map(drawRepository));
   drawAllUnread(view.unread);
   drawProjects(view.projects);
 
   openCode.hidden = cancel.hidden = openAuthorizations.hidden = true;
-  openAccess.hidden = checkAgain.hidden = !view.noAccess;
+  checkAgain.hidden = !view.noAccess;
+  // Others to choose from are no reason not to give access to the lost one again.
+  const lost = view.repository !== null && view.repositories.length > 0;
+  openAccess.hidden = !view.noAccess && !lost;
+  switchPlans.hidden = !view.signedIn || view.repository === null || lost;
   signIn.hidden = view.signedIn;
   refresh.hidden = !view.signedIn || view.noAccess;
   signOut.hidden = !view.signedIn;
@@ -232,8 +254,13 @@ async function update(over, end = Date.now() + LONGEST_WAIT) {
     cancel.hidden = false;
     timer = setTimeout(() => update(over, end), ACCESS_SECONDS * 1000);
   }
-  const hasPlans = !view.noAccess && view.repositories.length === 0;
-  if (view.signedIn && hasPlans) await updateProgress(over);
+  await followBuild(over);
+}
+
+/** Gets how far the plans in the list are built, if they can be brought up to date. */
+async function followBuild(over) {
+  const { signedIn, noAccess, repositories } = shownView;
+  if (signedIn && !noAccess && repositories.length === 0) await updateProgress(over);
 }
 
 /**
@@ -244,10 +271,62 @@ async function updateProgress(over) {
   setBusy(false);
   const view = await invoke("update_progress");
   if (over()) return;
+  shownView = { ...shownView, projects: view.projects, unread: view.unread };
   // Its message would wipe out what the update has just said.
   drawAllUnread(view.unread);
   drawProjects(view.projects);
   readAgain();
+}
+
+/** Looks for other plans, and lets the person choose. */
+async function findPlans(over) {
+  // This takes the place of a wait for access.
+  cancel.hidden = true;
+  let found;
+  try {
+    found = await invoke("find_plans");
+  } catch (problem) {
+    const view = await invoke("plans");
+    if (over()) return;
+    // GitHub may have ended the sign-in, which the view says too.
+    if (!view.signedIn) return draw(view);
+    setText(message, String(problem));
+    return followBuild(over);
+  }
+  if (over()) return;
+  if (!found.length) {
+    setText(message, NO_OTHERS);
+    openAccess.hidden = false;
+    return followBuild(over);
+  }
+  choosing = true;
+  setText(message, CHOOSE);
+  repositories.replaceChildren(...found.map(drawRepository));
+  cancel.hidden = false;
+  switchPlans.hidden = openAccess.hidden = checkAgain.hidden = true;
+}
+
+/** Draws everything as it was before the choice. */
+async function stopChoosing(over) {
+  draw(shownView);
+  await followBuild(over);
+}
+
+/** Shows the plans of another repository. If that fails, the ones from before stay. */
+async function changePlans(over, repository) {
+  cancel.hidden = true;
+  const leaveFeature = () => {
+    returnToList(`Getting the plans in ${repository}…`);
+    closeReader();
+  };
+  leaveFeature();
+  const view = await invoke("change_plans", { repository });
+  if (over()) return;
+  // The list works meanwhile, so another feature may have been opened.
+  if (!view.failed) leaveFeature();
+  draw(view);
+  if (!view.failed) projects.scrollTop = 0;
+  await followBuild(over);
 }
 
 async function startSignIn(over) {
@@ -292,10 +371,12 @@ async function endSignIn(over, reason) {
   if (!over() && reason && !signIn.hidden) setText(message, reason);
 }
 
-/** Stops waiting for the code, or for access. */
+/** Stops waiting for the code or for access, or leaves the choice of other plans. */
 function stopWaiting() {
   if (code.textContent) {
     run(endSignIn);
+  } else if (choosing) {
+    run(stopChoosing);
   } else {
     // Nothing to ask for, so this doesn't wait for a check that is under way.
     run(() => (cancel.hidden = true));
@@ -442,6 +523,7 @@ openAuthorizations.addEventListener("click", () => openPage("authorizations"));
 checkAgain.addEventListener("click", () => run(update));
 cancel.addEventListener("click", stopWaiting);
 signIn.addEventListener("click", () => run(startSignIn));
+switchPlans.addEventListener("click", () => run(findPlans));
 refresh.addEventListener("click", () => run(update));
 signOut.addEventListener("click", () => run(endOnThisPc));
 install.addEventListener("click", installUpdate);

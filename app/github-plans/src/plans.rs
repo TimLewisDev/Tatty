@@ -52,9 +52,11 @@ pub enum SignIn {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Updated {
     Current,
-    /// Tatty can't see a plans repository yet.
+    /// Tatty can't see a plans repository, or no longer the chosen one.
     NoRepository,
-    /// There is more than one. Pass one of them to `choose`.
+    /// There are some to choose from. Pass one of them to `choose` if none was chosen
+    /// before. Otherwise the chosen one can't be read any more, and `change_to` takes
+    /// another one.
     Several(Vec<String>),
 }
 
@@ -116,7 +118,7 @@ struct Device {
     store: Box<dyn SignInStore>,
     copy: Arc<Copy>,
     /// The repository in the state can't be read any more, so the next update
-    /// looks for one again.
+    /// looks whether it is there again, and which others are.
     look_again: bool,
 }
 
@@ -262,7 +264,34 @@ impl Plans {
         updated
     }
 
-    /// Remembers which repository holds the plans. The next update gets them.
+    /// Every plans repository that Tatty may read, as "owner/name".
+    pub fn repositories(&self) -> Result<Vec<String>, Problem> {
+        let mut device = lock(&self.device);
+        let found = device.ask(&self.github, |keys| self.github.plans_repositories(keys));
+        if matches!(found, Err(Problem::SignInEnded)) {
+            device.forget_keys();
+        }
+        found
+    }
+
+    /// Gets the plans of another repository, which then take the place of the ones on
+    /// this device. After a problem, everything stays as it was.
+    pub fn change_to(&self, repository: &str) -> Result<Updated, Problem> {
+        let mut device = lock(&self.device);
+        let updated = device
+            .state(&self.github)
+            .and_then(|state| device.get(&self.github, state, repository.into()));
+        match updated {
+            Ok(_) => lock(&self.runs).end(),
+            Err(Problem::SignInEnded) => device.forget_keys(),
+            // No access to this one says nothing about the one that is shown.
+            Err(_) => {}
+        }
+        updated
+    }
+
+    /// Remembers which repository holds the plans, for the first choice after signing
+    /// in. The next update gets them. [`change_to`](Self::change_to) is for later.
     pub fn choose(&self, repository: &str) -> io::Result<()> {
         let mut device = lock(&self.device);
         let state = device
@@ -283,7 +312,8 @@ impl Plans {
 
     /// Gets the pull requests that tell how far the plans on this device are built.
     /// What was got before stays for each repository that can't be read. A later call,
-    /// [`choose`](Self::choose) and [`sign_out`](Self::sign_out) end it.
+    /// [`choose`](Self::choose), [`change_to`](Self::change_to) and
+    /// [`sign_out`](Self::sign_out) end it.
     ///
     /// Everything else here works meanwhile, because `device` is held only to get
     /// keys and to keep the result of one repository.
@@ -478,51 +508,60 @@ impl Device {
         Ok(())
     }
 
-    fn update(&mut self, github: &GitHub) -> Result<Updated, Problem> {
-        let mut state = match self.copy.state() {
-            Some(state) => state,
-            // The state got lost, so nothing says whose plans these are.
-            None => {
-                let state = State {
-                    account: self.ask(github, |keys| github.account(keys))?,
-                    ..State::default()
-                };
-                self.copy.save_state(&state)?;
-                state
-            }
+    fn state(&mut self, github: &GitHub) -> Result<State, Problem> {
+        if let Some(state) = self.copy.state() {
+            return Ok(state);
+        }
+        // The state got lost, so nothing says whose plans these are.
+        let state = State {
+            account: self.ask(github, |keys| github.account(keys))?,
+            ..State::default()
         };
+        self.copy.save_state(&state)?;
+        Ok(state)
+    }
 
-        let repository = match &state.repository {
-            Some(repository) if !self.look_again => repository.clone(),
+    fn update(&mut self, github: &GitHub) -> Result<Updated, Problem> {
+        let mut state = self.state(github)?;
+        let repository = match state.repository.clone() {
+            Some(chosen) if !self.look_again => chosen,
             before => {
                 let mut found = self.ask(github, |keys| github.plans_repositories(keys))?;
-                if found.len() > 1 {
-                    return Ok(Updated::Several(found));
+                match before {
+                    Some(chosen) if found.contains(&chosen) => chosen,
+                    // Another one is never taken without asking.
+                    _ if found.is_empty() => return Ok(Updated::NoRepository),
+                    None if found.len() == 1 => {
+                        let only = found.remove(0);
+                        state.repository = Some(only.clone());
+                        self.copy.save_state(&state)?;
+                        only
+                    }
+                    _ => return Ok(Updated::Several(found)),
                 }
-                let Some(only) = found.pop() else {
-                    return Ok(Updated::NoRepository);
-                };
-                // One that takes the place of another is saved with its plans,
-                // so that the state never names the wrong one for the old plans.
-                if before.is_none() {
-                    state.repository = Some(only.clone());
-                    self.copy.save_state(&state)?;
-                }
-                only
             }
         };
+        self.get(github, state, repository)
+    }
 
+    /// Gets the current plans of a repository. `state` is the one from before. The
+    /// repository is saved only together with its plans, so that the state never names
+    /// the wrong one for them.
+    fn get(
+        &mut self,
+        github: &GitHub,
+        state: State,
+        repository: String,
+    ) -> Result<Updated, Problem> {
         let newest = self.ask(github, |keys| github.newest_commit(keys, &repository))?;
         let got = Some(now());
         match newest {
             Some(commit)
-                if state.commit.as_ref() == Some(&commit) && self.copy.folder().is_some() =>
+                if state.commit.as_ref() == Some(&commit)
+                    && state.repository.as_ref() == Some(&repository)
+                    && self.copy.folder().is_some() =>
             {
-                self.copy.save_state(&State {
-                    repository: Some(repository),
-                    got,
-                    ..state
-                })?;
+                self.copy.save_state(&State { got, ..state })?;
             }
             Some(commit) => {
                 let archive =
@@ -840,7 +879,10 @@ mod tests {
     fn found(repositories: &[&str]) -> Vec<Reply> {
         let repositories: Vec<_> = repositories
             .iter()
-            .map(|full| serde_json::json!({"name": "tatty-plans", "full_name": full}))
+            .map(|full| {
+                let name = full.split_once('/').unwrap().1;
+                serde_json::json!({"name": name, "full_name": full})
+            })
             .collect();
         vec![
             Reply::ok(r#"{"installations": [{"id": 1}]}"#),
@@ -1242,16 +1284,24 @@ mod tests {
         assert!(plans.shown().got > earlier());
         setup.set_back_the_time();
 
-        // Another one takes its place only together with its plans.
+        // Another one is offered at each update, and never taken.
         setup.prepare([Reply::new(404, &[], "{}")]);
         assert!(matches!(plans.update(), Err(Problem::NoAccess)));
-        for reply in [Reply::ok("not an archive"), Reply::ok(archive(&FILES[..1]))] {
-            unchanged(&plans);
+        for _ in 0..2 {
             setup.prepare(found(&[OTHER]));
-            setup.prepare([commit('b'), reply]);
-            let _ = plans.update();
+            let offered = Updated::Several(vec![OTHER.into()]);
+            assert_eq!(plans.update().unwrap(), offered);
+            unchanged(&plans);
         }
-        assert_eq!(plans.shown().repository.as_deref(), Some(OTHER));
+
+        // A change that fails doesn't end the search for the chosen one.
+        setup.prepare([Reply::new(404, &[], "{}")]);
+        assert!(matches!(plans.change_to(OTHER), Err(Problem::NoAccess)));
+        unchanged(&plans);
+        setup.prepare(found(&[OTHER, REPOSITORY]));
+        setup.prepare([commit('b'), Reply::ok(archive(&FILES[..1]))]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(plans.shown().repository.as_deref(), Some(REPOSITORY));
         assert_eq!(listed(&plans), ["GDN-4 Watering"]);
 
         // The sign-in ended: the keys go, and the plans stay.
@@ -1267,6 +1317,122 @@ mod tests {
         // They are still there after the same account signs in again.
         setup.sign_in(&plans, 7);
         assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+    }
+
+    #[test]
+    fn a_change_takes_the_place_of_the_plans_only_when_they_are_there() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        setup.sign_in_and_update(&plans);
+        setup.prepare(found(&[REPOSITORY, OTHER]));
+        assert_eq!(plans.repositories().unwrap(), [OTHER, REPOSITORY]);
+        setup.asked();
+
+        setup.prepare([commit('b'), Reply::ok(archive(&FILES[..1]))]);
+        assert_eq!(plans.change_to(OTHER).unwrap(), Updated::Current);
+        assert_eq!(
+            setup.asked(),
+            [commit_path(OTHER), archive_path(OTHER, 'b')]
+        );
+        assert_eq!(plans.shown().repository.as_deref(), Some(OTHER));
+        assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+
+        // It is remembered, and the same commit elsewhere isn't taken for this one.
+        let plans = setup.open();
+        setup.prepare([commit('b'), Reply::ok(archive(FILES))]);
+        assert_eq!(plans.change_to(REPOSITORY).unwrap(), Updated::Current);
+        assert_eq!(plans.shown().repository.as_deref(), Some(REPOSITORY));
+        assert_eq!(listed(&plans).len(), 3);
+        let folders = fs::read_dir(setup.copy()).unwrap();
+        let folders = folders.filter(|entry| entry.as_ref().unwrap().path().is_dir());
+        assert_eq!(folders.count(), 1);
+
+        // One without a commit has no plans.
+        setup.prepare([Reply::new(409, &[], "{}")]);
+        assert_eq!(plans.change_to(OTHER).unwrap(), Updated::Current);
+        let shown = plans.shown();
+        assert_eq!(shown.repository.as_deref(), Some(OTHER));
+        assert!(shown.folder.is_none() && shown.got.is_some());
+    }
+
+    #[test]
+    fn a_change_that_fails_leaves_everything() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        with_features(&setup, &plans, &["acme/demo"]);
+        setup.prepare(one_pull(4));
+        plans.update_progress().unwrap();
+        setup.set_back_the_time();
+        let unchanged = |plans: &Plans, current| {
+            let shown = plans.shown();
+            assert_eq!(shown.got, earlier());
+            assert_eq!(shown.repository.as_deref(), Some(REPOSITORY));
+            assert_eq!(listed(plans), ["GDN-1 Tap"]);
+            assert_eq!(progress(plans), [row("acme/demo", 4, current)]);
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let nowhere = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let offline = setup.open_at(nowhere);
+        assert!(matches!(offline.repositories(), Err(Problem::Unreachable)));
+        let result = offline.change_to(OTHER);
+        assert!(matches!(result, Err(Problem::Unreachable)));
+        unchanged(&offline, false);
+
+        let location = breaks_off(archive(FILES));
+        let redirect = Reply::new(302, &[("Location", &location)], "");
+        setup.prepare([commit('b'), redirect]);
+        let result = plans.change_to(OTHER);
+        assert!(matches!(result, Err(Problem::Unreachable)), "{result:?}");
+        unchanged(&plans, true);
+
+        // Also if both have the same commit.
+        for letter in ['a', 'b'] {
+            setup.prepare([commit(letter), Reply::ok("not an archive")]);
+            assert!(matches!(plans.change_to(OTHER), Err(Problem::Archive(_))));
+            unchanged(&plans, true);
+        }
+
+        // No access to the other one says nothing about this one.
+        setup.prepare([Reply::new(404, &[], "{}")]);
+        assert!(matches!(plans.change_to(OTHER), Err(Problem::NoAccess)));
+        unchanged(&plans, true);
+        setup.asked();
+        setup.prepare([commit('a')]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(setup.asked(), [commit_path(REPOSITORY)]);
+
+        // The sign-in ended: the keys go, and the plans stay.
+        setup.set_back_the_time();
+        setup.prepare([refused(), error("bad_refresh_token")]);
+        assert!(matches!(plans.change_to(OTHER), Err(Problem::SignInEnded)));
+        assert!(!plans.shown().signed_in && setup.store.load().unwrap().is_none());
+        unchanged(&plans, true);
+    }
+
+    #[test]
+    fn a_device_from_an_earlier_version_keeps_its_repository() {
+        let setup = Setup::new();
+        setup.sign_in(&setup.open(), 7);
+        let state = r#"{"account": 7, "repository": "someone/tatty-plans",
+            "commit": "0123", "got": 1700000000, "leftOut": []}"#;
+        fs::write(setup.copy().join("state.json"), state).unwrap();
+        write(&setup.copy().join("0123"), FILES);
+        let plans = setup.open();
+        assert_eq!(listed(&plans).len(), 3);
+        setup.prepare(found(&["someone/recipe-app-plans", REPOSITORY]));
+        assert_eq!(plans.repositories().unwrap().len(), 2);
+        setup.asked();
+
+        // It doesn't look for others.
+        setup.prepare([commit('b'), Reply::ok(archive(&FILES[..1]))]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(
+            setup.asked(),
+            [commit_path(REPOSITORY), archive_path(REPOSITORY, 'b')]
+        );
+        assert_eq!(plans.shown().repository.as_deref(), Some(REPOSITORY));
     }
 
     /// Takes the next request and leaves it without an answer.

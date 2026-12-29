@@ -142,6 +142,119 @@ async function walkClaude({ page, github, opened, picture }, device) {
   await leadsTo(button("Open planning thread"), `${claude}/chan_shed?thread=cmsg_seeds`);
 }
 
+/** Changes to another product's plans and back, from the list. */
+async function walkSwitch({ page, github, opened, picture }, device) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const says = (text) => page.locator("#message").getByText(text, { exact: true }).waitFor();
+  const project = (name) => page.locator("#projects").getByRole("heading", { name, exact: true });
+  const shows = (name) => page.locator("#plans-name").getByText(name, { exact: true }).waitFor();
+  const [ours, other] = github.plans;
+
+  await shows(ours);
+  await button("Switch plans").click();
+  await says("Choose the plans to show.");
+  assert.equal(await button(ours).count(), 0);
+  await picture("switch");
+  await button("Cancel").click();
+  await button(other).waitFor({ state: "detached" });
+  await project("Garden").waitFor();
+
+  await button("Switch plans").click();
+  await button(other).click();
+  await shows(other);
+  await project("Boat").waitFor();
+  assert.equal(await project("Garden").count(), 0);
+  await picture("switched");
+  await button("Switch plans").click();
+  await button(ours).click();
+  await shows(ours);
+  await project("Garden").waitFor();
+
+  // Without a connection, when looking for others and when changing.
+  github.offline = true;
+  await button("Switch plans").click();
+  await says("Tatty can't reach GitHub.");
+  await project("Garden").waitFor();
+  github.offline = false;
+  await button("Switch plans").click();
+  await button(other).waitFor();
+  github.offline = true;
+  await button(other).click();
+  await says(`Tatty couldn't change to ${other}. Tatty can't reach GitHub.`);
+  await shows(ours);
+  await project("Garden").waitFor();
+  await picture("switch-failed");
+  github.offline = false;
+
+  // With a feature open. On a phone it covers the buttons, so it is opened while the
+  // change is under way.
+  const feature = page.locator("#projects button").first();
+  const reading = () => page.evaluate(() => document.body.classList.contains("reading"));
+  await button("Switch plans").click();
+  if (device === "phone") {
+    let release;
+    github.plansHeld = new Promise((resolve) => (release = resolve));
+    await button(other).click();
+    await feature.click();
+    await page.locator("#page > *").first().waitFor();
+    release();
+    github.plansHeld = null;
+  } else {
+    await button(other).waitFor();
+    await feature.click();
+    await page.locator("#page > *").first().waitFor();
+    await picture("switch-beside-feature");
+    await button(other).click();
+  }
+  await shows(other);
+  await project("Boat").waitFor();
+  assert.equal(await reading(), false);
+  assert.equal(await page.locator("#page > *").count(), 0);
+  await button("Switch plans").click();
+  await button(ours).click();
+  await shows(ours);
+
+  // There is no other one.
+  github.plans = [ours];
+  await button("Switch plans").click();
+  await says("Tatty can't see any other plans. Give it access on GitHub.");
+  await picture("no-others");
+  const pages = opened.length;
+  await button("Give access on GitHub").click();
+  await until(() => opened.length > pages);
+  assert.ok(opened.at(-1).endsWith("/installations/new"), opened.at(-1));
+
+  // The shown one can't be read any more. Then it is said each time, and nothing else
+  // takes its place.
+  const lost = `Tatty can't read ${ours} any more, so these plans may be old.`;
+  const again = async (name, text) => {
+    // The same words stay in place, so the answer is waited for.
+    await page.evaluate(() => (document.getElementById("message").textContent = ""));
+    await button(name).click();
+    await says(text);
+    await shows(ours);
+    await project("Garden").waitFor();
+    await button("Give access on GitHub").waitFor();
+  };
+  github.plans = [];
+  const give = `${lost} Give it access again on GitHub.`;
+  await again("Refresh", give);
+  await again("Check again", give);
+  await again("Check again", give);
+  await picture("lost");
+  github.plans = [other];
+  const choose = `${lost} Choose other plans, or give it access again.`;
+  await again("Check again", choose);
+  await again("Refresh", choose);
+  await button(other).waitFor();
+  await picture("lost-with-others");
+  github.plans = [ours, other];
+  await button("Refresh").click();
+  await button(other).waitFor({ state: "detached" });
+  await shows(ours);
+  assert.equal(await page.locator("#message").textContent(), "");
+}
+
 async function walk(tatty, device) {
   const { page, github, opened, picture } = tatty;
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -181,13 +294,14 @@ async function walk(tatty, device) {
     await page.setViewportSize(upright);
   }
 
+  await walkSwitch(tatty, device);
+
   await feature("GDN-1 Seed list").click();
   await says("Failed: test-app · Links");
   await says("Waits for This week's seeds come first · GDN-2 Watering plan");
   await picture("units");
   await button("Open pull request").first().click();
-  await until(() => opened.length > 1);
-  assert.equal(opened[1], "https://github.com/acme/garden/pull/1");
+  await until(() => opened.at(-1) === "https://github.com/acme/garden/pull/1");
   await walkClaude(tatty, device);
   await page.locator("#page").getByText("The list is shown").click();
   await heading("WU2 — The list is shown").waitFor();
