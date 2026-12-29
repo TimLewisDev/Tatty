@@ -335,6 +335,23 @@ header button {
   cursor: pointer;
 }
 
+/* Buttons side by side, as far as there is room. */
+#page .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+/* At the top of what a feature opens with. */
+#page > .buttons {
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+#page > .buttons + * {
+  margin-top: 0;
+}
+
 /* The units of a feature, each with its name and state in a row as in the list. */
 #page .units {
   padding: 0;

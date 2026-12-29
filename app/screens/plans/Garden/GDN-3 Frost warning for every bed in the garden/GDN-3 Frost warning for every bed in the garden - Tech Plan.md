@@ -2,6 +2,8 @@
 
 - **Status:** Draft (not signed off; not for breakdown) · **Stage:** Technical Design · **Next:** answer the questions
 - **ID:** GDN-3
+- **Owner:** sam
+- **Claude Project:** [Weather](https://claude.ai/code/project/chan_weather)
 
 ## Requirements
 - **R1:** A warning comes the evening before a frost.

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::trim;
+use crate::{claude, trim};
 
 /// The pull requests of each repository, by its name as "owner/name" in small
 /// letters.
@@ -40,6 +40,8 @@ pub struct PullRequest {
     pub claims: Vec<Claim>,
     /// The boxes under "For you to check" that aren't ticked.
     pub left: Vec<String>,
+    /// The page of the thread that builds it.
+    pub thread: Option<String>,
     /// Only known while it is open.
     pub checks: Checks,
     /// Only known while it is open and no draft.
@@ -85,9 +87,18 @@ pub enum Conflict {
     Unknown,
 }
 
-/// The units that the description of a pull request names, and the text of each
-/// box under "For you to check" that isn't ticked.
-pub fn read_description(text: &str) -> (Vec<Claim>, Vec<String>) {
+/// What the description of a pull request says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Description {
+    /// The units that it names.
+    pub claims: Vec<Claim>,
+    /// The text of each box under "For you to check" that isn't ticked.
+    pub left: Vec<String>,
+    /// The first thread of a Claude Project that it links.
+    pub thread: Option<String>,
+}
+
+pub fn read_description(text: &str) -> Description {
     let mut claims: Vec<Claim> = Vec::new();
     let mut left = Vec::new();
     let mut to_check = false;
@@ -106,7 +117,11 @@ pub fn read_description(text: &str) -> (Vec<Claim>, Vec<String>) {
                 .any(|claim| (&claim.feature, &claim.unit) == (&new.feature, &new.unit))
         }));
     }
-    (claims, left)
+    Description {
+        claims,
+        left,
+        thread: claude::thread_in(text),
+    }
 }
 
 fn claim(line: &str) -> Option<Claim> {
@@ -140,7 +155,7 @@ mod tests {
     }
 
     fn claims(text: &str) -> Vec<Claim> {
-        read_description(text).0
+        read_description(text).claims
     }
 
     #[test]
@@ -202,7 +217,7 @@ mod tests {
             "The tap drips",
             "The hose fits",
         ];
-        assert_eq!(read_description(text).1, left);
+        assert_eq!(read_description(text).left, left);
     }
 
     #[test]
@@ -210,7 +225,22 @@ mod tests {
         let text = "Tatty-Unit: GDN-4 WU2 r3\r\n\r\n## For you to check\r\n\r\n- [ ] It rains\r\n";
         assert_eq!(
             read_description(text),
-            (vec![claim("GDN-4", "WU2", 3)], vec!["It rains".into()])
+            Description {
+                claims: vec![claim("GDN-4", "WU2", 3)],
+                left: vec!["It rains".into()],
+                thread: None,
+            }
         );
+    }
+
+    #[test]
+    fn reads_the_thread_in_the_line_of_claude_projects() {
+        let thread = "https://claude.ai/code/project/chan_1?thread=cmsg_1";
+        let label = "Tatty-Unit: GDN-4 WU2 r3";
+        let text = format!("_Requested by **Sam** · [project thread]({thread})_\n\n{label}\n");
+        let description = read_description(&text);
+        assert_eq!(description.thread.as_deref(), Some(thread));
+        assert_eq!(description.claims, [claim("GDN-4", "WU2", 3)]);
+        assert_eq!(read_description(label).thread, None);
     }
 }

@@ -71,6 +71,8 @@ pub struct Unit {
     pub waits: Vec<Wait>,
     /// The page of its pull request.
     pub address: Option<String>,
+    /// The page of the thread that builds it.
+    pub thread: Option<String>,
     /// Only while its pull request is open.
     pub checks: Option<Checks>,
     /// Only while its pull request is open and no draft.
@@ -166,6 +168,7 @@ fn unit(planned: &PlannedUnit, pull: Option<(&PullRequest, u32)>, waits: Vec<Wai
         state,
         waits,
         address: pull.map(|pull| pull.address.clone()),
+        thread: pull.and_then(|pull| pull.thread.clone()),
         checks: open.map(|pull| pull.checks.clone()),
         conflict: open.filter(|pull| !pull.draft).map(|pull| pull.conflict),
         left: pull.map_or_else(Vec::new, |pull| pull.left.clone()),
@@ -489,6 +492,7 @@ mod tests {
                 revision: 2,
             }],
             left: Vec::new(),
+            thread: None,
             checks: Checks::Passed,
             conflict: Conflict::No,
         }
@@ -537,6 +541,7 @@ mod tests {
             state,
             waits,
             address: None,
+            thread: None,
             checks: None,
             conflict: None,
             left: Vec::new(),
@@ -634,6 +639,17 @@ mod tests {
         });
         assert_eq!(unit.state, UnitState::WaitsForYou);
         assert_eq!(unit.left, left);
+    }
+
+    #[test]
+    fn a_unit_has_the_thread_of_its_pull_request_also_once_it_is_merged() {
+        let thread = Some("https://claude.ai/code/project/chan_1?thread=cmsg_1".to_owned());
+        for pull in [pull(1, "GDN-1", "WU1"), merged(1, "GDN-1", "WU1")] {
+            assert_eq!(unit_with(pull.clone()).thread, None);
+            let thread = thread.clone();
+            let linked = PullRequest { thread, ..pull };
+            assert_eq!(unit_with(linked.clone()).thread, linked.thread);
+        }
     }
 
     #[test]

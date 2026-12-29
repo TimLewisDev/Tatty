@@ -7,6 +7,7 @@
 //! itself.
 
 mod breakdown;
+mod claude;
 mod codes;
 mod documents;
 mod progress;
@@ -18,6 +19,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub use breakdown::{code_repositories, Breakdown, PlannedUnit};
+pub use claude::ClaudeProject;
 pub use codes::{Definition, Says};
 pub use documents::{
     is_web_address, read_feature, Content, Document, FeatureDocuments, Inline, Item, Part, Row,
@@ -25,7 +27,7 @@ pub use documents::{
 };
 pub use progress::{FeatureProgress, Progress, Unit, UnitState, Wait};
 pub use pull_requests::{
-    read_description, Checks, Claim, Conflict, PullRequest, PullRequests, PullState,
+    read_description, Checks, Claim, Conflict, Description, PullRequest, PullRequests, PullState,
     RepositoryPulls,
 };
 
@@ -133,6 +135,8 @@ pub struct Feature {
     pub links: Vec<Link>,
     /// How far its build is. Only a signed-off feature has any.
     pub progress: Option<Progress>,
+    /// The Claude Project that it belongs to. Only a draft or a signed-off feature has one.
+    pub claude: Option<ClaudeProject>,
 }
 
 /// How a feature relates to another one.
@@ -203,6 +207,14 @@ impl Plan {
             text,
         }
     }
+
+    /// The Claude Project that the plan names, while the feature is unfinished.
+    fn claude(&self) -> Option<ClaudeProject> {
+        if !matches!(self.status, Status::Draft { .. } | Status::SignedOff { .. }) {
+            return None;
+        }
+        claude::project(header_field(self.text.as_deref()?, "Claude Project")?)
+    }
 }
 
 /// A project and its features, of which there is at least one.
@@ -227,7 +239,8 @@ pub struct Project {
 /// if it is needed. A row that can't be read is passed over. A wait is left out under
 /// both features once it is over, as far as `pulls` tells that.
 ///
-/// A signed-off feature has its progress, as far as `pulls` tells it.
+/// A signed-off feature has its progress, as far as `pulls` tells it. It and a draft have
+/// the Claude Project that the plan names.
 pub fn read_plans(root: &Path, pulls: &PullRequests) -> io::Result<Vec<Project>> {
     let mut projects: BTreeMap<_, Vec<Plan>> = BTreeMap::new();
     for folder in feature_folders(root)? {
@@ -251,6 +264,7 @@ pub fn read_plans(root: &Path, pulls: &PullRequests) -> io::Result<Vec<Project>>
                     status: plan.status.clone(),
                     links: links(plan, &all, pulls),
                     progress: progress::progress(plan, &all, pulls),
+                    claude: plan.claude(),
                 })
                 .collect(),
         })
@@ -811,6 +825,7 @@ mod tests {
                 progress: matches!(status, Status::SignedOff { .. }).then_some(Progress::NotSplit),
                 status,
                 links: Vec::new(),
+                claude: None,
             }],
         };
         assert_eq!(

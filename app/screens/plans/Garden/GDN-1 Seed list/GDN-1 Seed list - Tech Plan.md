@@ -2,8 +2,10 @@
 
 - **Status:** Signed off 2026-03-04
 - **ID:** GDN-1
+- **Owner:** sam
 - **Revision:** 2
 - **Repository:** `acme/garden`
+- **Claude Project:** [Garden](https://claude.ai/code/project/chan_garden) · [planning thread](https://claude.ai/code/project/chan_garden?thread=cmsg_seeds)
 
 ## In short
 The app keeps a list of your seeds, and says when to sow each one. See the

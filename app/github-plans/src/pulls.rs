@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use plan_reader::{read_description, Checks, Conflict, PullRequest, PullState};
+use plan_reader::{read_description, Checks, Conflict, Description, PullRequest, PullState};
 
 use crate::copy::Kept;
 use crate::github::{
@@ -214,7 +214,11 @@ impl<'a> Run<'a> {
 
 /// What to keep of a pull request, and nothing of one that names no unit.
 fn pull_request(pull: Pull) -> Option<PullRequest> {
-    let (claims, left) = read_description(pull.body.as_deref().unwrap_or(""));
+    let Description {
+        claims,
+        left,
+        thread,
+    } = read_description(pull.body.as_deref().unwrap_or(""));
     (!claims.is_empty()).then(|| PullRequest {
         number: pull.number,
         state: match pull.state.as_str() {
@@ -230,6 +234,7 @@ fn pull_request(pull: Pull) -> Option<PullRequest> {
         updated: pull.updated_at,
         claims,
         left,
+        thread,
         checks: Checks::None,
         conflict: Conflict::Unknown,
     })
@@ -459,6 +464,7 @@ mod tests {
                 revision: 1,
             }],
             left: Vec::new(),
+            thread: None,
             checks: Checks::None,
             conflict: Conflict::Unknown,
         };

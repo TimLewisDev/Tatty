@@ -89,6 +89,59 @@ async function walkUpdate({ page, github, opened, picture }) {
   await section.waitFor({ state: "hidden" });
 }
 
+/** Opens the pages of Claude, from the open units of GDN-1. */
+async function walkClaude({ page, github, opened, picture }, device) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const claude = "https://claude.ai/code/project";
+  const leadsTo = async (place, address) => {
+    const pages = opened.length;
+    await place.click();
+    await until(() => opened.length > pages);
+    assert.equal(opened.at(-1), address);
+  };
+  const unit = (id) => page.locator(`#page .units > li[data-place="${id}"]`);
+  const thread = (id) => unit(id).getByRole("button", { name: "Open thread", exact: true });
+
+  await leadsTo(button("Open project"), `${claude}/chan_garden`);
+  await leadsTo(button("Open planning thread"), `${claude}/chan_garden?thread=cmsg_seeds`);
+  // Merged, and still being built.
+  await leadsTo(thread("WU1"), `${claude}/chan_garden?thread=cmsg_wu1`);
+  await leadsTo(thread("WU4"), `${claude}/chan_garden?thread=cmsg_wu4`);
+  // Its pull request links no thread.
+  await unit("WU3").getByRole("button", { name: "Open pull request", exact: true }).waitFor();
+  assert.equal(await thread("WU3").count(), 0);
+
+  // The browser can't be opened, once.
+  const pages = opened.length;
+  await page.evaluate(() => {
+    const { askTatty } = window;
+    window.askTatty = async (command, given) => {
+      if (command !== "open_link") return askTatty(command, given);
+      window.askTatty = askTatty;
+      return { problem: "Tatty couldn't open your browser: made up." };
+    };
+  });
+  await button("Open project").click();
+  const problem = page.locator("#reader-message").getByText("Tatty couldn't open your browser: made up.");
+  await problem.waitFor();
+  assert.equal(opened.length, pages);
+  await picture("not-opened");
+
+  // The feature moves to another project while it is open.
+  github.moved = true;
+  if (device === "phone") {
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  } else {
+    await button("Refresh").click();
+  }
+  for (let tries = 0; opened.at(-1) !== `${claude}/chan_shed`; tries++) {
+    assert.ok(tries < 50, "The buttons still lead to the old project");
+    await page.waitForTimeout(100);
+    await button("Open project").click();
+  }
+  await leadsTo(button("Open planning thread"), `${claude}/chan_shed?thread=cmsg_seeds`);
+}
+
 async function walk(tatty, device) {
   const { page, github, opened, picture } = tatty;
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -135,11 +188,14 @@ async function walk(tatty, device) {
   await button("Open pull request").first().click();
   await until(() => opened.length > 1);
   assert.equal(opened[1], "https://github.com/acme/garden/pull/1");
+  await walkClaude(tatty, device);
   await page.locator("#page").getByText("The list is shown").click();
   await heading("WU2 — The list is shown").waitFor();
 
   await button("Tech Plan").click();
   await heading("In short").waitFor();
+  // Only what the feature opens with has the button.
+  assert.equal(await button("Open project").count(), 0);
   await picture("plan");
 
   await button("Sections").click();
@@ -165,6 +221,23 @@ async function walk(tatty, device) {
   while (await page.evaluate(() => document.body.classList.contains("reading"))) {
     await button("Back").click();
   }
+  await feature("GDN-1 Seed list").waitFor();
+
+  // A draft whose plan names no thread, and a feature whose plan names no project.
+  await feature("GDN-3 Frost warning for every bed in the garden").click();
+  const pages = opened.length;
+  await button("Open project").click();
+  await until(() => opened.length > pages);
+  assert.equal(opened.at(-1), "https://claude.ai/code/project/chan_weather");
+  assert.equal(await button("Open planning thread").count(), 0);
+  await picture("draft");
+  await button("Back").click();
+  await feature("GDN-2 Watering plan").click();
+  await page.locator("#feature-name").getByText("GDN-2 Watering plan").waitFor();
+  await page.locator("#page > *").first().waitFor();
+  assert.equal(await button("Open project").count(), 0);
+  assert.equal(await button("Open planning thread").count(), 0);
+  await button("Back").click();
   await feature("GDN-1 Seed list").waitFor();
 
   if (device === "phone") {
