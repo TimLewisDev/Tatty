@@ -1,0 +1,9 @@
+{
+  "name": "tatty",
+  "description": "Plan features, split them into units, and build them in Claude Projects",
+  "author": {
+    "name": "TimLewisDev"
+  },
+  "homepage": "https://github.com/TimLewisDev/Tatty",
+  "license": "MIT"
+}

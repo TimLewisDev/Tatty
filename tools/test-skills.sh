@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# test-skills.sh: tests for the scripts in .claude/skills/tatty-common, run
-# against tools/fixtures in a throwaway folder. Needs only bash, awk, git and jq.
+# test-skills.sh: tests for the skills' text, the plugin's two files, and the scripts in
+# .claude/skills/tatty-common, run against tools/fixtures in a throwaway folder.
+# Needs only bash, awk, git and jq.
 # Prints one line per check and a count; exit 1 on failure.
 set -u
 
@@ -56,6 +57,19 @@ done >"$T/dead"
 [ ! -s "$T/dead" ] && ok "every file they name is there" || bad "every file they name is there" "$(cat "$T/dead")"
 for s in "$C/scripts/"*.sh; do s=${s##*/}; grep -qF "$s" "$C/SKILL.md" || echo "$s"; done >"$T/unlisted"
 [ ! -s "$T/unlisted" ] && ok "every script is in the list" || bad "every script is in the list" "$(cat "$T/unlisted")"
+
+echo "# the plugin"
+MP="$root/.claude-plugin/marketplace.json"
+plugin_root="$root/$(jq -r '.plugins[0].source' "$MP")"
+PL="$plugin_root/.claude-plugin/plugin.json"
+# same <name> <jq filter>: true for the marketplace, $m, and the plugin, $p
+same() { jq -en --slurpfile m "$MP" --slurpfile p "$PL" "\$m[0] as \$m | \$p[0] as \$p | $2" >"$T/out" 2>&1 && ok "$1" || bad "$1" "$(cat "$T/out")"; }
+same "the marketplace has one plugin" '$m.name == "tatty" and ($m.plugins | length) == 1'
+same "both files name it alike" '$p.name == "tatty" and $m.plugins[0].name == $p.name'
+same "and describe it alike" '($p.description | length) > 0 and $m.plugins[0].description == $p.description'
+[ "$plugin_root/skills" -ef "$K" ] && ok "its skills are the ones here" || bad "its skills are the ones here" "$plugin_root/skills"
+# With a version, people who added it would stay on that one until it is raised
+same "it has no version" '[$p, $m.plugins[0]] | any(has("version")) | not'
 
 echo "# run-checks.sh"
 RC="$S/run-checks.sh"
