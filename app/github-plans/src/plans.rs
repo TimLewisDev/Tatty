@@ -11,6 +11,9 @@ use plan_reader::{PullRequests, RepositoryPulls};
 
 use crate::copy::{Copy, State};
 use crate::github::{Answer, Code, GitHub, Keys};
+use crate::products::{
+    checked, holds_plans, same, suggested_code, suggested_name, Product, ProductProblem, Products,
+};
 use crate::pulls::{Run, Stop};
 use crate::{Addresses, Problem, RepositoryProblem, SignInStore, CLIENT_ID, SHORT_NAME};
 
@@ -20,8 +23,14 @@ pub struct Shown {
     pub signed_in: bool,
     /// The folder to read with `plan_reader`.
     pub folder: Option<PathBuf>,
-    /// Where the plans come from, as "owner/name".
-    pub repository: Option<String>,
+    /// The product that the plans belong to. `None` before one is added, and after the
+    /// shown one was removed.
+    pub product: Option<Product>,
+    /// The names of the other products on this device.
+    pub others: Vec<String>,
+    /// The code repositories that the plans name although the product has another one,
+    /// in small letters.
+    pub other_code: Vec<String>,
     /// When the app last got the plans.
     pub got: Option<SystemTime>,
     /// Files whose names can't be stored, as paths in the repository.
@@ -52,10 +61,26 @@ pub enum SignIn {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Updated {
     Current,
-    /// Tatty can't see a plans repository yet.
+    /// No product is shown, so there is nothing to get.
     NoRepository,
-    /// There is more than one. Pass one of them to `choose`.
-    Several(Vec<String>),
+}
+
+/// The repositories that a product can be linked to, as "owner/name".
+#[derive(Debug, PartialEq, Eq)]
+pub struct Linkable {
+    /// Those with plans that belong to no product yet.
+    pub plans: Vec<String>,
+    /// All others that were chosen for Tatty. A public one can be linked without that.
+    pub code: Vec<String>,
+}
+
+impl Linkable {
+    /// The code repository that is named like this one with plans.
+    pub fn code_for(&self, plans: &str) -> Option<&str> {
+        let code = self.code.iter().map(String::as_str);
+        code.into_iter()
+            .find(|code| same(code, suggested_code(plans)))
+    }
 }
 
 /// The plans, for one person on one device.
@@ -115,9 +140,6 @@ struct Device {
     keys: Option<Keys>,
     store: Box<dyn SignInStore>,
     copy: Arc<Copy>,
-    /// The repository in the state can't be read any more, so the next update
-    /// looks for one again.
-    look_again: bool,
 }
 
 impl Plans {
@@ -143,7 +165,6 @@ impl Plans {
                 keys,
                 store,
                 copy: copy.clone(),
-                look_again: false,
             }),
             copy,
             runs: Mutex::default(),
@@ -154,10 +175,21 @@ impl Plans {
     pub fn shown(&self) -> Shown {
         let device = lock(&self.device);
         let state = device.copy.state().unwrap_or_default();
+        let (shown, others): (Vec<_>, Vec<_>) = device
+            .products()
+            .into_iter()
+            .partition(|product| state.holds(&product.plans));
+        let product = shown.into_iter().next();
+        let code = product.as_ref().and_then(|product| product.code.as_ref());
+        // One that can't be read is a problem of whoever reads the plans.
+        let mut other_code = device.named_code().unwrap_or_default();
+        other_code.retain(|named| code.is_some_and(|code| !same(named, code)));
         Shown {
             signed_in: device.keys.is_some(),
             folder: device.copy.folder(),
-            repository: state.repository,
+            product,
+            others: others.into_iter().map(|product| product.name).collect(),
+            other_code: other_code.into_iter().collect(),
             got: state
                 .got
                 .and_then(|got| UNIX_EPOCH.checked_add(Duration::from_secs(got))),
@@ -254,36 +286,91 @@ impl Plans {
     pub fn update(&self) -> Result<Updated, Problem> {
         let mut device = lock(&self.device);
         let updated = device.update(&self.github);
-        match updated {
-            Err(Problem::SignInEnded) => device.forget_keys(),
-            Err(Problem::NoAccess) => device.look_again = true,
-            _ => {}
+        if matches!(updated, Err(Problem::SignInEnded)) {
+            device.forget_keys();
         }
         updated
     }
 
-    /// Remembers which repository holds the plans. The next update gets them.
-    pub fn choose(&self, repository: &str) -> io::Result<()> {
+    /// What a new product can be linked to.
+    pub fn linkable(&self) -> Result<Linkable, Problem> {
         let mut device = lock(&self.device);
-        let state = device
-            .copy
-            .state()
-            .ok_or_else(|| io::Error::other("nobody has signed in"))?;
-        if state.repository.as_deref() != Some(repository) {
-            device.copy.save_state(&State {
-                account: state.account,
-                repository: Some(repository.into()),
-                ..State::default()
-            })?;
+        let found = device.ask(&self.github, |keys| self.github.chosen_repositories(keys));
+        if matches!(found, Err(Problem::SignInEnded)) {
+            device.forget_keys();
         }
-        device.look_again = false;
-        lock(&self.runs).end();
-        Ok(())
+        let linked = device.products();
+        let (mut plans, code): (Vec<_>, Vec<_>) =
+            found?.into_iter().partition(|name| holds_plans(name));
+        plans.retain(|name| !linked.iter().any(|product| same(&product.plans, name)));
+        Ok(Linkable { plans, code })
     }
 
-    /// Gets the pull requests that tell how far the plans on this device are built.
+    /// The products on this device, by name. Makes no request.
+    pub fn products(&self) -> Vec<Product> {
+        lock(&self.device).products()
+    }
+
+    /// Gets the plans of a new product, and then keeps and shows it. After a problem,
+    /// everything stays as it was.
+    pub fn add(&self, product: &Product) -> Result<(), ProductProblem> {
+        let mut device = lock(&self.device);
+        let added = device.add(&self.github, product);
+        match added {
+            Ok(()) => lock(&self.runs).end(),
+            Err(ProductProblem::Other(Problem::SignInEnded)) => device.forget_keys(),
+            Err(_) => {}
+        }
+        added
+    }
+
+    /// Gives the product with this name another name and another code repository. Its
+    /// plans repository stays, whatever `product` says.
+    pub fn edit(&self, name: &str, product: &Product) -> Result<(), ProductProblem> {
+        let mut device = lock(&self.device);
+        let edited = device.edit(&self.github, name, product);
+        if let Err(ProductProblem::Other(Problem::SignInEnded)) = edited {
+            device.forget_keys();
+        }
+        edited
+    }
+
+    /// Deletes a product from this device, with its plans and its progress. Makes no
+    /// request.
+    pub fn remove(&self, name: &str) -> Result<(), ProductProblem> {
+        let mut device = lock(&self.device);
+        // One that is under way could write the progress again.
+        lock(&self.runs).end();
+        device.remove(name)
+    }
+
+    /// Gets the plans of another product, by its plans repository. They then take the
+    /// place of the ones on this device. After a problem, everything stays as it was.
+    pub fn change_to(&self, repository: &str) -> Result<Updated, Problem> {
+        let mut device = lock(&self.device);
+        let mut products = device.products().into_iter();
+        if !products.any(|product| product.plans == repository) {
+            let reason = io::Error::other("there is no product with these plans");
+            return Err(reason.into());
+        }
+        let updated = device
+            .state(&self.github)
+            .and_then(|state| device.get(&self.github, state, repository.into()));
+        match updated {
+            Ok(_) => lock(&self.runs).end(),
+            Err(Problem::SignInEnded) => device.forget_keys(),
+            // No access to this one says nothing about the one that is shown.
+            Err(_) => {}
+        }
+        updated
+    }
+
+    /// Gets the pull requests that tell how far the plans on this device are built. Also
+    /// reads the product's code repository before a plan names it, to see whether Tatty
+    /// has the access.
     /// What was got before stays for each repository that can't be read. A later call,
-    /// [`choose`](Self::choose) and [`sign_out`](Self::sign_out) end it.
+    /// [`add`](Self::add), [`change_to`](Self::change_to), [`remove`](Self::remove) and
+    /// [`sign_out`](Self::sign_out) end it.
     ///
     /// Everything else here works meanwhile, because `device` is held only to get
     /// keys and to keep the result of one repository.
@@ -293,11 +380,7 @@ impl Plans {
             runs.newest += 1;
             runs.newest
         };
-        let repositories = self
-            .copy
-            .read(|folder| folder.map(plan_reader::code_repositories))
-            .transpose()?
-            .unwrap_or_default();
+        let repositories = lock(&self.device).code()?;
         match self.run(number, &repositories) {
             Ok(()) | Err(Stop::Over) => Ok(()),
             Err(Stop::Problem(problem)) => {
@@ -430,8 +513,8 @@ impl Plans {
         lock(&self.runs).problems.get(repository)?.1.clone()
     }
 
-    /// Deletes the sign-in, the plans and the progress from the device. Makes no
-    /// request.
+    /// Deletes the sign-in, the products, the plans and the progress from the device.
+    /// Makes no request.
     pub fn sign_out(&self) -> io::Result<()> {
         let mut device = lock(&self.device);
         lock(&self.runs).end();
@@ -439,7 +522,6 @@ impl Plans {
         let cleared = device.copy.clear();
         // Also when that failed, because the stored sign-in is gone.
         device.keys = None;
-        device.look_again = false;
         self.cancel_sign_in();
         cleared
     }
@@ -474,55 +556,163 @@ impl Device {
         self.save_keys(&keys)?;
         self.copy.save_state(&state)?;
         self.keys = Some(keys);
-        self.look_again = false;
         Ok(())
     }
 
+    fn state(&mut self, github: &GitHub) -> Result<State, Problem> {
+        if let Some(state) = self.copy.state() {
+            return Ok(state);
+        }
+        // The state got lost, so nothing says whose plans these are.
+        let state = State {
+            account: self.ask(github, |keys| github.account(keys))?,
+            ..State::default()
+        };
+        self.copy.save_state(&state)?;
+        Ok(state)
+    }
+
+    /// The products of the account, by name. Without a list, a device from before there
+    /// was one still has the repository of its plans, which makes a product.
+    fn products(&self) -> Vec<Product> {
+        let Some(state) = self.copy.state() else {
+            return Vec::new();
+        };
+        let kept = self.copy.products();
+        let mut products = kept
+            .filter(|kept| kept.account == state.account)
+            .map(|kept| kept.products)
+            .unwrap_or_default();
+        if let Some(plans) = state.repository {
+            if !products.iter().any(|product| product.plans == plans) {
+                let mut name = suggested_name(&plans);
+                if products.iter().any(|product| same(&product.name, &name)) {
+                    name.clone_from(&plans);
+                }
+                products.push(Product {
+                    name,
+                    plans,
+                    code: None,
+                });
+            }
+        }
+        products.sort_by_key(|product| product.name.to_lowercase());
+        products
+    }
+
+    fn save_products(&self, account: u64, products: Vec<Product>) -> io::Result<()> {
+        self.copy.save_products(&Products { account, products })
+    }
+
+    fn add(&mut self, github: &GitHub, product: &Product) -> Result<(), ProductProblem> {
+        let state = self.state(github)?;
+        let account = state.account;
+        let mut products = self.products();
+        let product = checked(product, &products)?;
+        self.check_code(github, &product)?;
+        self.get(github, state, product.plans.clone())?;
+        products.push(product);
+        Ok(self.save_products(account, products)?)
+    }
+
+    fn edit(
+        &mut self,
+        github: &GitHub,
+        name: &str,
+        product: &Product,
+    ) -> Result<(), ProductProblem> {
+        let account = self.state(github)?.account;
+        let (before, mut products) = self.take(name)?;
+        let product = Product {
+            plans: before.plans,
+            ..product.clone()
+        };
+        let product = checked(&product, &products)?;
+        if product.code != before.code {
+            self.check_code(github, &product)?;
+        }
+        products.push(product);
+        Ok(self.save_products(account, products)?)
+    }
+
+    fn remove(&mut self, name: &str) -> Result<(), ProductProblem> {
+        let (product, products) = self.take(name)?;
+        let state = self.copy.state().unwrap_or_default();
+        if state.holds(&product.plans) {
+            self.copy.clear_plans(state.account)?;
+        } else {
+            // Something of it can be left from when it was shown.
+            let needed = self.code()?;
+            let mut progress = self.copy.progress();
+            let before = progress.len();
+            progress.retain(|repository, _| needed.contains(repository));
+            if progress.len() < before {
+                self.copy.save_progress(&progress)?;
+            }
+        }
+        Ok(self.save_products(state.account, products)?)
+    }
+
+    /// The product with this name, and the others.
+    fn take(&self, name: &str) -> Result<(Product, Vec<Product>), ProductProblem> {
+        let mut products = self.products();
+        let found = products.iter().position(|product| product.name == name);
+        let product = products.remove(found.ok_or(ProductProblem::Missing)?);
+        Ok((product, products))
+    }
+
+    fn check_code(&mut self, github: &GitHub, product: &Product) -> Result<(), ProductProblem> {
+        let code = product.code.clone().unwrap_or_default();
+        match self.ask(github, |keys| github.check_access(keys, &code)) {
+            Err(Problem::NoAccess) => Err(ProductProblem::CodeUnreadable(code)),
+            other => Ok(other?),
+        }
+    }
+
+    /// The code repositories that the plans name, in small letters.
+    fn named_code(&self) -> io::Result<BTreeSet<String>> {
+        let named = self
+            .copy
+            .read(|folder| folder.map(plan_reader::code_repositories));
+        Ok(named.transpose()?.unwrap_or_default())
+    }
+
+    /// The same, and the one of the product that is shown.
+    fn code(&self) -> io::Result<BTreeSet<String>> {
+        let mut code = self.named_code()?;
+        let state = self.copy.state().unwrap_or_default();
+        let mut products = self.products().into_iter();
+        let shown = products.find(|product| state.holds(&product.plans));
+        code.extend(shown.and_then(|shown| Some(shown.code?.to_ascii_lowercase())));
+        Ok(code)
+    }
+
     fn update(&mut self, github: &GitHub) -> Result<Updated, Problem> {
-        let mut state = match self.copy.state() {
-            Some(state) => state,
-            // The state got lost, so nothing says whose plans these are.
-            None => {
-                let state = State {
-                    account: self.ask(github, |keys| github.account(keys))?,
-                    ..State::default()
-                };
-                self.copy.save_state(&state)?;
-                state
-            }
-        };
+        let state = self.state(github)?;
+        match state.repository.clone() {
+            Some(repository) => self.get(github, state, repository),
+            None => Ok(Updated::NoRepository),
+        }
+    }
 
-        let repository = match &state.repository {
-            Some(repository) if !self.look_again => repository.clone(),
-            before => {
-                let mut found = self.ask(github, |keys| github.plans_repositories(keys))?;
-                if found.len() > 1 {
-                    return Ok(Updated::Several(found));
-                }
-                let Some(only) = found.pop() else {
-                    return Ok(Updated::NoRepository);
-                };
-                // One that takes the place of another is saved with its plans,
-                // so that the state never names the wrong one for the old plans.
-                if before.is_none() {
-                    state.repository = Some(only.clone());
-                    self.copy.save_state(&state)?;
-                }
-                only
-            }
-        };
-
+    /// Gets the current plans of a repository. `state` is the one from before. The
+    /// repository is saved only together with its plans, so that the state never names
+    /// the wrong one for them.
+    fn get(
+        &mut self,
+        github: &GitHub,
+        state: State,
+        repository: String,
+    ) -> Result<Updated, Problem> {
         let newest = self.ask(github, |keys| github.newest_commit(keys, &repository))?;
         let got = Some(now());
         match newest {
             Some(commit)
-                if state.commit.as_ref() == Some(&commit) && self.copy.folder().is_some() =>
+                if state.commit.as_ref() == Some(&commit)
+                    && state.repository.as_ref() == Some(&repository)
+                    && self.copy.folder().is_some() =>
             {
-                self.copy.save_state(&State {
-                    repository: Some(repository),
-                    got,
-                    ..state
-                })?;
+                self.copy.save_state(&State { got, ..state })?;
             }
             Some(commit) => {
                 let archive =
@@ -552,7 +742,6 @@ impl Device {
                 ..State::default()
             })?,
         }
-        self.look_again = false;
         Ok(Updated::Current)
     }
 
@@ -775,10 +964,20 @@ mod tests {
         /// Signs in and gets `FILES` as the commit `aaa…`.
         fn sign_in_and_update(&self, plans: &Plans) {
             self.sign_in(plans, 7);
-            self.prepare(found(&[REPOSITORY]));
+            self.link(REPOSITORY);
             self.prepare([commit('a'), Reply::ok(archive(FILES))]);
             assert_eq!(plans.update().unwrap(), Updated::Current);
             self.asked();
+        }
+
+        /// Links the plans as a version without products did.
+        fn link(&self, repository: &str) {
+            let copy = Copy::new(self.copy());
+            let state = State {
+                repository: Some(repository.into()),
+                ..copy.state().unwrap()
+            };
+            copy.save_state(&state).unwrap();
         }
 
         /// Makes it seem that the plans were got a while ago.
@@ -840,7 +1039,7 @@ mod tests {
     fn found(repositories: &[&str]) -> Vec<Reply> {
         let repositories: Vec<_> = repositories
             .iter()
-            .map(|full| serde_json::json!({"name": "tatty-plans", "full_name": full}))
+            .map(|full| serde_json::json!({ "full_name": full }))
             .collect();
         vec![
             Reply::ok(r#"{"installations": [{"id": 1}]}"#),
@@ -893,13 +1092,27 @@ mod tests {
         features.map(|feature| feature.name).collect()
     }
 
+    fn product(name: &str, plans: &str, code: &str) -> Product {
+        Product {
+            name: name.into(),
+            plans: plans.into(),
+            code: Some(code.into()),
+        }
+    }
+
+    /// GitHub's answer about a code repository that Tatty can read.
+    fn readable() -> Reply {
+        Reply::ok("{}")
+    }
+
     fn earlier() -> Option<SystemTime> {
         Some(UNIX_EPOCH + Duration::from_secs(EARLIER))
     }
 
     fn is_empty(shown: &Shown) -> bool {
         shown.folder.is_none()
-            && shown.repository.is_none()
+            && shown.product.is_none()
+            && shown.others.is_empty()
             && shown.got.is_none()
             && shown.left_out.is_empty()
     }
@@ -994,7 +1207,7 @@ mod tests {
         setup.sign_in(&plans, 7);
         let shown = plans.shown();
         assert!(shown.folder.is_some());
-        assert_eq!(shown.repository.as_deref(), Some(REPOSITORY));
+        assert_eq!(shown.product.unwrap().plans, REPOSITORY);
 
         setup.sign_in(&plans, 8);
         let shown = plans.shown();
@@ -1046,7 +1259,7 @@ mod tests {
         let shown = setup.open().shown();
         assert!(shown.signed_in);
         assert_eq!(shown.folder, Some(setup.copy().join("0123")));
-        assert_eq!(shown.repository.as_deref(), Some(REPOSITORY));
+        assert_eq!(shown.product.unwrap().plans, REPOSITORY);
         assert_eq!(shown.got, earlier());
         assert_eq!(shown.left_out, ["Garden/what?.md"]);
         assert!(setup.asked().is_empty());
@@ -1067,7 +1280,7 @@ mod tests {
         setup.sign_in_and_update(&plans);
         let shown = plans.shown();
         assert!(shown.got.unwrap() >= before && shown.got.unwrap() <= SystemTime::now());
-        assert_eq!(shown.repository.as_deref(), Some(REPOSITORY));
+        assert_eq!(shown.product.unwrap().plans, REPOSITORY);
 
         let folder = setup.folder.join("by hand");
         write(&folder, FILES);
@@ -1117,53 +1330,230 @@ mod tests {
         assert!(shown.folder.is_none() && shown.got > earlier());
     }
 
+    /// The names of the products: the shown one, and the others.
+    fn names(plans: &Plans) -> (Option<String>, Vec<String>) {
+        let shown = plans.shown();
+        (shown.product.map(|product| product.name), shown.others)
+    }
+
     #[test]
-    fn none_one_or_several_repositories() {
+    fn nothing_is_linked_until_a_product_is_added() {
         let setup = Setup::new();
         let plans = setup.open();
         setup.sign_in(&plans, 7);
-        assert!(plans.shown().repository.is_none());
-
-        setup.prepare(found(&[]));
         assert_eq!(plans.update().unwrap(), Updated::NoRepository);
-        assert!(plans.shown().signed_in);
+        assert!(setup.asked().is_empty());
 
-        // Access is given later, to two at once.
-        setup.prepare(found(&[REPOSITORY, OTHER]));
-        let several = Updated::Several(vec![OTHER.into(), REPOSITORY.into()]);
-        assert_eq!(plans.update().unwrap(), several);
-        assert!(plans.shown().repository.is_none());
+        // Only names with the ending are for plans, in any capitals.
+        setup.prepare(found(&[
+            "someone/recipe-app-plans",
+            "someone/Tatty-Plans",
+            "someone/plans-old",
+            "someone/kitchen",
+            "someone/Recipe-App",
+        ]));
+        let linkable = plans.linkable().unwrap();
+        let expected = ["someone/Tatty-Plans", "someone/recipe-app-plans"];
+        assert_eq!(linkable.plans, expected);
+        let expected = ["someone/Recipe-App", "someone/kitchen", "someone/plans-old"];
+        assert_eq!(linkable.code, expected);
+        let code = |plans| linkable.code_for(plans);
+        assert_eq!(code("someone/recipe-app-plans"), Some("someone/Recipe-App"));
+        assert_eq!(code("someone/Tatty-Plans"), None);
+        assert!(is_empty(&plans.shown()));
         setup.asked();
 
-        // The choice is remembered, also after the app was closed.
-        plans.choose(REPOSITORY).unwrap();
-        let plans = setup.open();
-        setup.prepare([commit('a'), Reply::ok(archive(FILES))]);
-        assert_eq!(plans.update().unwrap(), Updated::Current);
+        let recipes = product("Recipes", "someone/recipe-app-plans", "someone/kitchen");
+        setup.prepare([readable(), commit('a'), Reply::ok(archive(FILES))]);
+        plans.add(&recipes).unwrap();
         assert_eq!(
             setup.asked(),
-            [commit_path(REPOSITORY), archive_path(REPOSITORY, 'a')]
+            [
+                "/repos/someone/kitchen".to_owned(),
+                commit_path(&recipes.plans),
+                archive_path(&recipes.plans, 'a'),
+            ]
         );
-
-        // The same choice changes nothing, and another one starts empty.
-        plans.choose(REPOSITORY).unwrap();
+        assert_eq!(plans.shown().product, Some(recipes.clone()));
         assert_eq!(listed(&plans).len(), 3);
-        plans.choose(OTHER).unwrap();
-        let shown = plans.shown();
-        assert_eq!(shown.repository.as_deref(), Some(OTHER));
-        assert!(shown.folder.is_none() && shown.got.is_none());
 
-        // Access that is given later to just one needs no choice.
-        plans.sign_out().unwrap();
-        assert!(plans.choose(REPOSITORY).is_err());
-        setup.sign_in(&plans, 7);
-        setup.prepare(found(&[]));
-        assert_eq!(plans.update().unwrap(), Updated::NoRepository);
-        setup.prepare(found(&[OTHER]));
-        setup.prepare([commit('a'), Reply::ok(archive(FILES))]);
+        // One more that Tatty may read isn't added by itself, also after a new start.
+        let plans = setup.open();
+        setup.prepare([commit('b'), Reply::ok(archive(&FILES[..1]))]);
         assert_eq!(plans.update().unwrap(), Updated::Current);
-        assert_eq!(plans.shown().repository.as_deref(), Some(OTHER));
-        assert_eq!(listed(&plans).len(), 3);
+        assert_eq!(plans.products(), [recipes]);
+        setup.prepare(found(&["someone/Recipe-App-plans", "someone/tatty-plans"]));
+        assert_eq!(plans.linkable().unwrap().plans, ["someone/tatty-plans"]);
+    }
+
+    /// Signs in and adds "Garden", whose plans are `FILES`, and then "Shed", whose
+    /// plans are only the first of them.
+    fn with_two_products(setup: &Setup, plans: &Plans) {
+        setup.sign_in(plans, 7);
+        setup.prepare([readable(), commit('a'), Reply::ok(archive(FILES))]);
+        let garden = product("Garden", REPOSITORY, "acme/garden");
+        plans.add(&garden).unwrap();
+        setup.prepare([readable(), commit('b'), Reply::ok(archive(&FILES[..1]))]);
+        let shed = product("Shed", OTHER, "acme/shed");
+        plans.add(&shed).unwrap();
+        setup.asked();
+    }
+
+    #[test]
+    fn a_product_that_cannot_be_added_changes_nothing() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        with_two_products(&setup, &plans);
+        setup.set_back_the_time();
+        let unchanged = |plans: &Plans| {
+            assert_eq!(names(plans), (Some("Shed".into()), vec!["Garden".into()]));
+            assert_eq!(plans.shown().got, earlier());
+            assert_eq!(listed(plans), ["GDN-4 Watering"]);
+        };
+        let kitchen = product("Kitchen", "sam/kitchen-plans", "sam/kitchen");
+
+        // What breaks a rule needs no request.
+        let used = plans.add(&product("garden", "sam/kitchen-plans", "sam/kitchen"));
+        assert!(matches!(used, Err(ProductProblem::NameUsed(_))));
+        let used = plans.add(&product("Kitchen", "Another/tatty-plans", "sam/kitchen"));
+        assert!(matches!(used, Err(ProductProblem::PlansUsed(name)) if name == "Shed"));
+        assert!(setup.asked().is_empty());
+        unchanged(&plans);
+
+        setup.prepare([closed()]);
+        let unreadable = plans.add(&kitchen);
+        assert!(
+            matches!(unreadable, Err(ProductProblem::CodeUnreadable(name)) if name == "sam/kitchen")
+        );
+        unchanged(&plans);
+        for reply in [closed(), Reply::new(502, &[], "")] {
+            setup.prepare([readable(), reply]);
+            assert!(matches!(plans.add(&kitchen), Err(ProductProblem::Other(_))));
+            unchanged(&plans);
+        }
+        setup.prepare([readable(), commit('c'), Reply::ok("not an archive")]);
+        assert!(plans.add(&kitchen).is_err());
+        unchanged(&plans);
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let nowhere = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let offline = setup.open_at(nowhere);
+        assert!(matches!(
+            offline.add(&kitchen),
+            Err(ProductProblem::Other(Problem::Unreachable))
+        ));
+        unchanged(&offline);
+
+        // An ended sign-in keeps the products, and the same account finds them again.
+        setup.prepare([refused(), error("bad_refresh_token")]);
+        assert!(plans.add(&kitchen).is_err());
+        assert!(!plans.shown().signed_in);
+        unchanged(&plans);
+        setup.sign_in(&plans, 7);
+        unchanged(&plans);
+        setup.sign_in(&plans, 8);
+        assert!(is_empty(&plans.shown()) && plans.products().is_empty());
+    }
+
+    #[test]
+    fn a_product_can_be_changed_and_removed() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        with_two_products(&setup, &plans);
+        let progress = BTreeMap::from(["acme/shed", "acme/garden"].map(|name| {
+            let kept = crate::copy::Kept {
+                got: EARLIER,
+                etag: None,
+                newest: None,
+                pulls: Vec::new(),
+            };
+            (name.to_owned(), kept)
+        }));
+        let copy = Copy::new(setup.copy());
+        copy.save_progress(&progress).unwrap();
+
+        // A new name needs no request, and its plans repository stays.
+        let renamed = product("Tool shed", "sam/other-plans", "acme/shed");
+        plans.edit("Shed", &renamed).unwrap();
+        assert!(setup.asked().is_empty());
+        let shown = plans.shown().product.unwrap();
+        assert_eq!(shown, product("Tool shed", OTHER, "acme/shed"));
+        assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+
+        // Another code repository has to be one that Tatty can read.
+        let moved = product("Tool shed", OTHER, "acme/tools");
+        setup.prepare([closed(), readable()]);
+        assert!(matches!(
+            plans.edit("Tool shed", &moved),
+            Err(ProductProblem::CodeUnreadable(_))
+        ));
+        assert_eq!(plans.shown().product.unwrap(), shown);
+        plans.edit("Tool shed", &moved).unwrap();
+        assert_eq!(plans.shown().product.unwrap(), moved);
+        let used = plans.edit("Tool shed", &product("Garden", OTHER, "acme/tools"));
+        assert!(matches!(used, Err(ProductProblem::NameUsed(_))));
+        let missing = plans.edit("Shed", &moved);
+        assert!(matches!(missing, Err(ProductProblem::Missing)));
+        setup.asked();
+
+        // The shown one goes with its plans and its progress.
+        plans.remove("Tool shed").unwrap();
+        assert_eq!(names(&plans), (None, vec!["Garden".into()]));
+        let shown = plans.shown();
+        assert!(shown.signed_in && shown.folder.is_none() && shown.got.is_none());
+        assert!(plans.pull_requests().is_empty());
+        let left = fs::read_dir(setup.copy()).unwrap();
+        let mut left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["products.json", "state.json"]);
+        assert!(setup.asked().is_empty());
+
+        // One that isn't shown leaves the shown one as it is.
+        setup.prepare([commit('a'), Reply::ok(archive(FILES))]);
+        plans.change_to(REPOSITORY).unwrap();
+        setup.prepare([readable(), commit('b'), Reply::ok(archive(&FILES[..1]))]);
+        plans.add(&product("Shed", OTHER, "acme/shed")).unwrap();
+        copy.save_progress(&progress).unwrap();
+        plans.remove("Garden").unwrap();
+        assert_eq!(names(&plans), (Some("Shed".into()), Vec::new()));
+        assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+        let kept: Vec<_> = plans.pull_requests().into_keys().collect();
+        assert_eq!(kept, ["acme/shed"]);
+
+        // Nothing but reading was ever asked for.
+        let asked = setup.server.requests();
+        assert!(!asked.is_empty() && asked.iter().all(|asked| asked.method == "GET"));
+
+        plans.sign_out().unwrap();
+        assert!(!setup.copy().exists() && plans.products().is_empty());
+    }
+
+    #[test]
+    fn a_plan_can_name_another_code_repository() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        setup.sign_in(&plans, 7);
+        let files = feature("GDN-1 Tap", "acme/Other");
+        let files: Vec<_> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+        setup.prepare([readable(), commit('a'), Reply::ok(archive(&files))]);
+        plans
+            .add(&product("Garden", REPOSITORY, "Acme/Demo"))
+            .unwrap();
+        assert_eq!(plans.shown().other_code, ["acme/other"]);
+
+        // Both are read.
+        setup.prepare(one_pull(4));
+        setup.prepare(one_pull(5));
+        plans.update_progress().unwrap();
+        let both = [row("acme/demo", 4, true), row("acme/other", 5, true)];
+        assert_eq!(progress(&plans), both);
+
+        setup.prepare([readable()]);
+        plans
+            .edit("Garden", &product("Garden", REPOSITORY, "acme/other"))
+            .unwrap();
+        assert!(plans.shown().other_code.is_empty());
     }
 
     /// An address that promises a whole archive and closes halfway.
@@ -1198,7 +1588,7 @@ mod tests {
         let unchanged = |plans: &Plans| {
             let shown = plans.shown();
             assert_eq!(shown.got, earlier());
-            assert_eq!(shown.repository.as_deref(), Some(REPOSITORY));
+            assert_eq!(shown.product.unwrap().plans, REPOSITORY);
             assert_eq!(shown.folder, Some(setup.copy().join(name('a'))));
             assert_eq!(listed(plans).len(), 3);
         };
@@ -1225,33 +1615,22 @@ mod tests {
         assert!(matches!(plans.update(), Err(Problem::Archive(_))));
         unchanged(&plans);
 
-        // Access taken away: the next update looks for a repository again.
-        setup.prepare([Reply::new(404, &[], "{}")]);
-        assert!(matches!(plans.update(), Err(Problem::NoAccess)));
-        unchanged(&plans);
-        setup.prepare(found(&[]));
-        assert_eq!(plans.update().unwrap(), Updated::NoRepository);
-        unchanged(&plans);
-
-        // The same one again, with nothing new, needs no download.
+        // Access taken away. Each update tries the same one again, and no other.
         setup.asked();
-        setup.prepare(found(&[REPOSITORY]));
+        for _ in 0..2 {
+            setup.prepare([closed()]);
+            assert!(matches!(plans.update(), Err(Problem::NoAccess)));
+            unchanged(&plans);
+        }
+        let path = commit_path(REPOSITORY);
+        assert_eq!(setup.asked(), [path.clone(), path]);
+
+        // Given back, with nothing new and then with something new.
         setup.prepare([commit('a')]);
         assert_eq!(plans.update().unwrap(), Updated::Current);
-        assert_eq!(setup.asked().last(), Some(&commit_path(REPOSITORY)));
         assert!(plans.shown().got > earlier());
-        setup.set_back_the_time();
-
-        // Another one takes its place only together with its plans.
-        setup.prepare([Reply::new(404, &[], "{}")]);
-        assert!(matches!(plans.update(), Err(Problem::NoAccess)));
-        for reply in [Reply::ok("not an archive"), Reply::ok(archive(&FILES[..1]))] {
-            unchanged(&plans);
-            setup.prepare(found(&[OTHER]));
-            setup.prepare([commit('b'), reply]);
-            let _ = plans.update();
-        }
-        assert_eq!(plans.shown().repository.as_deref(), Some(OTHER));
+        setup.prepare([commit('b'), Reply::ok(archive(&FILES[..1]))]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
         assert_eq!(listed(&plans), ["GDN-4 Watering"]);
 
         // The sign-in ended: the keys go, and the plans stay.
@@ -1267,6 +1646,150 @@ mod tests {
         // They are still there after the same account signs in again.
         setup.sign_in(&plans, 7);
         assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+    }
+
+    /// Keeps a second product beside the shown one, without getting its plans.
+    fn add_other(setup: &Setup) {
+        let copy = Copy::new(setup.copy());
+        let products = Products {
+            account: 7,
+            products: vec![
+                product("Shed", OTHER, "acme/shed"),
+                product("Tatty", REPOSITORY, "acme/demo"),
+            ],
+        };
+        copy.save_products(&products).unwrap();
+    }
+
+    #[test]
+    fn a_change_takes_the_place_of_the_plans_only_when_they_are_there() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        setup.sign_in_and_update(&plans);
+        assert!(plans.change_to(OTHER).is_err());
+        assert!(setup.asked().is_empty());
+        add_other(&setup);
+
+        setup.prepare([commit('b'), Reply::ok(archive(&FILES[..1]))]);
+        assert_eq!(plans.change_to(OTHER).unwrap(), Updated::Current);
+        assert_eq!(
+            setup.asked(),
+            [commit_path(OTHER), archive_path(OTHER, 'b')]
+        );
+        assert_eq!(names(&plans), (Some("Shed".into()), vec!["Tatty".into()]));
+        assert_eq!(listed(&plans), ["GDN-4 Watering"]);
+
+        // It is remembered, and the same commit elsewhere isn't taken for this one.
+        let plans = setup.open();
+        setup.prepare([commit('b'), Reply::ok(archive(FILES))]);
+        assert_eq!(plans.change_to(REPOSITORY).unwrap(), Updated::Current);
+        assert_eq!(names(&plans), (Some("Tatty".into()), vec!["Shed".into()]));
+        assert_eq!(listed(&plans).len(), 3);
+        let folders = fs::read_dir(setup.copy()).unwrap();
+        let folders = folders.filter(|entry| entry.as_ref().unwrap().path().is_dir());
+        assert_eq!(folders.count(), 1);
+
+        // One without a commit has no plans.
+        setup.prepare([Reply::new(409, &[], "{}")]);
+        assert_eq!(plans.change_to(OTHER).unwrap(), Updated::Current);
+        let shown = plans.shown();
+        assert_eq!(shown.product.unwrap().plans, OTHER);
+        assert!(shown.folder.is_none() && shown.got.is_some());
+    }
+
+    #[test]
+    fn a_change_that_fails_leaves_everything() {
+        let setup = Setup::new();
+        let plans = setup.open();
+        with_features(&setup, &plans, &["acme/demo"]);
+        add_other(&setup);
+        setup.prepare(one_pull(4));
+        plans.update_progress().unwrap();
+        setup.set_back_the_time();
+        let unchanged = |plans: &Plans, current| {
+            let shown = plans.shown();
+            assert_eq!(shown.got, earlier());
+            assert_eq!(shown.product.unwrap().plans, REPOSITORY);
+            assert_eq!(listed(plans), ["GDN-1 Tap"]);
+            assert_eq!(progress(plans), [row("acme/demo", 4, current)]);
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let nowhere = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let offline = setup.open_at(nowhere);
+        assert!(matches!(offline.linkable(), Err(Problem::Unreachable)));
+        let result = offline.change_to(OTHER);
+        assert!(matches!(result, Err(Problem::Unreachable)));
+        unchanged(&offline, false);
+
+        let location = breaks_off(archive(FILES));
+        let redirect = Reply::new(302, &[("Location", &location)], "");
+        setup.prepare([commit('b'), redirect]);
+        let result = plans.change_to(OTHER);
+        assert!(matches!(result, Err(Problem::Unreachable)), "{result:?}");
+        unchanged(&plans, true);
+
+        // Also if both have the same commit.
+        for letter in ['a', 'b'] {
+            setup.prepare([commit(letter), Reply::ok("not an archive")]);
+            assert!(matches!(plans.change_to(OTHER), Err(Problem::Archive(_))));
+            unchanged(&plans, true);
+        }
+
+        // No access to the other one says nothing about this one.
+        setup.prepare([Reply::new(404, &[], "{}")]);
+        assert!(matches!(plans.change_to(OTHER), Err(Problem::NoAccess)));
+        unchanged(&plans, true);
+        setup.asked();
+        setup.prepare([commit('a')]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(setup.asked(), [commit_path(REPOSITORY)]);
+
+        // The sign-in ended: the keys go, and the plans stay.
+        setup.set_back_the_time();
+        setup.prepare([refused(), error("bad_refresh_token")]);
+        assert!(matches!(plans.change_to(OTHER), Err(Problem::SignInEnded)));
+        assert!(!plans.shown().signed_in && setup.store.load().unwrap().is_none());
+        unchanged(&plans, true);
+    }
+
+    #[test]
+    fn a_device_from_an_earlier_version_keeps_its_repository() {
+        let setup = Setup::new();
+        setup.sign_in(&setup.open(), 7);
+        let state = r#"{"account": 7, "repository": "someone/tatty-plans",
+            "commit": "0123", "got": 1700000000, "leftOut": []}"#;
+        fs::write(setup.copy().join("state.json"), state).unwrap();
+        write(&setup.copy().join("0123"), FILES);
+        let plans = setup.open();
+        assert_eq!(listed(&plans).len(), 3);
+        let before = Product {
+            name: "Tatty".into(),
+            plans: REPOSITORY.into(),
+            code: None,
+        };
+        assert_eq!(plans.shown().product, Some(before.clone()));
+        assert!(plans.shown().other_code.is_empty());
+        assert!(setup.asked().is_empty());
+
+        // It doesn't look for others.
+        setup.prepare([commit('b'), Reply::ok(archive(&FILES[..1]))]);
+        assert_eq!(plans.update().unwrap(), Updated::Current);
+        assert_eq!(
+            setup.asked(),
+            [commit_path(REPOSITORY), archive_path(REPOSITORY, 'b')]
+        );
+        assert_eq!(plans.products(), [before]);
+
+        // It stays beside a new one, and can be linked to its code.
+        setup.prepare([readable(), commit('c'), Reply::ok(archive(FILES))]);
+        plans.add(&product("Shed", OTHER, "acme/shed")).unwrap();
+        assert_eq!(names(&plans), (Some("Shed".into()), vec!["Tatty".into()]));
+        let linked = product("Tatty", REPOSITORY, "someone/tatty");
+        setup.prepare([readable()]);
+        plans.edit("Tatty", &linked).unwrap();
+        assert_eq!(plans.products()[1], linked);
     }
 
     /// Takes the next request and leaves it without an answer.
@@ -1432,8 +1955,11 @@ mod tests {
         setup.sign_in_and_update(&plans);
         fs::write(setup.copy().join("state.json"), "not a state").unwrap();
 
+        // Nothing says whose plans they are, so they aren't shown.
         setup.prepare([id(7)]);
-        setup.prepare(found(&[REPOSITORY]));
+        assert_eq!(plans.update().unwrap(), Updated::NoRepository);
+        assert!(is_empty(&plans.shown()));
+        setup.link(REPOSITORY);
         setup.prepare([commit('a'), Reply::ok(archive(FILES))]);
         assert_eq!(plans.update().unwrap(), Updated::Current);
         assert_eq!(listed(&plans).len(), 3);
@@ -1463,7 +1989,7 @@ mod tests {
             .collect();
         let files: Vec<_> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
         setup.sign_in(plans, 7);
-        setup.prepare(found(&[REPOSITORY]));
+        setup.link(REPOSITORY);
         setup.prepare([commit('a'), Reply::ok(archive(&files))]);
         assert_eq!(plans.update().unwrap(), Updated::Current);
         setup.asked();
@@ -1500,7 +2026,7 @@ mod tests {
         let page = "https://github.example/settings/installations/1";
         let installation =
             serde_json::json!({"id": 1, "html_url": page, "permissions": permissions});
-        let repository = serde_json::json!({"name": "demo", "full_name": repository});
+        let repository = serde_json::json!({ "full_name": repository });
         [
             Reply::ok(serde_json::json!({"installations": [installation]}).to_string()),
             Reply::ok(serde_json::json!({"repositories": [repository]}).to_string()),
@@ -1678,6 +2204,7 @@ mod tests {
     fn everything_else_works_while_github_is_silent() {
         let setup = Setup::new();
         with_features(&setup, &setup.open(), &["acme/demo"]);
+        add_other(&setup);
         let silent = TcpListener::bind("127.0.0.1:0").unwrap();
         let web = setup.server.address();
         let api = format!("http://{}", silent.local_addr().unwrap());
@@ -1711,7 +2238,7 @@ mod tests {
 
         during(&|plans| {
             assert!(plans.shown().signed_in);
-            plans.choose(REPOSITORY).unwrap();
+            plans.remove("Shed").unwrap();
         });
         during(&|plans| {
             thread::scope(|scope| {

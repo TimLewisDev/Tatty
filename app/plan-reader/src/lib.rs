@@ -31,6 +31,10 @@ pub use pull_requests::{
     RepositoryPulls,
 };
 
+/// The folder of a project that holds its design documents. A feature can have the
+/// same name, and then it has a plan.
+const DESIGNS: &str = "Design";
+
 /// A folder inside a project folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeatureFolder {
@@ -43,13 +47,16 @@ pub struct FeatureFolder {
 
 /// Every feature folder under `root`, in no particular order.
 ///
-/// Files are skipped, and so are names that start with a dot. Fails if `root`
-/// or a project folder can't be read.
+/// Files are skipped, and so are names that start with a dot and a project's folder
+/// with design documents. Fails if `root` or a project folder can't be read.
 pub fn feature_folders(root: &Path) -> io::Result<Vec<FeatureFolder>> {
     let mut features = Vec::new();
     for (project, project_path) in visible_folders(root)? {
         for (name, path) in visible_folders(&project_path)? {
             let has_plan = plan_file(&path, &name).is_file();
+            if name == DESIGNS && !has_plan {
+                continue;
+            }
             features.push(FeatureFolder {
                 project: project.clone(),
                 name,
@@ -627,6 +634,22 @@ mod tests {
         root.folder("Garden/.drafts");
         root.folder("Garden/Watering");
         assert_eq!(root.found(), [feature("Garden", "Watering", false)]);
+    }
+
+    #[test]
+    fn skips_the_design_documents() {
+        let root = TempFolder::new();
+        root.file("Garden/Design/Vision.md");
+        root.folder("Garden/Designs");
+        root.file("Kitchen/Design/Design - Tech Plan.md");
+        root.file("Shed/Design/Vision.md");
+        assert_eq!(
+            root.found(),
+            [
+                feature("Garden", "Designs", false),
+                feature("Kitchen", "Design", true),
+            ]
+        );
     }
 
     #[test]

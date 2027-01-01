@@ -76,7 +76,9 @@ main {
 }
 
 h1 {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 24px;
   font-weight: 600;
 }
@@ -127,7 +129,21 @@ header button {
   user-select: all;
 }
 
-#repositories {
+/* The repositories of the product, in one block with the time below. */
+#linked {
+  font-size: 0.875em;
+  opacity: 0.75;
+}
+
+#linked:not(:empty) + #got {
+  margin-top: 4px;
+}
+
+#no-code > button {
+  margin-top: 8px;
+}
+
+#others {
   display: flex;
   flex-wrap: wrap;
   gap: 0 4px;
@@ -499,6 +515,58 @@ dialog {
   margin-bottom: 16px;
 }
 
+#product-form :is(label, select, input) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+#product-form label {
+  margin: 12px 0 4px;
+}
+
+#product-form :is(select, input) {
+  padding: 6px 8px;
+  font: inherit;
+}
+
+#form-typed {
+  margin-top: 8px;
+}
+
+#form-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* The parts of the form that aren't needed are hidden, whatever they are shown as. */
+#product-form [hidden] {
+  display: none;
+}
+
+#product-form p {
+  margin: 0 0 12px;
+}
+
+#product-form p:empty {
+  display: none;
+}
+
+#product-form form button {
+  margin: 16px 0;
+}
+
+#form-access {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+#form-access button {
+  margin-top: 0;
+}
+
 #hand-over p {
   margin: 0 0 12px;
 }
@@ -541,7 +609,7 @@ dialog {
 
 /* Close to the thumb. */
 @media (max-width: 759px) {
-  :is(#panel, #hand-over) {
+  :is(#panel, #hand-over, #product-form) {
     width: 100%;
     max-width: none;
     margin-bottom: 0;
@@ -552,6 +620,7 @@ dialog {
 
 /* High enough for a thumb. */
 .phone button,
+.phone #product-form :is(select, input),
 .phone #hand-over label {
   box-sizing: border-box;
   min-height: 44px;

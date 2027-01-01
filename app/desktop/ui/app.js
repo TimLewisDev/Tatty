@@ -8,18 +8,37 @@ const byId = (id) => document.getElementById(id);
 const message = byId("message");
 const code = byId("code");
 const leftOut = byId("left-out");
+const productName = byId("product-name");
+const linked = byId("linked");
+const noCode = byId("no-code");
 const got = byId("got");
-const repositories = byId("repositories");
+const others = byId("others");
 const unread = byId("unread");
 const openCode = byId("open-code");
 const openAccess = byId("open-access");
 const openAuthorizations = byId("open-authorizations");
-const checkAgain = byId("check-again");
+const addProduct = byId("add-product");
+const editProduct = byId("edit-product");
 const cancel = byId("cancel");
 const signIn = byId("sign-in");
+const switchProduct = byId("switch");
 const refresh = byId("refresh");
 const signOut = byId("sign-out");
 const projects = byId("projects");
+const productForm = byId("product-form");
+const formTitle = byId("form-title");
+const formMessage = byId("form-message");
+const formFields = byId("form-fields");
+const formPlans = byId("form-plans");
+const formCode = byId("form-code");
+const formTyped = byId("form-typed");
+const formName = byId("form-name");
+const formSave = byId("form-save");
+const formRemove = byId("form-remove");
+const formAccess = byId("form-access");
+const formMissing = byId("form-missing");
+const formSure = byId("form-sure");
+const formQuestion = byId("form-question");
 const version = byId("version");
 const newVersion = byId("new-version");
 const newVersionLine = byId("new-version-line");
@@ -35,6 +54,14 @@ const ACCESS_SECONDS = 10;
 
 const ENTER_CODE = "Enter this code on GitHub:";
 const RAN_OUT = "The code has run out. Sign in again to get a new one.";
+const CHOOSE = "Choose a product.";
+// The sign after the hyphen keeps the ending in one line.
+const NO_PLANS =
+  "Tatty can't see a plans repository that you haven't added yet. Its name has to end in " +
+  "-\u2060plans. Give Tatty access to it on GitHub.";
+const LOOKING = "Looking for your repositories…";
+/** The choice of a code repository that is typed. No repository has this name. */
+const TYPED = "typed";
 const REFUSED = "GitHub didn't get your approval. Sign in again to get a new code.";
 
 const ALLOW = "Allow Tatty to install apps. Then come back and press Update again.";
@@ -103,15 +130,11 @@ function drawProject(project) {
   return section;
 }
 
-function drawRepository(name) {
+/** Draws another product to choose. */
+function drawOther(name) {
   const button = element("button", name);
   button.type = "button";
-  button.addEventListener("click", () =>
-    run(async (over) => {
-      await invoke("choose_repository", { repository: name });
-      await update(over);
-    }),
-  );
+  button.addEventListener("click", () => run((over) => changeProduct(over, name)));
   return button;
 }
 
@@ -152,30 +175,45 @@ function drawProjects(found) {
   found.flatMap((p) => p.features).forEach((feature, i) => fillFeature(buttons[i], feature));
 }
 
-/** What is drawn of the code repositories without access, to see the same. */
+/** What is drawn about the code repositories, to see the same. */
 let drawnUnread;
 
-function drawAllUnread(found) {
-  const next = JSON.stringify(found);
+/** Draws which code repositories lack access, and which aren't the product's. */
+function drawCode(view) {
+  const next = JSON.stringify([view.unread, view.otherCode]);
   if (next === drawnUnread) return;
   drawnUnread = next;
-  unread.replaceChildren(...found.map((one) => drawUnread(one, sayInList)));
+  unread.replaceChildren(
+    ...view.unread.map((one) => drawUnread(one, sayInList)),
+    ...view.otherCode.map((text) => element("p", text)),
+  );
 }
 
-/** Draws the header and the list, without a sign-in or a wait that is under way. */
+/** What is drawn, apart from a choice of another product. */
+let shownView;
+
+/** Draws the header and the list, without a sign-in or a choice that is under way. */
 function draw(view) {
+  shownView = view;
   setText(message, view.message ?? "");
   setText(code, "");
   setText(leftOut, view.leftOut ?? "");
+  const { product } = view;
+  setText(productName, product?.name ?? "Tatty");
+  setText(linked, product ? [product.plans, product.code].filter(Boolean).join(" · ") : "");
+  noCode.hidden = !view.signedIn || !product || product.code !== null;
   setText(got, view.got === null ? "" : `Last updated ${timeText(view.got)}`);
-  repositories.replaceChildren(...view.repositories.map(drawRepository));
-  drawAllUnread(view.unread);
+  const choice = view.signedIn && !product;
+  others.replaceChildren(...(choice ? view.others.map(drawOther) : []));
+  drawCode(view);
   drawProjects(view.projects);
 
   openCode.hidden = cancel.hidden = openAuthorizations.hidden = true;
-  openAccess.hidden = checkAgain.hidden = !view.noAccess;
+  openAccess.hidden = !view.noAccess;
+  addProduct.hidden = !choice;
+  editProduct.hidden = true;
   signIn.hidden = view.signedIn;
-  refresh.hidden = !view.signedIn || view.noAccess;
+  switchProduct.hidden = refresh.hidden = !view.signedIn || !product;
   signOut.hidden = !view.signedIn;
 }
 
@@ -215,26 +253,23 @@ async function showPlans(over) {
   const view = await invoke("plans");
   if (over()) return;
   draw(view);
-  if (view.signedIn) await update(over);
+  if (!view.signedIn) return;
+  if (view.product) await update(over);
+  else if (!view.others.length) openForm(null);
 }
 
-/**
- * Gets the current plans, and then how far they are built. Without access, it checks
- * again until `end`.
- */
-async function update(over, end = Date.now() + LONGEST_WAIT) {
+/** Gets the current plans, and then how far they are built. */
+async function update(over) {
   const view = await invoke("update");
   if (over()) return;
-  // A check that fails says nothing about access, so the wait for it goes on.
-  if (view.failed && view.signedIn && !checkAgain.hidden) view.noAccess = true;
   draw(view);
   readAgain();
-  if (view.noAccess && Date.now() < end) {
-    cancel.hidden = false;
-    timer = setTimeout(() => update(over, end), ACCESS_SECONDS * 1000);
-  }
-  const hasPlans = !view.noAccess && view.repositories.length === 0;
-  if (view.signedIn && hasPlans) await updateProgress(over);
+  await followBuild(over);
+}
+
+/** Gets how far the plans in the list are built, if there are any. */
+async function followBuild(over) {
+  if (shownView.signedIn && shownView.product) await updateProgress(over);
 }
 
 /**
@@ -245,10 +280,223 @@ async function updateProgress(over) {
   setBusy(false);
   const view = await invoke("update_progress");
   if (over()) return;
+  const { projects, unread, otherCode } = view;
+  shownView = { ...shownView, projects, unread, otherCode };
   // Its message would wipe out what the update has just said.
-  drawAllUnread(view.unread);
+  drawCode(view);
   drawProjects(view.projects);
   readAgain();
+}
+
+/** Lets the person choose another product, or add or change one. */
+function chooseProduct() {
+  setText(message, CHOOSE);
+  others.replaceChildren(...shownView.others.map(drawOther));
+  editProduct.textContent = `Edit ${shownView.product.name}`;
+  addProduct.hidden = editProduct.hidden = cancel.hidden = false;
+  switchProduct.hidden = refresh.hidden = signOut.hidden = true;
+}
+
+/** Shows another product. If that fails, the one from before stays. */
+async function changeProduct(over, name) {
+  cancel.hidden = true;
+  const leaving = `Getting the plans of ${name}…`;
+  await backToList(leaving);
+  setText(message, leaving);
+  const view = await invoke("change_product", { name });
+  if (over()) return;
+  await showProduct(over, view, !view.failed);
+}
+
+/** Draws a product after a change. Nothing of another one may stay open. */
+async function showProduct(over, view, another) {
+  // The list works meanwhile, so a feature may have been opened.
+  if (another) await backToList("");
+  if (over()) return;
+  draw(view);
+  if (another) projects.scrollTop = 0;
+  await followBuild(over);
+}
+
+/* The form for a product. */
+
+/** The product that is changed in the form, or `null` for a new one. */
+let edited = null;
+
+/** What a new product can be linked to, once that is known. */
+let linkable = null;
+
+/** What the form filled in by itself. The person's own choice is never replaced. */
+let filledIn = { name: "", code: "" };
+
+/** When to stop looking for a plans repository by itself. */
+let formEnd;
+let formTimer;
+
+/** The number of the newest look. The answer to an older one is ignored. */
+let newestLook = 0;
+
+/** Opens the form, for a new product without one. */
+function openForm(product) {
+  edited = product;
+  linkable = null;
+  filledIn = { name: "", code: "" };
+  formEnd = Date.now() + LONGEST_WAIT;
+  formTitle.textContent = product ? "Edit product" : "Add product";
+  formSave.textContent = product ? "Save" : "Add";
+  formName.value = product?.name ?? "";
+  formTyped.value = "";
+  setText(formMessage, "");
+  formPlans.replaceChildren();
+  formCode.replaceChildren();
+  formFields.disabled = false;
+  formPlans.disabled = product !== null;
+  formRemove.hidden = !product;
+  formSure.hidden = true;
+  drawForm();
+  if (product) {
+    formPlans.value = product.plans;
+    formCode.value = product.code ?? "";
+  }
+  checkForm();
+  productForm.showModal();
+  openOver("product");
+  look();
+}
+
+/** Fills a choice, and keeps what was chosen if it is still there. */
+function fillChoice(choice, names, more = []) {
+  const before = choice.value;
+  const options = [["", "Choose one"], ...names.map((name) => [name, name]), ...more];
+  choice.replaceChildren(
+    ...options.map(([value, text]) => {
+      const option = element("option", text);
+      option.value = value;
+      return option;
+    }),
+  );
+  choice.value = options.some(([value]) => value === before) ? before : "";
+}
+
+/** Draws what can be chosen, and what is missing for it. */
+function drawForm() {
+  const plans = edited ? [edited.plans] : (linkable?.plans ?? []).map((one) => one.repository);
+  const code = new Set(linkable?.code ?? []);
+  if (edited?.code) code.add(edited.code);
+  fillChoice(formPlans, plans);
+  fillChoice(formCode, [...code], [[TYPED, "Another one…"]]);
+  formFields.hidden = !edited && !plans.length;
+  formAccess.hidden = edited !== null || linkable === null;
+  formMissing.hidden = formFields.hidden;
+}
+
+/** Looks for the repositories, and again by itself until there is one with plans. */
+async function look() {
+  clearTimeout(formTimer);
+  const number = ++newestLook;
+  if (!edited && !linkable) setText(formMessage, LOOKING);
+  let found;
+  try {
+    found = await invoke("linkable");
+  } catch (problem) {
+    const view = await invoke("plans");
+    if (number !== newestLook || !productForm.open) return;
+    if (!view.signedIn) return leaveForm(view);
+    // In the form for a change, a code repository can still be typed.
+    linkable ??= { plans: [], code: [] };
+    setText(formMessage, String(problem));
+  }
+  if (number !== newestLook || !productForm.open) return;
+  if (found) {
+    linkable = found;
+    setText(formMessage, edited || found.plans.length ? "" : NO_PLANS);
+  }
+  drawForm();
+  checkForm();
+  if (!edited && !linkable.plans.length && Date.now() < formEnd) {
+    formTimer = setTimeout(look, ACCESS_SECONDS * 1000);
+  }
+}
+
+/** The sign-in has ended, so there is nothing to fill in any more. */
+function leaveForm(view) {
+  productForm.close();
+  draw(view);
+}
+
+/** Fills in what follows from the plans repository, unless the person did. */
+function fillIn() {
+  const chosen = linkable.plans.find((one) => one.repository === formPlans.value);
+  const next = { name: chosen?.name ?? "", code: chosen?.code ?? "" };
+  if (!formName.value.trim() || formName.value === filledIn.name) formName.value = next.name;
+  if (!formCode.value || formCode.value === filledIn.code) formCode.value = next.code;
+  filledIn = next;
+  checkForm();
+}
+
+/** What the form says. */
+function inForm() {
+  const typed = formCode.value === TYPED;
+  return {
+    name: formName.value.trim(),
+    plans: formPlans.value,
+    code: typed ? formTyped.value.trim() : formCode.value,
+  };
+}
+
+/** Lets the person go on only when nothing is missing. */
+function checkForm() {
+  formTyped.hidden = formCode.value !== TYPED;
+  const { name, plans, code } = inForm();
+  formSave.disabled = !name || !plans || !code;
+}
+
+/** Adds or changes the product. If that fails, the form stays as it was filled in. */
+async function saveProduct(over) {
+  const product = inForm();
+  const view = await changeInForm(
+    edited ? "edit_product" : "add_product",
+    edited ? { name: edited.name, product } : { product },
+    edited ? "Saving…" : `Getting the plans of ${product.name}…`,
+  );
+  if (over()) return;
+  if (view.failed) return stayInForm(over, view);
+  const another = !edited;
+  if (!another) productForm.close();
+  await showProduct(over, view, another);
+}
+
+/** Takes the product off the device, and lets the person go on with another one. */
+async function removeProduct(over) {
+  const view = await changeInForm("remove_product", { name: edited.name }, "Removing…");
+  if (over()) return;
+  if (view.failed) return stayInForm(over, view);
+  await showProduct(over, view, true);
+  if (!over() && view.signedIn && !view.others.length) openForm(null);
+}
+
+/** Runs a command, with the form off meanwhile. */
+async function changeInForm(command, given, meanwhile) {
+  // A look that is under way would take the message away.
+  newestLook++;
+  clearTimeout(formTimer);
+  formFields.disabled = true;
+  formSure.hidden = true;
+  setText(formMessage, meanwhile);
+  try {
+    return await invoke(command, given);
+  } catch (problem) {
+    return { ...shownView, failed: true, message: String(problem) };
+  } finally {
+    formFields.disabled = false;
+  }
+}
+
+/** Says in the form why nothing was changed. */
+async function stayInForm(over, view) {
+  if (!view.signedIn) return leaveForm(view);
+  setText(productForm.open ? formMessage : message, view.message);
+  await followBuild(over);
 }
 
 async function startSignIn(over) {
@@ -293,13 +541,12 @@ async function endSignIn(over, reason) {
   if (!over() && reason && !signIn.hidden) setText(message, reason);
 }
 
-/** Stops waiting for the code, or for access. */
+/** Stops waiting for the code, or leaves the choice of another product. */
 function stopWaiting() {
   if (code.textContent) {
     run(endSignIn);
   } else {
-    // Nothing to ask for, so this doesn't wait for a check that is under way.
-    run(() => (cancel.hidden = true));
+    draw(shownView);
   }
 }
 
@@ -334,7 +581,10 @@ function comeBack() {
   const signedIn = !signOut.hidden;
   const running = refresh.disabled;
   const waiting = !cancel.hidden;
-  if (signedIn && !running && !waiting) run(update);
+  if (running) return;
+  // Access may have been given meanwhile.
+  if (productForm.open && !formAccess.hidden) look();
+  if (signedIn && !waiting && shownView.product) run(update);
 }
 
 /** Opens one of GitHub's pages. A wait that is under way goes on. */
@@ -461,9 +711,37 @@ function comeBackToUpdate() {
 openCode.addEventListener("click", openCodePage);
 openAccess.addEventListener("click", () => openPage("access"));
 openAuthorizations.addEventListener("click", () => openPage("authorizations"));
-checkAgain.addEventListener("click", () => run(update));
+addProduct.addEventListener("click", () => openForm(null));
+editProduct.addEventListener("click", () => openForm(shownView.product));
+byId("link-code").addEventListener("click", () => openForm(shownView.product));
+byId("close-form").addEventListener("click", () => productForm.close());
+productForm.addEventListener("close", () => clearTimeout(formTimer));
+formPlans.addEventListener("change", fillIn);
+productForm.addEventListener("input", checkForm);
+formCode.addEventListener("change", () => {
+  checkForm();
+  if (!formTyped.hidden) formTyped.focus();
+});
+productForm.querySelector("form").addEventListener("submit", (event) => {
+  // The page stays where it is.
+  event.preventDefault();
+  run(saveProduct);
+});
+formRemove.addEventListener("click", () => {
+  const device = onPhone ? "phone" : "PC";
+  formQuestion.textContent = `Remove ${edited.name} from this ${device}? Nothing changes on GitHub.`;
+  formSure.hidden = false;
+  byId("form-keep").focus();
+});
+byId("form-keep").addEventListener("click", () => (formSure.hidden = true));
+byId("form-do-remove").addEventListener("click", () => run(removeProduct));
+byId("form-give").addEventListener("click", () =>
+  openOnGitHub("open_page", { page: "access" }, (text) => setText(formMessage, text)),
+);
+byId("form-again").addEventListener("click", look);
 cancel.addEventListener("click", stopWaiting);
 signIn.addEventListener("click", () => run(startSignIn));
+switchProduct.addEventListener("click", chooseProduct);
 refresh.addEventListener("click", () => run(update));
 signOut.addEventListener("click", () => run(endOnThisPc));
 install.addEventListener("click", installUpdate);

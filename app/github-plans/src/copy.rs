@@ -2,7 +2,8 @@
 //!
 //! Everything is in one folder. Each version of the plans has a folder there,
 //! named after its commit, and `state.json` says which one is in use. Beside it,
-//! `progress.json` holds what is known about the pull requests.
+//! `progress.json` holds what is known about the pull requests, and `products.json` the
+//! products that the person has added.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
@@ -15,6 +16,7 @@ use plan_reader::PullRequest;
 use serde::{Deserialize, Serialize};
 use tar::Archive;
 
+use crate::products::Products;
 use crate::Problem;
 
 /// More than this in one archive can't be plans.
@@ -32,6 +34,13 @@ pub(crate) struct State {
     pub got: Option<u64>,
     /// Files whose names can't be stored, as paths in the repository.
     pub left_out: Vec<String>,
+}
+
+impl State {
+    /// Whether the plans are from this repository.
+    pub fn holds(&self, repository: &str) -> bool {
+        self.repository.as_deref() == Some(repository)
+    }
 }
 
 /// What the device keeps about the pull requests of one repository.
@@ -113,6 +122,17 @@ impl Copy {
         self.write("progress.json", &file)
     }
 
+    /// A file that is absent or can't be read counts as none.
+    pub fn products(&self) -> Option<Products> {
+        let text = fs::read(self.root.join("products.json")).ok()?;
+        serde_json::from_slice(&text).ok()
+    }
+
+    pub fn save_products(&self, products: &Products) -> io::Result<()> {
+        let _changing = self.change();
+        self.write("products.json", products)
+    }
+
     /// For a caller that holds the lock.
     ///
     /// Writes a new file and renames it over the old one, so that a failure
@@ -177,8 +197,22 @@ impl Copy {
 
         // Only now, because an archive can take long to arrive.
         let _changing = self.change();
-        fs::rename(&new, self.root.join(commit))?;
-        self.write_state(&state)?;
+        let folder = self.root.join(commit);
+        // Another repository can have the same commit, and then the folder in use has
+        // this name already. It stays until the new one is in its place.
+        let old = self.root.join(format!("{commit}.old"));
+        let taken = folder.is_dir();
+        if taken {
+            fs::rename(&folder, &old)?;
+        }
+        let put_in_use = fs::rename(&new, &folder).and_then(|()| self.write_state(&state));
+        if let Err(error) = put_in_use {
+            if taken {
+                let _ = fs::remove_dir_all(&folder);
+                let _ = fs::rename(&old, &folder);
+            }
+            return Err(error.into());
+        }
 
         // If this fails, the next update does it.
         let _ = self.remove_folders_except(self.folder().as_deref());
@@ -195,7 +229,21 @@ impl Copy {
         Ok(())
     }
 
-    /// Deletes the plans, the state and the progress.
+    /// Deletes the plans and the progress. The account and the products stay.
+    pub fn clear_plans(&self, account: u64) -> io::Result<()> {
+        let _changing = self.change();
+        self.write_state(&State {
+            account,
+            ..State::default()
+        })?;
+        match fs::remove_file(self.root.join("progress.json")) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        self.remove_folders_except(None)
+    }
+
+    /// Deletes everything.
     pub fn clear(&self) -> io::Result<()> {
         let _changing = self.change();
         match fs::remove_dir_all(&self.root) {

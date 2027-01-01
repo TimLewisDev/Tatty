@@ -1,12 +1,12 @@
 //! The window, and the commands that its page can call.
 
-use github_plans::{Addresses, App, Plans};
+use github_plans::{Addresses, App, Plans, Product};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::new_version::{InstalledView, NewVersionView, Updates};
 use crate::sign_in_store::DeviceStore;
-use crate::{CodePage, CodeView, OpenedView, SignInView, View};
+use crate::{CodePage, CodeView, LinkablesView, OpenedView, SignInView, View};
 
 /// Runs work that waits for GitHub or the disk where it holds up nothing else.
 async fn with_plans<T: Send + 'static>(
@@ -74,11 +74,31 @@ async fn cancel_sign_in(app: AppHandle) {
 }
 
 #[tauri::command]
-async fn choose_repository(app: AppHandle, repository: String) -> Result<(), String> {
+async fn linkable(app: AppHandle) -> Result<LinkablesView, String> {
+    with_plans(app, crate::linkable).await
+}
+
+#[tauri::command]
+async fn change_product(app: AppHandle, name: String) -> View {
+    with_plans(app, move |plans| crate::change_product(plans, &name)).await
+}
+
+#[tauri::command]
+async fn add_product(app: AppHandle, product: Product) -> View {
+    with_plans(app, move |plans| crate::add_product(plans, &product)).await
+}
+
+#[tauri::command]
+async fn edit_product(app: AppHandle, name: String, product: Product) -> View {
     with_plans(app, move |plans| {
-        crate::choose_repository(plans, &repository)
+        crate::edit_product(plans, &name, &product)
     })
     .await
+}
+
+#[tauri::command]
+async fn remove_product(app: AppHandle, name: String) -> View {
+    with_plans(app, move |plans| crate::remove_product(plans, &name)).await
 }
 
 #[tauri::command]
@@ -273,7 +293,11 @@ pub fn run() {
             start_sign_in,
             check_sign_in,
             cancel_sign_in,
-            choose_repository,
+            linkable,
+            change_product,
+            add_product,
+            edit_product,
+            remove_product,
             sign_out,
             open_page,
             open_repository_access,

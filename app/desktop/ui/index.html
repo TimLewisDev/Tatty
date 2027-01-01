@@ -12,21 +12,28 @@
     <div id="list">
       <header>
         <div id="title">
-          <h1>Tatty</h1>
+          <h1 id="product-name">Tatty</h1>
           <p id="version"></p>
         </div>
         <p id="message" role="status"></p>
         <p id="code"></p>
         <p id="left-out"></p>
+        <p id="linked"></p>
         <p id="got"></p>
-        <div id="repositories"></div>
+        <div id="no-code" hidden>
+          <p>No code repository is linked yet.</p>
+          <button id="link-code" type="button">Edit</button>
+        </div>
+        <div id="others"></div>
         <div id="unread"></div>
         <button id="open-code" type="button" hidden>Copy code and open GitHub</button>
         <button id="open-access" type="button" hidden>Give access on GitHub</button>
         <button id="open-authorizations" type="button" hidden>Open authorized apps</button>
-        <button id="check-again" type="button" hidden>Check again</button>
+        <button id="add-product" type="button" hidden>Add product</button>
+        <button id="edit-product" type="button" hidden></button>
         <button id="cancel" type="button" hidden>Cancel</button>
         <button id="sign-in" type="button" hidden>Sign in</button>
+        <button id="switch" type="button" hidden>Switch product</button>
         <button id="refresh" type="button" hidden>Refresh</button>
         <button id="sign-out" type="button" hidden>Sign out</button>
       </header>
@@ -52,6 +59,36 @@
       <p id="reader-message" role="status"></p>
       <div id="page" tabindex="0"></div>
     </article>
+    <dialog id="product-form" aria-labelledby="form-title">
+      <div class="dialog-head">
+        <h2 id="form-title"></h2>
+        <button id="close-form" type="button">Close</button>
+      </div>
+      <form>
+        <p id="form-message" role="status"></p>
+        <fieldset id="form-fields">
+          <label for="form-plans">Plans repository</label>
+          <select id="form-plans"></select>
+          <label for="form-code">Code repository</label>
+          <select id="form-code"></select>
+          <input id="form-typed" type="text" aria-label="Another code repository" placeholder="owner/name" autocapitalize="off" autocomplete="off" spellcheck="false" />
+          <label for="form-name">Name</label>
+          <input id="form-name" type="text" autocomplete="off" />
+          <button id="form-save" type="submit"></button>
+          <button id="form-remove" type="button">Remove from Tatty</button>
+        </fieldset>
+        <div id="form-access">
+          <p id="form-missing">Is one missing? Give Tatty access to it on GitHub.</p>
+          <button id="form-give" type="button">Give access on GitHub</button>
+          <button id="form-again" type="button">Check again</button>
+        </div>
+        <div id="form-sure">
+          <p id="form-question"></p>
+          <button id="form-do-remove" type="button">Remove</button>
+          <button id="form-keep" type="button">Keep</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="sections" aria-labelledby="sections-title">
       <div class="dialog-head">
         <h2 id="sections-title">Sections</h2>

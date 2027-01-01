@@ -2,8 +2,9 @@
 
 A small Windows app that lists your features by project, each with the status of
 its plan and how far its build is. Opening one shows each of its units, and lets you
-read its documents. You sign in to GitHub, and it gets the plans from `tatty-plans` and
-the pull requests of the units by itself. The [README](../README.md#get-the-desktop-app)
+read its documents. You sign in to GitHub, and it gets the plans from your plans
+repository and the pull requests of the units by itself. Each [product](#products) is a view
+of its own, and you can switch between yours. The [README](../README.md#get-the-desktop-app)
 says how to download it and how to sign in the first time.
 
 The same app also runs on Android. This page holds there too, and
@@ -66,8 +67,7 @@ project that Tauri generated, with our changes to it:
   the rules it names keep the sign-in and the copy of the plans out of the phone's
   backups and out of a move to a new phone;
 - [the activity](../app/desktop/gen/android/app/src/main/java/dev/timlewis/tatty/MainActivity.kt)
-  pads the pages, so that nothing is behind the system bars or the camera. It
-  doesn't pad for the keyboard, because the pages have no field to type in;
+  pads the pages, so that nothing is behind the system bars, the camera or the keyboard;
 - [`InstallPlugin`](../app/desktop/gen/android/app/src/main/java/dev/timlewis/tatty/InstallPlugin.kt)
   hands an update to Android's `PackageInstaller`, which says why it refuses one. It is
   called from `window.rs`, as a plugin of Tauri;
@@ -101,11 +101,12 @@ code lasts. **Cancel** stops it, and an approval that arrives later
 is thrown away.
 
 **Then you give Tatty access.** Signing in says who you are. Which repositories
-Tatty may read is a separate choice on GitHub, and `tatty-plans` is the only one it
-needs for the plans. Until it can see a repository with that name, the app offers
+Tatty may read is a separate choice on GitHub, and a plans repository is the only one it
+needs for the plans. **Its name has to end in `-plans`,** such as `recipe-app-plans`.
+Capitals make no difference. After signing in, the app shows the form for
+[your first product](#products). Until Tatty can see such a repository, the form offers
 the page for it, and checks every 10 seconds for 15 minutes. You stay signed in
-after that, and **Check again** starts over. If Tatty can see more than one
-`tatty-plans`, it asks which to use, and remembers that until you sign out.
+after that, and **Check again** looks once more.
 
 **To follow the build, Tatty also reads the pull requests** of the repositories where
 your features are built:
@@ -137,17 +138,59 @@ list that comes with its web library, because Android's own list needs setup in 
 phone app.
 
 **Sign out** deletes the sign-in, the copy of the plans, what is kept about the pull
-requests and the chosen repository from the device. It doesn't end the sign-in on
+requests and your products from the device. It doesn't end the sign-in on
 GitHub, because that needs a secret, and a program that anyone can download can't
 keep one. The app offers the page on GitHub where you can end it yourself. When a
-different account signs in, the copy of the one before is deleted first.
+different account signs in, everything of the one before is deleted first. If GitHub ends
+the sign-in by itself, your products and their plans stay.
+
+## Products
+
+**A product is what you build:** a name, the repository with its plans and the one with its
+code. You add each one yourself, and the app lists no others, also if Tatty may read more
+repositories. It shows one product at a time, with its name as the title and both
+repositories below. The plans of two products are never shown together.
+
+**To add one,** press **Switch product**, then **Add product**. The first time, the form is
+there by itself after you sign in.
+
+- **Plans repository:** one that Tatty may read, whose name ends in `-plans` and that
+  belongs to none of your products yet.
+- **Code repository:** one that Tatty may read, or **Another one…**, which you type as
+  `owner/name`. A public one needs no access.
+- **Name:** whatever you like, but each name only once.
+
+The app fills in the name, and the code repository if Tatty may read one that fits, such as
+`acme/recipe-app` for `acme/recipe-app-plans`. You can change both. If a repository is
+missing, **Give access on GitHub** opens the page where you choose it, and **Check again**
+looks once more. A product is only added once Tatty can read its code repository and has its
+plans. Otherwise the form says why, and stays as you filled it in.
+
+**To change to another one,** press **Switch product** and choose it. You stay signed in, and
+the app remembers the choice. An open feature is closed. The new plans are downloaded first,
+and only then take the place of the ones before. If that fails, for example without a
+connection, a message says so and the earlier product stays. The app never changes the
+product by itself.
+
+**To rename one or link another code repository,** show it, press **Switch product** and then
+**Edit**. Its plans repository stays the same: for another one, add another product.
+**Remove from Tatty** in the same form takes the product off this device, with its plans and
+progress. Nothing changes on GitHub.
+
+Your products are kept on each device, in `products.json` beside the copy of the plans. So
+you add them on the PC and on the phone.
+
+| Message | What it means |
+|---|---|
+| `No code repository is linked yet.` | You used the app before there were products, and the plans you had are now one. **Edit** lets you link its code |
+| `A plan names acme/demo, which isn't this product's code repository.` | The plan is shown with its progress all the same. If the product has the wrong code repository, change it with **Edit** |
 
 ## Getting the plans
 
 When it opens, the app lists the plans it got last, and then gets the current ones.
 **Refresh** gets them again.
 
-The version of the app stands beside its title, such as `Version 0.1.205`. The last part
+The version of the app stands beside the title, such as `Version 0.1.205`. The last part
 is the number of the build on GitHub, and an app that somebody built by hand has `0`. Only a
 phone [also says whether it is the newest](phone-app.md#updating-it).
 
@@ -169,14 +212,15 @@ How it gets them:
 - Names that start with a dot are left out, because the app never shows them.
 - A file whose name Windows can't store is left out too, and a message names it.
 
-**When something goes wrong,** the last plans stay in the list, with their time and
-a message:
+### When something goes wrong
+
+The last plans stay in the list, with their time and a message:
 
 | What happened | What you can do |
 |---|---|
 | GitHub can't be reached, or hasn't answered for 30 seconds | **Refresh** when you are online again |
 | GitHub has ended the sign-in | **Sign in** again |
-| Tatty can't read the repository any more | Give it access again. **Refresh** looks for the repository once more |
+| Tatty can't read the plans repository any more | **Give access on GitHub** opens the page for it. Press **Refresh** afterwards. Until then, the message comes back at each update, and **Switch product** works as before |
 
 If no feature in the repository has a plan file,
 `<project>/<feature>/<feature> - Tech Plan.md`, the app says that there are no plans
@@ -185,12 +229,12 @@ yet.
 ## Getting the pull requests
 
 Each time the app has got the plans, it gets the pull requests of the repositories
-where features are built. The new plans are shown first, and everything works
-meanwhile. **Refresh** starts over, and signing out ends it. The app keeps the result,
-and [the list](#the-list) shows how far each feature is built. An open feature shows it
-[for each unit](#the-units-of-a-feature).
+where features are built, and of the product's code repository. The new plans are shown
+first, and everything works meanwhile. **Refresh** starts over, and signing out ends it.
+The app keeps the result, and [the list](#the-list) shows how far each feature is built.
+An open feature shows it [for each unit](#the-units-of-a-feature).
 
-Which repositories it asks for is in the plans: those of the signed-off features that
+Which other repositories it asks for is in the plans: those of the signed-off features that
 are split into units, and of the features that an unfinished one waits for.
 
 How it gets them:
@@ -242,7 +286,8 @@ such as signing in and getting the plans.
 ## The list
 
 - A feature is a folder inside a project's folder. Names that start with a dot are
-  skipped, and a project without features isn't shown.
+  skipped, and so is a folder `Design` without a plan, which is for design documents. A
+  project without features isn't shown.
 - Projects are listed by name.
 - In a project, drafts come first, because they still need you. Then come features
   with an unknown status, and signed-off, shipped and dropped ones.
@@ -352,8 +397,9 @@ feature's documents explains is plain text.
   documents of other features, and addresses that aren't `https`.
 
 **Reading doesn't wait for GitHub.** It uses the copy on your PC, so it works
-without a connection and while an update is under way. Signing out closes what is
-open. The app opens with the list each time, and doesn't remember what you read last.
+without a connection and while an update is under way. Signing out and
+[switching to another product](#products) close what is open. The app opens with the
+list each time, and doesn't remember what you read last.
 
 **You keep your place when the plans are refreshed** or the progress arrives, also in a
 document that has changed, and when you go back to one. The app remembers the heading, the item or the
@@ -465,7 +511,7 @@ there, so that you can select it and copy it yourself.
 ## It only reads
 
 The app changes no plan, on GitHub or on your PC. A copy
-of `tatty-plans` that you keep yourself is neither read nor changed. Opening the app
+of the plans repository that you keep yourself is neither read nor changed. Opening the app
 a second time brings the open window to the front, so there is only ever one.
 
 ## Building it

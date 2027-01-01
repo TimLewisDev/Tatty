@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use github_plans::{Addresses, App, Plans, SignInStore};
+use github_plans::{Addresses, App, Plans, Product, SignInStore};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -99,6 +99,10 @@ fn answer(app: &Shared, call: &Call) -> Result<Value, String> {
         let value = call.arguments[name].as_str().map(str::to_owned);
         value.ok_or_else(|| format!("{} needs {name}", call.command))
     };
+    let product = || {
+        let product = Product::deserialize(&call.arguments["product"]);
+        product.map_err(|reason| reason.to_string())
+    };
     match call.command.as_str() {
         "plans" => value(crate::view(plans, None)),
         "read_feature" => value(crate::read_feature(
@@ -114,7 +118,11 @@ fn answer(app: &Shared, call: &Call) -> Result<Value, String> {
             plans.cancel_sign_in();
             Ok(Value::Null)
         }
-        "choose_repository" => value(crate::choose_repository(plans, &argument("repository")?)?),
+        "linkable" => value(crate::linkable(plans)?),
+        "change_product" => value(crate::change_product(plans, &argument("name")?)),
+        "add_product" => value(crate::add_product(plans, &product()?)),
+        "edit_product" => value(crate::edit_product(plans, &argument("name")?, &product()?)),
+        "remove_product" => value(crate::remove_product(plans, &argument("name")?)),
         "sign_out" => value(crate::sign_out(plans)),
         "open_page" => value(crate::page_address(plans, page, &argument("page")?)),
         "open_repository_access" => value(plans.repository_access_page(&argument("repository")?)),

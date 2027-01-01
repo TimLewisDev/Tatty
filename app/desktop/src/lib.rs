@@ -17,7 +17,10 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
-use github_plans::{Plans, Problem, RepositoryProblem, SignIn, Updated};
+use github_plans::{
+    suggested_name, Plans, Problem, Product, ProductProblem, RepositoryProblem, SignIn, Updated,
+    PLANS_ENDING,
+};
 use plan_reader::{
     Checks, Conflict, FeatureDocuments, FeatureProgress, Link, LinkKind, Other, Progress, Project,
     PullRequests, Status, Unit, UnitState, Wait,
@@ -126,14 +129,19 @@ struct UnreadView {
 struct View {
     signed_in: bool,
     projects: Vec<ProjectView>,
+    /// The product that they belong to.
+    product: Option<Product>,
+    /// The names of the other products that were added.
+    others: Vec<String>,
+    /// That a plan names another code repository than the product has.
+    other_code: Vec<String>,
     /// When the plans were last got, in milliseconds since 1970.
     got: Option<u64>,
     message: Option<String>,
     /// Names the files that are missing from the list.
     left_out: Option<String>,
-    /// The repositories to choose from, if there is more than one.
-    repositories: Vec<String>,
-    /// Tatty can't see a plans repository, so the person has to give it access.
+    /// The product's plans repository can't be read any more, so the person has to give
+    /// Tatty access again.
     no_access: bool,
     /// The code repositories that need the person to give access.
     unread: Vec<UnreadView>,
@@ -220,11 +228,79 @@ fn check_sign_in(plans: &Plans) -> Result<SignInView, String> {
     }
 }
 
-/// Remembers which repository to use. The next update gets its plans.
-fn choose_repository(plans: &Plans, repository: &str) -> Result<(), String> {
-    plans
-        .choose(repository)
-        .map_err(|reason| format!("Tatty couldn't remember that repository: {reason}."))
+/// A plans repository that can be linked, with what the form fills in for it.
+#[derive(Serialize)]
+struct LinkableView {
+    repository: String,
+    name: String,
+    code: Option<String>,
+}
+
+/// What a new product can be linked to.
+#[derive(Serialize)]
+struct LinkablesView {
+    plans: Vec<LinkableView>,
+    /// The repositories that can hold its code. One that isn't here can be typed.
+    code: Vec<String>,
+}
+
+fn linkable(plans: &Plans) -> Result<LinkablesView, String> {
+    let found = plans
+        .linkable()
+        .map_err(|problem| problem_text(&problem, None))?;
+    let plans = found.plans.iter().map(|repository| LinkableView {
+        repository: repository.clone(),
+        name: suggested_name(repository),
+        code: found.code_for(repository).map(str::to_owned),
+    });
+    Ok(LinkablesView {
+        plans: plans.collect(),
+        code: found.code.clone(),
+    })
+}
+
+/// Gets the plans of another product. If that fails, the ones from before stay.
+fn change_product(plans: &Plans, name: &str) -> View {
+    let mut products = plans.products().into_iter();
+    let Some(product) = products.find(|product| product.name == name) else {
+        return changed(plans, name, Err(ProductProblem::Missing));
+    };
+    match plans.change_to(&product.plans) {
+        Ok(_) => view(plans, None),
+        Err(problem) => View {
+            message: Some(unchanged_text(&problem, &product)),
+            failed: true,
+            ..view(plans, None)
+        },
+    }
+}
+
+/// Gets the plans of a new product, and shows it.
+fn add_product(plans: &Plans, product: &Product) -> View {
+    changed(plans, &product.plans, plans.add(product))
+}
+
+/// Changes the name and the code repository of a product.
+fn edit_product(plans: &Plans, name: &str, product: &Product) -> View {
+    changed(plans, &product.plans, plans.edit(name, product))
+}
+
+/// Takes a product off this device. Nothing changes on GitHub.
+fn remove_product(plans: &Plans, name: &str) -> View {
+    changed(plans, name, plans.remove(name))
+}
+
+/// What to draw after a product was changed, or why it wasn't.
+fn changed(plans: &Plans, repository: &str, result: Result<(), ProductProblem>) -> View {
+    let view = view(plans, None);
+    match result {
+        Ok(()) => view,
+        Err(problem) => View {
+            message: Some(product_problem_text(&problem, repository)),
+            failed: true,
+            ..view
+        },
+    }
 }
 
 /// Deletes the sign-in and the plans from this device.
@@ -274,25 +350,22 @@ fn view(plans: &Plans, updated: Option<Result<Updated, Problem>>) -> View {
         Ok((projects, has_plan)) => (projects, has_plan, None),
         Err(reason) => (Vec::new(), false, Some(reason)),
     };
-    let repository = shown.repository.as_deref();
+    let product = shown.product.as_ref();
+    let repository = product.map(|product| product.plans.as_str());
 
-    let mut repositories = Vec::new();
     let mut no_access = false;
     let mut failed = false;
     let message = match updated {
-        Some(Ok(Updated::NoRepository)) => {
+        Some(Err(Problem::NoAccess)) if repository.is_some() => {
+            failed = true;
             no_access = true;
-            Some("Tatty can't see your plans yet. Give it access to tatty-plans on GitHub.".into())
-        }
-        Some(Ok(Updated::Several(found))) => {
-            repositories = found;
-            Some("Choose the repository that holds your plans.".into())
+            repository.map(|repository| lost_text(repository, !projects.is_empty()))
         }
         Some(Err(problem)) => {
             failed = true;
             Some(failure_text(&problem, repository, !projects.is_empty()))
         }
-        Some(Ok(Updated::Current)) | None => {
+        Some(Ok(Updated::Current | Updated::NoRepository)) | None => {
             if let Some(reason) = unreadable {
                 Some(unreadable_text(&reason))
             } else if !shown.signed_in && !projects.is_empty() {
@@ -300,6 +373,10 @@ fn view(plans: &Plans, updated: Option<Result<Updated, Problem>>) -> View {
                 Some(failure_text(&Problem::SignInEnded, repository, true))
             } else if !shown.signed_in {
                 Some("Sign in to GitHub to see your plans.".into())
+            } else if product.is_none() && shown.others.is_empty() {
+                Some("Add your first product to see its plans.".into())
+            } else if product.is_none() {
+                Some("Choose a product.".into())
             } else {
                 repository
                     .filter(|_| shown.got.is_some() && !has_plan)
@@ -311,6 +388,13 @@ fn view(plans: &Plans, updated: Option<Result<Updated, Problem>>) -> View {
     View {
         signed_in: shown.signed_in,
         projects,
+        product: shown.product,
+        others: shown.others,
+        other_code: shown
+            .other_code
+            .iter()
+            .map(|code| other_code_text(code))
+            .collect(),
         got: shown
             .got
             .and_then(|got| got.duration_since(UNIX_EPOCH).ok())
@@ -320,7 +404,6 @@ fn view(plans: &Plans, updated: Option<Result<Updated, Problem>>) -> View {
             let names = shown.left_out.join(", ");
             format!("Windows can't store these files, so they are missing here: {names}")
         }),
-        repositories,
         no_access,
         unread: problems
             .into_iter()
@@ -328,6 +411,10 @@ fn view(plans: &Plans, updated: Option<Result<Updated, Problem>>) -> View {
             .collect(),
         failed,
     }
+}
+
+fn other_code_text(repository: &str) -> String {
+    format!("A plan names {repository}, which isn't this product's code repository.")
 }
 
 /// What the person can do on GitHub about a repository that can't be read, if there
@@ -399,6 +486,45 @@ fn unreadable_text(reason: &io::Error) -> String {
     format!("Tatty can't read its copy of the plans: {reason}.")
 }
 
+/// That the plans repository of the product can't be read any more.
+fn lost_text(repository: &str, has_plans: bool) -> String {
+    let old = if has_plans {
+        ", so these plans may be old"
+    } else {
+        ""
+    };
+    format!("Tatty can't read {repository} any more{old}.")
+}
+
+/// Why the plans weren't changed to those of this product.
+fn unchanged_text(problem: &Problem, product: &Product) -> String {
+    let reason = problem_text(problem, Some(&product.plans));
+    format!("Tatty couldn't change to {}. {reason}", product.name)
+}
+
+/// Why a product was neither added nor changed. `repository` is the one with its plans.
+fn product_problem_text(problem: &ProductProblem, repository: &str) -> String {
+    match problem {
+        ProductProblem::NoName => "Give the product a name.".into(),
+        ProductProblem::NameUsed(name) => format!("You already have a product named {name}."),
+        ProductProblem::PlansUsed(name) => {
+            format!("{repository} already belongs to your product {name}.")
+        }
+        ProductProblem::NotPlans => {
+            format!("The name of a plans repository has to end in {PLANS_ENDING}.")
+        }
+        ProductProblem::NotCode => {
+            "Write the code repository as owner/name, such as acme/recipe-app.".into()
+        }
+        ProductProblem::CodeUnreadable(code) => format!(
+            "Tatty can't read {code}. Check the name, or give Tatty access to it on GitHub."
+        ),
+        ProductProblem::Missing => format!("That product isn't on this {DEVICE} any more."),
+        ProductProblem::Other(Problem::NoAccess) => format!("Tatty can't read {repository}."),
+        ProductProblem::Other(problem) => problem_text(problem, Some(repository)),
+    }
+}
+
 /// What went wrong with an update, and that older plans are shown if they are.
 fn failure_text(problem: &Problem, repository: Option<&str>, has_plans: bool) -> String {
     let text = problem_text(problem, repository);
@@ -420,7 +546,7 @@ fn problem_text(problem: &Problem, repository: Option<&str>) -> String {
         Problem::SignInEnded => "GitHub has ended your sign-in.".into(),
         Problem::NoAccess => format!(
             "Tatty can't read {} any more.",
-            repository.unwrap_or("tatty-plans")
+            repository.unwrap_or("your plans repository")
         ),
         Problem::Unreachable => "Tatty can't reach GitHub.".into(),
         Problem::GitHub(text) => format!(
@@ -675,6 +801,68 @@ mod tests {
 
     const PROJECT: &str = "https://claude.ai/code/project/chan_1";
     const THREAD: &str = "https://claude.ai/code/project/chan_1?thread=cmsg_1";
+
+    #[test]
+    fn says_that_the_plans_cannot_be_read_any_more() {
+        assert_eq!(
+            lost_text("acme/garden-plans", true),
+            "Tatty can't read acme/garden-plans any more, so these plans may be old."
+        );
+        assert_eq!(
+            lost_text("acme/garden-plans", false),
+            "Tatty can't read acme/garden-plans any more."
+        );
+        assert_eq!(
+            problem_text(&Problem::NoAccess, None),
+            "Tatty can't read your plans repository any more."
+        );
+    }
+
+    #[test]
+    fn a_failed_change_names_the_product() {
+        let garden = Product {
+            name: "Garden".into(),
+            plans: "acme/garden-plans".into(),
+            code: None,
+        };
+        assert_eq!(
+            unchanged_text(&Problem::Unreachable, &garden),
+            "Tatty couldn't change to Garden. Tatty can't reach GitHub."
+        );
+        assert_eq!(
+            unchanged_text(&Problem::NoAccess, &garden),
+            "Tatty couldn't change to Garden. Tatty can't read acme/garden-plans any more."
+        );
+    }
+
+    #[test]
+    fn says_why_a_product_was_not_added() {
+        let text = |problem| product_problem_text(&problem, "acme/garden-plans");
+        assert_eq!(
+            text(ProductProblem::NameUsed("Garden".into())),
+            "You already have a product named Garden."
+        );
+        assert_eq!(
+            text(ProductProblem::PlansUsed("Garden".into())),
+            "acme/garden-plans already belongs to your product Garden."
+        );
+        assert_eq!(
+            text(ProductProblem::NotPlans),
+            "The name of a plans repository has to end in -plans."
+        );
+        assert_eq!(
+            text(ProductProblem::CodeUnreadable("acme/garden".into())),
+            "Tatty can't read acme/garden. Check the name, or give Tatty access to it on GitHub."
+        );
+        assert_eq!(
+            text(ProductProblem::Other(Problem::NoAccess)),
+            "Tatty can't read acme/garden-plans."
+        );
+        assert_eq!(
+            text(ProductProblem::Other(Problem::Unreachable)),
+            "Tatty can't reach GitHub."
+        );
+    }
 
     #[test]
     fn only_an_unfinished_feature_with_the_line_leads_to_claude() {

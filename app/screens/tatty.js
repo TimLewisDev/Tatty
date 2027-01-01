@@ -56,8 +56,17 @@ function startCode(folder, address) {
   return { ask, stop: () => code.stdin.end() };
 }
 
+/** Puts plans on the device as a version without products did. */
+function gotBefore(folder, repository) {
+  const commit = "a".repeat(40);
+  fs.cpSync(path.join(__dirname, "plans"), path.join(folder, commit), { recursive: true });
+  const state = { account: 1, repository, commit, got: 1_770_000_000, leftOut: [] };
+  fs.writeFileSync(path.join(folder, "state.json"), JSON.stringify(state));
+}
+
 /**
- * Starts Tatty on a device, signed out. It has:
+ * Starts Tatty on a device, signed out. With `before`, the device has the made-up plans
+ * from this repository, got by a version that had no products. It has:
  * - `page`: the page, as Playwright gives it;
  * - `github`: the stand-in. See `startGitHub`;
  * - `opened`: the addresses that Tatty opened in the browser;
@@ -65,8 +74,9 @@ function startCode(folder, address) {
  * - `picture(name)`: takes a picture;
  * - `stop()`.
  */
-async function startTatty(device, pictures) {
+async function startTatty(device, pictures, before = null) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tatty-"));
+  if (before) gotBefore(path.join(folder, "plans"), before);
   const github = await startGitHub();
   const code = startCode(path.join(folder, "plans"), github.address);
   const browser = await chromium.launch();
