@@ -1,0 +1,14 @@
+{
+  "name": "tatty",
+  "owner": {
+    "name": "TimLewisDev"
+  },
+  "description": "Plan features, split them into units, and build them in Claude Projects",
+  "plugins": [
+    {
+      "name": "tatty",
+      "source": "./.claude",
+      "description": "Plan features, split them into units, and build them in Claude Projects"
+    }
+  ]
+}

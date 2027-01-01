@@ -8,6 +8,7 @@ and an app for Windows and Android that shows the plans.
 Claude reads this file in every project that includes this repository, also when
 the work is on another codebase. This part holds there too.
 
+- Use the Tatty skills from this repository, also if a plugin has them too.
 - The code says how things work today, and then the documentation beside it. If
   the two disagree, the code is right about today. Ask when it matters which of
   them was meant.

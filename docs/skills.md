@@ -6,8 +6,8 @@ skill shows how all features stand. This page says what each skill does, what
 stays with you, and why it works this way. To set up a project, see
 [Set up a Claude project for Tatty](project-setup.md).
 
-The skills are in [`.claude/skills/`](../.claude/skills). A cloud thread loads
-them from every repository in its project, so there is nothing to install.
+The skills are in [`.claude/skills/`](../.claude/skills), and
+[reach a thread](#how-the-skills-reach-a-thread) from this repository or from a plugin.
 
 ## From an idea to shipped
 
@@ -246,6 +246,26 @@ merge. `tatty-overview` reads the plans and the pull requests each time you ask.
   down to planning and building. They live here, beside the app, so that neither
   version can break the other. The price is that a fix in one doesn't reach the
   other by itself.
+
+## How the skills reach a thread
+
+- **From this repository,** if the thread's project has it. A cloud thread loads the
+  skills of every repository in its project, so there is nothing to install.
+- **From the plugin `tatty`,** if the person has added it to their Claude account. Their
+  project then doesn't need this repository.
+
+If a thread has both, the skills from this repository count. [`CLAUDE.md`](../CLAUDE.md)
+says so to every thread that has the repository.
+
+The plugin is made of two small files.
+[`marketplace.json`](../.claude-plugin/marketplace.json) makes this repository a place to
+add plugins from, with this one in it, and
+[`plugin.json`](../.claude/.claude-plugin/plugin.json) describes the plugin. Its root is
+`.claude/`, so both ways use the same skill files and there is no second copy.
+
+The plugin has no version on purpose: each merge to `main` then counts as a newer one. An
+update brings it to everybody who added the plugin, and a mistake in a skill reaches them
+in the same way. So the tests have to pass before a merge.
 
 ## Changing the skills
 
