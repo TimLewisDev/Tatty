@@ -30,6 +30,8 @@ recipe-app-plans/
   Recipe app/                              a project
     Ideas.md                               its ideas for later
     Settings.md                            whether its plans need a second approval
+    Design/                                what the product is meant to be
+      Vision.md
     RCP-4 Shopping list/                   a feature
       RCP-4 Shopping list - Tech Plan.md
       RCP-4 Shopping list - Tech Proposals.md
@@ -47,6 +49,7 @@ recipe-app-plans/
 | Task Breakdown | The units, what each waits for, their checks, and the go-ahead |
 | Decisions | Where each decision of the plan lives now. Written just before shipping |
 | `.tt/` | Unfinished parts, so that another thread can carry on |
+| `Design/` | The project's [design documents](#design-documents). It belongs to no feature |
 
 What counts is on `main`, so there is one current version for every thread to read.
 Drafts are saved there too. Only a finished version that waits for a second approval
@@ -227,6 +230,16 @@ dropped, its idea goes back on the list unless you say otherwise.
 One idea is one line, however long, so that two threads can add ideas at the same
 moment and both are kept.
 
+## Design documents
+
+The Markdown files in a project's `Design/` folder say what the product is meant to be,
+such as a vision or how a screen should look. You write them yourself, or ask a thread to.
+Claude writes one only when you ask for it. The folder has no folders in it.
+
+Claude reads the ones that a new feature touches before it plans that feature, and says
+which it read. They are written before the code, so they are never evidence of how the
+product works today. What is built is documented in the code repository, beside the code.
+
 ## Which script writes what
 
 The scripts are in
@@ -235,7 +248,7 @@ itself with `-h`.
 
 | Script | Writes |
 |---|---|
-| `save-plan.sh` | Commits one feature's folder and the ideas list, or a project's settings, and pushes them to `main`. It also renames features and gives out identifiers. It refuses a first sign-off that lacks the second approval its project asks for, or in which `plan-check.sh` finds a problem |
+| `save-plan.sh` | Commits one feature's folder and the ideas list, or a project's settings, or one document in its `Design/` folder, and pushes them to `main`. It also renames features and gives out identifiers. It refuses a first sign-off that lacks the second approval its project asks for, or in which `plan-check.sh` finds a problem |
 | `ship-plan.sh` | The Decisions file, and the record. It saves through `save-plan.sh` |
 | `proposals.sh`, `challenges.sh`, `questions.sh` | The proposals, the challenges and the question lists, including your answers |
 | `assemble.sh` | Puts a long document together from its parts in `.tt/` |

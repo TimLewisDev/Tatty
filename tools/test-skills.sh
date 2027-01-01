@@ -1419,6 +1419,9 @@ lists "the overview of all projects" "$(cat "$T/cats" "$T/dogs")" overview "$C/a
 expect "a project that doesn't exist" 2 features overview "$C/a" Birds; has "says so" "$T/out" "no project Birds"
 mkdir "$C/a/Birds"; echo "- An idea" >"$C/a/Birds/Ideas.md"; publish; git -C "$C/a" pull -q --rebase origin main 2>/dev/null; publish
 lists "a project that has only ideas" "" overview "$C/a" Birds
+mkdir "$C/a/Cats/Design"; echo "# Vision" >"$C/a/Cats/Design/Vision.md"; publish
+[ -n "$(git -C "$C/origin.git" ls-tree -r --name-only main -- Cats/Design/Vision.md)" ] && ok "a design document on main" || bad "a design document on main"
+lists "leaves the overview as it is" "$(cat "$T/cats" "$T/dogs")" overview "$C/a"
 mv "$C/origin.git" "$C/away.git"; expect "plans that can't be fetched" 2 features check "$C/a/$boat"; has "says so" "$T/out" "can't read main"; mv "$C/away.git" "$C/origin.git"
 mv "$T/page-1.json" "$U/page-1.json"
 
@@ -1740,6 +1743,30 @@ expect "two changes at once are not settled line by line" 1 bash "$SP" "$G/x/$se
 git -C "$G/x" reset -q --hard origin/main
 expect "a feature can't be called Settings.md" 2 bash "$SP" --rename "$G/x/Garden/GRD-1 Pond" "Settings.md" x
 echo x >"$G/x/Settings.md"; expect "settings outside a project" 2 bash "$SP" "$G/x/Settings.md" x; rm "$G/x/Settings.md"
+
+# Design documents
+D="$G/x/Garden/Design"; mkdir -p "$D/Old"; echo "# Vision" >"$D/Vision.md"; echo other >"$D/Other.md"; echo '- Loose' >>"$G/x/Garden/Ideas.md"
+expect "a new design document" 0 bash "$SP" "$D/Vision.md" "Garden: vision"
+[ "$(on_main Garden/Design/Vision.md)" = "# Vision" ] && ok "is on main" || bad "is on main"
+[ "$(git -C "$G/origin.git" show --format= --name-only main)" = "Garden/Design/Vision.md" ] && ok "without any other file" || bad "without any other file"
+echo "More." >>"$D/Vision.md"; expect "a changed one, from inside its folder" 0 in_dir "$D" bash "$SP" Vision.md x
+on_main Garden/Design/Vision.md >"$T/out"; has "is on main too" "$T/out" "More."
+expect "one that hasn't changed" 0 bash "$SP" "$D/Vision.md" x; has "has nothing to save" "$T/out" "nothing to save"
+echo "Unsent." >>"$D/Vision.md"; git -C "$G/x" commit -qm unsent -- Garden/Design/Vision.md
+expect "one that was never sent" 0 bash "$SP" "$D/Vision.md" x; on_main Garden/Design/Vision.md >"$T/out"; has "is sent the next time" "$T/out" "Unsent."
+git -C "$G/y" pull -q origin main 2>/dev/null; echo "Theirs." >>"$G/y/Garden/Design/Vision.md"; echo "Ours." >>"$D/Vision.md"; bash "$SP" "$G/y/Garden/Design/Vision.md" x >/dev/null 2>&1
+expect "two changes to one at once" 1 bash "$SP" "$D/Vision.md" x; has "name the file" "$T/out" "Garden/Design/Vision.md"
+git -C "$G/x" reset -q --hard origin/main
+main=$(git -C "$G/origin.git" rev-parse main); mkdir -p "$D/Old" "$G/x/Design" "$G/x/Garden/GRD-1 Pond/Design"
+for f in Garden/Design/Old/Vision.md Garden/Design/Vision.txt Garden/Design/.Vision.md Design/Vision.md "Garden/GRD-1 Pond/Design/Vision.md" "Garden/GRD-1 Pond/Vision.md" Garden/Vision.md; do
+	echo x >"$G/x/$f"; expect "no design document: $f" 2 bash "$SP" "$G/x/$f" x; has "  says what is allowed" "$T/out" "<project>/Design/<name>.md"; rm "$G/x/$f"
+done
+expect "a folder in the Design folder" 2 bash "$SP" "$D/Old" x; has "  says what is allowed" "$T/out" "<project>/Design/<name>.md"
+plan x Garden/Design "Signed off 2026-01-02"
+expect "a plan saved as a design document" 2 bash "$SP" "$D/Design - Tech Plan.md" x
+plan x Garden/Design "Draft"; refused "a feature called Design, where there are design documents" x Garden/Design "must start with the feature's identifier"
+[ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && ok "nothing of these reached main" || bad "nothing of these reached main"
+rm -r "$D/Design - Tech Plan.md" "$D/Other.md" "$D/Old" "$G/x/Design" "$G/x/Garden/GRD-1 Pond/Design"
 
 # Whether an approval counts. live is the checkout on main, and next the one in
 # which the waiting version is made.

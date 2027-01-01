@@ -1,7 +1,5 @@
 # What counts as true
 
-The other rules point here instead of repeating it.
-
 ## The order of trust
 
 1. The code, on the branch the work starts from.
@@ -41,10 +39,18 @@ meant, and it matters, ask.
 
 ## Writing documentation
 
+- **In the code repository,** beside what is built. None of it goes into the plans
+  repository.
 - **Only the present.** Edit a replaced decision in place, with a line on why it is so
   now. Keep no log of old decisions.
 - **Only the part you touch,** also where there is little or no documentation.
 - **Written afresh,** in the product's own terms, never with a plan's text or codes.
+
+## Design documents
+
+Documents in `<project>/Design/` of the plans repository say what the product is meant
+to be. They are written before the code, and are never evidence of how it works. If one
+disagrees with a wish of the owner's, ask.
 
 ## The ideas list
 

@@ -8,13 +8,13 @@ next step yourself, and keep on GitHub whatever has to last.
 `bash "<common>/scripts/<name>.sh"`. Each explains itself with `-h`. Quote every path,
 because names contain spaces. Exit `0` is clean, `1` means findings or a refusal, and
 `2` a usage error or something that couldn't be read. After a `2`, say what couldn't
-be read, and never guess what it would have said.
+be read, and never guess it.
 
 ## Asking the engineer
 
-- **One message, one numbered list,** in one run from 1, whatever the points are. For
-  each: what has to be decided, the options and what each leads to for them, and your
-  recommendation. Aim for at most eight, with small ones grouped.
+- **One message, one list,** numbered in one run from 1. For each: what has to be
+  decided, the options and what each leads to for them, and your recommendation. Aim for
+  at most eight, with small ones grouped.
 - **Say how to answer:** "Reply 'agree to all', or for example 'agree, but 3 is B'."
   "Agree to all" accepts the recommendations and nothing more.
 - **Never invent agreement.** A question that the reply skips stays open. Silence
@@ -33,8 +33,8 @@ be read, and never guess what it would have said.
 A thread's own disk doesn't last, so save the feature's folder before you end a turn
 to wait. Working files are in `<feature folder>/.tt/<Prefix> - <Document>/`, saved
 along with it. A document that is built from parts has them in `parts/`, each ending
-with the line `<!-- tt:end -->`. `assemble.sh status` shows which are missing. When you
-carry on, in this thread or a new one, start from what is saved there.
+with the line `<!-- tt:end -->`. `assemble.sh status` shows which are missing. Carry on
+from what is saved there.
 
 ## Helpers
 
@@ -44,9 +44,8 @@ brief to follow, never pasted text, and point it at
 missing.
 
 - **A challenge is always done by one fresh helper that gets only file paths,** so that
-  it judges what is written and not what was meant. Never tell it what was said or what
-  you think. If you can't start one, do it yourself, and say so in the document and to
-  the engineer.
+  it judges what is written. Never tell it what was said or what you think. If you can't
+  start one, do it yourself, and say so in the document and to the engineer.
 - **A building thread writes its unit's code itself.**
 
 ## Git
@@ -59,6 +58,9 @@ A thread **may**, without asking: push to its own branch, open pull requests fro
 and edit them; save plans to `main` of the plans repository, only through
 `save-plan.sh`, `ship-plan.sh` and `approval.sh`; and, once the owner has dropped a
 feature, close its open pull requests.
+
+Write a design document, `<project>/Design/<name>.md`, only when the engineer asks for
+one, and save it with `save-plan.sh`.
 
 A thread **never**:
 

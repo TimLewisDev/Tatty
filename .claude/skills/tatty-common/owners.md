@@ -1,9 +1,9 @@
 # Who decides about a plan
 
-The other rules point here instead of repeating it. The second approval, which a
-project can ask for, has its own page, [`second-approval.md`](second-approval.md). Read
-that only when `approval.sh setting "<project folder>"` prints `on`, or when the plan
-has a line **Waiting for approval** in its header.
+The second approval, which a project can ask for, has its own page,
+[`second-approval.md`](second-approval.md). Read that only when
+`approval.sh setting "<project folder>"` prints `on`, or when the plan has a line
+**Waiting for approval** in its header.
 
 ## Who is speaking
 
@@ -58,7 +58,7 @@ job. A choice counts as this only if one answer is clearly the sensible one and 
 alters nothing on the list above. If you can't tell whether it does, ask.
 
 Say what you settled, in a line each, where the owner will read it: in the message that
-asks for the sign-off, or in the pull request. Then they can still change it.
+asks for the sign-off, or in the pull request.
 
 ## When someone else decides
 
@@ -69,8 +69,7 @@ If the thread's engineer isn't the owner, their answer isn't a decision yet:
 2. Record nothing until they clearly say that they do, or until the owner
    decides. "Ok" to something else, or giving the same answer again, isn't a
    takeover.
-3. Once they have taken over, the answer they already gave counts. Don't ask for
-   it again.
+3. Once they have taken over, the answer they already gave counts.
 
 ## Handing over and taking over
 
