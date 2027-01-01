@@ -6,9 +6,9 @@
 - The repository's own instructions (`CLAUDE.md`, `AGENTS.md`, `README.md`).
 - How the parts it touches work today: the code, then its documentation. Pin
   `BASE_SHA=$(git rev-parse origin/<base>)` after one fetch, and read everything at that
-  commit. State what you found, so that it can be corrected. It is never agreement.
-- The project's `Ideas.md`. A line there may be where this feature comes from. Take the
-  wish from it, never a fact about the code.
+  commit. State what you found. It is never agreement.
+- The project's `Ideas.md`. A line there may be where this feature comes from.
+- The documents in `<project>/Design/` that the feature touches. Say which you read.
 - Which other features are unfinished, by name: this one may need one of them.
 
 A line of documentation that the code has made untrue becomes work for this feature.
@@ -31,24 +31,22 @@ also needs an abbreviation: two to five capital letters that no other project us
 
 **Where it stops:**
 - the smallest version that is still worth having;
-- what is left out, one by one. Offer "later, each in its own plan", so that wanting
-  something doesn't put it in this feature;
+- what is left out, one by one. Offer "later, each in its own plan";
 - limits: what it must not break, platform, speed, compatibility, order of work;
 - which unfinished features it needs, and what from each. It can only build on one whose
   plan is signed off.
 
-**Whether the work is in the right place.** Always look at this, also when it seems
-obvious: does it belong in this repository or app, another or a new one? Could the need
-be met by dropping or simplifying something instead? Ask if there is a real choice.
-Otherwise state it.
+**Whether the work is in the right place.** Always look at this: does it belong in this
+repository or app, another or a new one? Could the need be met by dropping or
+simplifying something instead? Ask if there is a real choice. Otherwise state it.
 
 **A choice of the owner's on which most of the design rests,** if you can see it already.
 
-Before you ask, create the draft, so that nothing is lost: the folder
-`<identifier> <feature>`, the plan from `<common>/templates/tech-plan.md` with its
-Status, ID, Owner, Repository and Claude Project lines and the Stages table, and the list
-of questions. Save, send the message, and end the turn. If they choose another repository,
-correct that line. If they choose another name, use `save-plan.sh --rename`.
+Before you ask, create the draft: the folder `<identifier> <feature>`, the plan from
+`<common>/templates/tech-plan.md` with its Status, ID, Owner, Repository and Claude
+Project lines and the Stages table, and the list of questions. Save, send the message,
+and end the turn. If they choose another repository, correct that line. If they choose
+another name, use `save-plan.sh --rename`.
 
 ## 3. Write what was agreed
 

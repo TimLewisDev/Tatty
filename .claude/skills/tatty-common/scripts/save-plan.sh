@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# save-plan.sh: commit one feature's folder, or a project's ideas list or
-# settings, and push it to main of the plans repository it is checked out from.
+# save-plan.sh: commit one feature's folder, or a project's ideas list, settings or
+# one design document, and push it to main of the plans repository it is checked out from.
 set -euo pipefail
 export LC_ALL=C
 
@@ -9,6 +9,7 @@ usage() {
 usage: save-plan.sh "<feature folder>" "<message>"
        save-plan.sh "<project>/Ideas.md" "<message>"
        save-plan.sh "<project>/Settings.md" "<message>"
+       save-plan.sh "<project>/Design/<name>.md" "<message>"
        save-plan.sh --rename "<feature folder>" "<new folder name>" "<message>"
        save-plan.sh --next-id "<project folder>" [<abbreviation>]
 
@@ -34,10 +35,11 @@ the list of what it found. An approved version isn't: its thread runs the check 
 it asks for the approval, because a correction afterwards would need a new one.
 
 Commits only that folder, and the project's Ideas.md if it changed, and pushes
-the commit to main. Settings.md is only saved by itself. Other changed files stay
-as they are. If another thread saved first, the commit is moved on top of theirs
-and pushed again, up to three times. Ideas that both added or removed are settled
-line by line. Never forces a push.
+the commit to main. Settings.md and a design document are only saved by themselves.
+A design document is a Markdown file directly in the project's Design folder, and
+can be new. Other changed files stay as they are. If another thread saved first, the
+commit is moved on top of theirs and pushed again, up to three times. Ideas that both
+added or removed are settled line by line. Never forces a push.
 
 --rename   moves the folder to a new name in the same project, with the files
            and links that carry the old name, and saves it. To change the
@@ -76,11 +78,11 @@ case "${1:-}" in
 	*)
 		[ $# -eq 2 ] && [ -n "$1" ] && [ -n "$2" ] || usage
 		msg=$2
-		if [ -f "$1" ]; then case "$(basename "$1")" in Ideas.md | Settings.md) mode=file ;; esac; fi ;;
+		[ ! -f "$1" ] || mode=file ;;
 esac
 
-# Where the path is in the checkout. A project folder may not exist yet, and
-# the ideas list and the settings are files, so those are found from the folder they are in.
+# Where the path is in the checkout. A project folder may not exist yet, and a file
+# is saved by itself, so those are found from the folder they are in.
 dir=$1 last=
 if [ $mode = file ] || { [ $mode = next ] && [ ! -d "$1" ]; }; then
 	dir=$(dirname "$1") last=$(basename "$1")
@@ -90,13 +92,24 @@ top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || die "not in a Git 
 rel=$(git -C "$dir" rev-parse --show-prefix)
 rel=$rel$last
 rel=${rel%/}
+files="only <project>/Ideas.md, <project>/Settings.md and <project>/Design/<name>.md can be saved by themselves"
 case "$mode $rel" in
 	*" .git" | *" .git/"*) die "not a folder for plans: $rel" ;;
 	next\ */* | "next ") die "not a <project> folder: ${rel:-the top of the checkout}" ;;
 	next\ *) ;;
-	file\ */*/*) die "not a <project>/$last file: $rel" ;;
+	file\ *)
+		case "$rel" in
+			*/*/*/* | */Design/.*) die "$files, not $rel" ;;
+			# This would be a feature's plan, saved without its checks
+			"${rel%%/*}/Design/Design - Tech Plan.md") die "a design document can't be called ${rel##*/}" ;;
+			*/Design/*.md) ;;
+			*/*/*) die "$files, not $rel" ;;
+			*/Ideas.md | */Settings.md) ;;
+			*) die "$files, not $rel" ;;
+		esac ;;
+	save\ */Design/*) die "a project's Design folder has no folders in it: $rel. Of files, $files" ;;
 	*/*/*) die "not a <project>/<feature> folder: $rel" ;;
-	file\ */* | *" "*/*) ;;
+	*" "*/*) ;;
 	*) die "not a <project>/<feature> folder: ${rel:-the top of the checkout}" ;;
 esac
 project=${rel%%/*}
@@ -235,10 +248,10 @@ elif [ $mode = save ]; then
 fi
 
 # A save that never reached GitHub is still a commit here. Send it along, but
-# never send anyone else's commits. A folder is saved with the ideas list, and the
-# settings are saved alone.
+# never send anyone else's commits. A folder is saved with the ideas list, and a
+# file is saved alone.
 also=$ideas
-[ "$rel" != "$project/Settings.md" ] || also=$rel
+[ $mode != file ] || also=$rel
 stray=$(g -c core.quotePath=false log --no-renames --format= --name-only "$base..HEAD" |
 	REL="$rel/" OLD="${old:+$old/}" ALSO=$also awk '
 		NF && $0 != ENVIRON["ALSO"] && index($0, ENVIRON["REL"]) != 1 &&
@@ -312,7 +325,8 @@ check_main() {
 		refuse_id "another feature was saved as $rel first"
 	fi
 	if [[ $name =~ ^($ID)\  ]]; then name_id=${BASH_REMATCH[1]}; fi
-	if [ -z "$name_id" ] && ! has_path origin/main "$rel"; then
+	# The project's Design folder is on main without being a feature
+	if [ -z "$name_id" ] && ! has_path origin/main "$rel/$name - Tech Plan.md"; then
 		refuse_id "a new folder's name must start with the feature's identifier and a space, but is: $name"
 	fi
 	if [ -n "$name_id" ] && [ "$name_id" != "$id" ]; then
