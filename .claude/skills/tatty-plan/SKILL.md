@@ -24,7 +24,7 @@ argument-hint: <a description, an identifier, or project/feature>
                                                or off: whether someone else approves its plans
 ```
 
-With no input, ask one question: "What would you like to plan? A sentence or two
+With no input, ask: "What would you like to plan? A sentence or two
 is enough."
 
 ## Before you start
@@ -32,21 +32,21 @@ is enough."
 `<skill>` is this folder (`${CLAUDE_SKILL_DIR}`) and `<common>` is
 `<skill>/../tatty-common`. Read `<common>/orchestration.md`,
 `<common>/source-of-truth.md`, `<common>/owners.md` and `<common>/planning-rules.md`,
-then only the stage file you need.
+then only the stage you need.
 
-**The plans checkout.** Plans live in the private `tatty-plans` repository, owned by the
-owner of the Tatty repository. Use the thread's checkout, or clone it, and bring its
-`main` up to date (`git switch main`, `git pull --ff-only`).
+**The plans checkout.** Run `plans-repo.sh` first. If it stops, tell the engineer what it
+says, and write nothing. Bring the checkout it prints up to date (`git switch main`,
+`git pull --ff-only`).
 
-**Permission to save.** Saving pushes to `main` of `tatty-plans`. If neither the
-project's instructions nor the engineer allows that, make it the first question of your
-list, and offer this line for the project's instructions: "Threads may push plans to the
-`main` branch of `tatty-plans`." Until they say yes, save nothing.
+**Permission to save.** Saving pushes to `main` there. If neither the project's
+instructions nor the engineer allows that, ask it first in your list, and offer this line
+for the project's instructions: "Threads may push plans to the `main` branch of the plans
+repository." Until they agree, save nothing.
 
 ## Where things stand
 
-Find the feature by its identifier, or by its name with or without one. A plain name
-means the feature that is not shipped or dropped.
+Find the feature by its identifier or name. A plain name means the one that is not
+shipped or dropped.
 
 **First look at its Claude Project line, each time you are asked something,** as
 `<common>/owners.md` says. It can end your work here.

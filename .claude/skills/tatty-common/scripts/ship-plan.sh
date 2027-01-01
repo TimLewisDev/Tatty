@@ -33,8 +33,8 @@ cut    replaces the plan with its record, removes every other file in the
          - a dropped feature has no open pull request for a unit.
        If the save fails, the folder is put back as it was.
 
-The plans repository is found as units.sh finds it: tatty-plans, owned by the
-owner of the repository this script is in, or TATTY_PLANS_REPO=<owner>/<name>.
+The plans repository on GitHub is the one that the folder is checked out from.
+TATTY_PLANS_REPO=<owner>/<name> names it if the checkout doesn't say.
 
 Exit: 0 written, clean, cut, or cut before
       1 check found something, or the cut is refused; every reason is printed
@@ -238,15 +238,6 @@ esac
 
 # From here on: cut
 
-plans=${TATTY_PLANS_REPO:-}
-if [ -z "$plans" ]; then
-	url=$(git -C "$here" remote get-url origin 2>/dev/null) ||
-		die "can't tell who owns this repository; set TATTY_PLANS_REPO=<owner>/<name>"
-	owner=$(printf '%s\n' "$url" | sed 's#/*$##; s#/[^/]*$##; s#.*[/:]##')
-	[ -n "$owner" ] || die "can't tell who owns this repository; set TATTY_PLANS_REPO=<owner>/<name>"
-	plans="$owner/tatty-plans"
-fi
-
 # url_path <path>: percent-encoded, slashes kept
 url_path() {
 	local s=$1 i c
@@ -274,6 +265,8 @@ case "$newname" in */* | . | .. | .git) die "not a folder name: $newname" ;; esa
 project=${rel%%/*} name=${rel#*/}
 [ "$newname" != "$name" ] || newname=
 new="$project/${newname:-$name}"
+plans=$(bash "$here/plans-repo.sh" "$top" 2>&1) || die "${plans#plans-repo.sh: }"
+plans=${plans%%$'\t'*}
 # Folder names are taken literally, so a * or [ in one matches only itself.
 g() { git --literal-pathspecs -C "$top" "$@"; }
 
@@ -330,7 +323,7 @@ units_in() { S=" $* " awk -F '\t' '/^#/ { next } index(ENVIRON["S"], " " $2 " ")
 case "$status" in
 	"Signed off"*)
 		form=shipped
-		if ! bash "$here/units.sh" "$rel" >"$T/units" 2>"$T/err"; then
+		if ! TATTY_PLANS_REPO=$plans bash "$here/units.sh" "$rel" >"$T/units" 2>"$T/err"; then
 			reason "the units can't be read:"; more "$T/err"
 		elif ! grep -qv '^#' "$T/units"; then
 			reason "the feature has no units"
@@ -345,7 +338,7 @@ case "$status" in
 		[ -z "$waits" ] || reason "a change to the plan still waits for its approval: $(printf '%s\n' "$waits" | sed 's/^[^]]*](\([^)]*\)).*/\1/')" ;;
 	Dropped*)
 		form=dropped
-		if ! bash "$here/units.sh" "$rel" >"$T/units" 2>"$T/err"; then
+		if ! TATTY_PLANS_REPO=$plans bash "$here/units.sh" "$rel" >"$T/units" 2>"$T/err"; then
 			reason "the units can't be read:"; more "$T/err"
 		else
 			units_in building in-review out-of-date >"$T/open"

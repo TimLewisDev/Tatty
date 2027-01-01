@@ -11,7 +11,7 @@ the work is on another codebase. This part holds there too.
 - The code says how things work today, and then the documentation beside it. If
   the two disagree, the code is right about today. Ask when it matters which of
   them was meant.
-- A plan in the plans repository, `tatty-plans`, only says what should change
+- A plan in the plans repository only says what should change
   next. It isn't fact until it is built, and a draft isn't agreed yet.
 - A shipped or dropped plan is history. Never use it, or its full text in Git
   history, as evidence of how things work.
@@ -21,7 +21,8 @@ full rules.
 
 ## Only for work on Tatty itself
 
-Ignore this part when you work on another codebase.
+Ignore this part when you work on another codebase. The plans repository for this work
+is `tatty-plans`.
 
 ### Build and test
 

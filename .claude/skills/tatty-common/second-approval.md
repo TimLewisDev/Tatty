@@ -10,7 +10,7 @@ on a branch, and `main` keeps the draft, or the plan in force.
 
 Claude never approves a plan, for anybody and with anybody's account, and never
 merges its pull request. `approval.sh apply` puts an approved version into effect.
-`<plans>` below is the plans repository, as `<owner>/tatty-plans`.
+`<plans>` below is the plans repository, as `<owner>/<name>`.
 
 ## What needs it
 
