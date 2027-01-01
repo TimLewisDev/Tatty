@@ -8,7 +8,8 @@ gets built, and nothing is finished until you merge it, unless you let pull requ
 with nothing to check merge by themselves. At any time you can ask Claude for an
 overview of all features.
 
-- [Set up a Claude project for Tatty](docs/project-setup.md): start here.
+- [Set up a Claude project for Tatty](docs/project-setup.md): start here, with a product of
+  your own or to join a team.
 - [How the skills work](docs/skills.md): from an idea to merged code, and what
   you decide.
 - [Plan files](docs/plan-files.md): what is in the private plans repository, and
@@ -16,6 +17,19 @@ overview of all features.
 - [The desktop app](docs/desktop-app.md): how it gets your plans, lists them, shows how
   far they are built, and lets you read them.
 - [The phone app](docs/phone-app.md): what is different on an Android phone.
+
+## Start with a product
+
+Each product has a repository for its code and a private one for its plans. You need those
+two, Tatty's skills in your Claude account, and a Claude project.
+[The setup guide](docs/project-setup.md) goes through it, and has the text to paste. A
+teammate does the same with the same two repositories. Nobody needs a copy of Tatty.
+
+To use the skills in Claude Code on a PC too, type this there:
+
+```text
+/plugin install tatty --marketplace timlewisdev/tatty
+```
 
 ## Get the desktop app
 
