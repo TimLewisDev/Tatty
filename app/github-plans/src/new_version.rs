@@ -6,6 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
+use minisign_verify::{PublicKey, Signature};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -15,11 +16,17 @@ use crate::{Addresses, Problem, CLIENT_ID};
 /// The file beside each app that says which version is there.
 const ABOUT: &str = "update.json";
 
-/// Which of the apps for Android looks for a newer version of itself.
+/// The public half of the key that signs the app for Windows.
+const WINDOWS_KEY: &str = include_str!("../windows.pub");
+
+/// Which of the apps looks for a newer version of itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum App {
+    /// The one for Android.
     Tatty,
+    /// The trial for Android.
     Trial,
+    Windows,
 }
 
 impl App {
@@ -28,6 +35,7 @@ impl App {
         match self {
             Self::Tatty => "phone-app",
             Self::Trial => "trial-app",
+            Self::Windows => "windows-app",
         }
     }
 
@@ -36,6 +44,7 @@ impl App {
         match self {
             Self::Tatty => "Tatty.apk",
             Self::Trial => "Tatty-Trial.apk",
+            Self::Windows => "Tatty-Setup.exe",
         }
     }
 }
@@ -69,6 +78,9 @@ pub struct NewVersions {
     installed: u64,
     count: Option<u64>,
     folder: PathBuf,
+    /// What a download has to be signed with. `None` for Android, which checks
+    /// that itself.
+    key: Option<&'static str>,
 }
 
 /// What `update.json` says. Installed apps read it, so a field may be added, but
@@ -78,8 +90,10 @@ struct Published {
     version: String,
     size: u64,
     /// Finds a broken download. It doesn't prove who made the app: Android
-    /// checks that by the key.
+    /// checks that by the key, and for Windows `signature` does.
     sha256: String,
+    /// The four lines that minisign writes. They also sign the version.
+    signature: Option<String>,
     /// How many changes the app has had, up to this version.
     count: Option<u64>,
     /// The titles of the last of them, the newest first.
@@ -110,6 +124,10 @@ impl NewVersions {
             installed,
             count,
             folder,
+            key: match app {
+                App::Windows => Some(WINDOWS_KEY),
+                App::Tatty | App::Trial => None,
+            },
         }
     }
 
@@ -118,7 +136,7 @@ impl NewVersions {
         if self.installed == 0 {
             return Ok(None);
         }
-        let (new, _) = self.published()?;
+        let (new, _, _) = self.published()?;
         Ok((new.build > self.installed).then_some(new))
     }
 
@@ -135,17 +153,22 @@ impl NewVersions {
             Problem::NoAccess => incomplete(),
             other => other,
         };
-        let (new, sha256) = self.published().map_err(missing)?;
+        let (new, sha256, signature) = self.published().map_err(missing)?;
         if new.build != build {
             return Ok(Download::Newer(new));
         }
+        let proof = match self.key {
+            Some(key) => Some(Proof::read(key, signature.as_deref(), &new.version)?),
+            None => None,
+        };
         let response = self
             .github
             .release_file(self.app.tag(), self.app.file())
             .map_err(missing)?;
 
         let path = self.folder.join(self.app.file());
-        let saved = save(response.into_body().into_reader(), &path, new.size, &sha256);
+        let from = response.into_body().into_reader();
+        let saved = save(from, &path, new.size, &sha256, proof.as_ref());
         if let Err(problem) = saved {
             let _ = fs::remove_file(&path);
             return Err(problem);
@@ -154,8 +177,8 @@ impl NewVersions {
     }
 
     /// The version on the release page, whether it is newer or not, and the
-    /// SHA-256 of its file.
-    fn published(&self) -> Result<(NewVersion, String), Problem> {
+    /// SHA-256 and the signature of its file.
+    fn published(&self) -> Result<(NewVersion, String, Option<String>), Problem> {
         let mut response = self.github.release_file(self.app.tag(), ABOUT)?;
         let body = response.body_mut().read_to_vec();
         let body = body.map_err(|_| Problem::Unreachable)?;
@@ -178,7 +201,7 @@ impl NewVersions {
             changes,
             pull: published.pull.map(|pull| (pull.number, pull.title)),
         };
-        Ok((new, published.sha256))
+        Ok((new, published.sha256, published.signature))
     }
 }
 
@@ -196,8 +219,52 @@ fn incomplete() -> Problem {
     Problem::Archive("the new version isn't complete there yet. Try again in a minute".into())
 }
 
-/// Writes what is read to `path`, and checks its size and its SHA-256.
-fn save(mut from: impl Read, path: &Path, size: u64, sha256: &str) -> Result<(), Problem> {
+fn unsigned() -> Problem {
+    Problem::Archive("the new version isn't signed with Tatty's key".into())
+}
+
+/// What shows that a file was made with Tatty's key, for one version.
+struct Proof {
+    key: PublicKey,
+    signature: Signature,
+    version: String,
+}
+
+impl Proof {
+    /// Only reads it. [`save`] checks it against the file.
+    fn read(key: &str, signature: Option<&str>, version: &str) -> Result<Self, Problem> {
+        let signature = signature.ok_or_else(unsigned)?;
+        Ok(Self {
+            key: PublicKey::from_base64(key.trim()).map_err(|_| unsigned())?,
+            signature: Signature::decode(signature).map_err(|_| unsigned())?,
+            version: format!("version:{version}"),
+        })
+    }
+
+    /// Otherwise an old file could be offered as a new version. The comment is
+    /// signed too, so it only counts once the signature is found valid.
+    fn names_the_version(&self) -> bool {
+        let mut parts = self.signature.trusted_comment().split('\t');
+        parts.any(|part| part == self.version)
+    }
+}
+
+/// Writes what is read to `path`, and checks its size, its SHA-256 and, if there
+/// has to be one, its signature.
+fn save(
+    mut from: impl Read,
+    path: &Path,
+    size: u64,
+    sha256: &str,
+    proof: Option<&Proof>,
+) -> Result<(), Problem> {
+    let mut verifier = match proof {
+        Some(proof) => {
+            let verifier = proof.key.verify_stream(&proof.signature);
+            Some(verifier.map_err(|_| unsigned())?)
+        }
+        None => None,
+    };
     let mut file = File::create(path)?;
     let mut sum = Sha256::new();
     let mut bytes = 0;
@@ -216,10 +283,19 @@ fn save(mut from: impl Read, path: &Path, size: u64, sha256: &str) -> Result<(),
             return Err(incomplete());
         }
         sum.update(&buffer[..read]);
+        if let Some(verifier) = &mut verifier {
+            verifier.update(&buffer[..read]);
+        }
         file.write_all(&buffer[..read])?;
     }
     if bytes != size || hex(&sum.finalize()) != sha256 {
         return Err(incomplete());
+    }
+    if let (Some(proof), Some(mut verifier)) = (proof, verifier) {
+        verifier.finalize().map_err(|_| unsigned())?;
+        if !proof.names_the_version() {
+            return Err(unsigned());
+        }
     }
     Ok(())
 }
@@ -238,6 +314,37 @@ mod tests {
 
     const APK: &[u8] = b"a made-up app";
     const INCOMPLETE: &str = "the new version isn't complete there yet. Try again in a minute";
+    const UNSIGNED: &str = "the new version isn't signed with Tatty's key";
+
+    // Made with `cargo tauri signer sign --app-version` and two made-up keys.
+    // `KEY` is the public half of the first one.
+    const SETUP: &[u8] = b"a made-up installer";
+    const KEY: &str = "RWShYl53jznG7xW8xe/LruQp5Jb/lllS0ZIew3RHh0k9tQeQWVXPzRqT\n";
+    /// `SETUP`, signed for 0.1.2.
+    const SIGNED: &str = concat!(
+        "untrusted comment: signature from tauri secret key\n",
+        "RUShYl53jznG7xhAzm3qfeSHcbBKABz9MsG2WykKYlZkmRXeAG5LM2ANQ3CUZ7FuidKj+O77TokOWcLTVTHY0QW+gKlH4WjJPwE=\n",
+        "trusted comment: timestamp:1798508059\tfile:Tatty-Setup.exe\tversion:0.1.2\n",
+        "NsPxwrUWaZDJFaimHmEi1I7LcuebvRObJyxcah9wIMQMk2hsZNhCBSa0FB5yL6RGmgzHefsZyhxJEXrV7ayIDQ==\n",
+    );
+    const BY_ANOTHER_KEY: &str = concat!(
+        "untrusted comment: signature from tauri secret key\n",
+        "RUQn6GM3SnrHJW4mMoaEruBZEJqtD8Ig0DCa6xo/jJgk5gvdWuHOlx+MLGdIWbQrTLoF3GXdVEAVRKX14wls9cD9EsNRFCXTcAg=\n",
+        "trusted comment: timestamp:1798508059\tfile:Tatty-Setup.exe\tversion:0.1.2\n",
+        "gdN4MdSvvf71kU3tZfctvYyKuUfFhDL2xv+ZwI1Ia377cTyl+oKvKoEdUPagjafBcCWlwAtRNbbWh6Ph+BM4Dg==\n",
+    );
+    const FOR_AN_OLD_VERSION: &str = concat!(
+        "untrusted comment: signature from tauri secret key\n",
+        "RUShYl53jznG7xoRlFEAVobsc8G6n+RG6qKXAiTW6CYjdU7EBGL9J/fMwI+nHHxA/Ysi4+2en090WTz1CudJG9dDDSQJNSzNWAo=\n",
+        "trusted comment: timestamp:1798508059\tfile:Tatty-Setup.exe\tversion:0.1.1\n",
+        "x+P0BGS0kwM1ObRRw2c1CM9ay8rWeZvpYHuth8P/qrovXLPkAGcwmWgJw600z7Nf2/DzxrYHQM5dSjDNL1CTDA==\n",
+    );
+    const FOR_ANOTHER_FILE: &str = concat!(
+        "untrusted comment: signature from tauri secret key\n",
+        "RUShYl53jznG7++5cLdDrBxFwvqcOijI8PO17JcU05mYeLGw9bQSMGZQJtZZNjIIUVyhTZrl/XnpgMmvDrprKllM9SYBfU2ttQg=\n",
+        "trusted comment: timestamp:1798508059\tfile:other.exe\tversion:0.1.2\n",
+        "sw87fsEq4w00jznwpxile/nzb4v5nELq3YxrO95EwkklTNDKgMiVuWEHG6XrxEGDQ8KbNmrQQ3TaKm9PlR31BQ==\n",
+    );
 
     /// A stand-in for GitHub, and a folder that is deleted at the end.
     struct Setup {
@@ -262,6 +369,14 @@ mod tests {
             // Doesn't exist before the first download.
             let folder = self.folder.join("cache").join("new-version");
             NewVersions::new(self.addresses(), app, installed, count, folder)
+        }
+
+        /// The app for Windows, version 0.1.1, with the made-up key.
+        fn windows(&self) -> NewVersions {
+            NewVersions {
+                key: Some(KEY),
+                ..self.versions(App::Windows, 1, None)
+            }
         }
 
         fn addresses(&self) -> Addresses {
@@ -299,6 +414,16 @@ mod tests {
             "version": format!("0.1.{build}"),
             "size": APK.len(),
             "sha256": hex(&Sha256::digest(APK)),
+        })
+    }
+
+    /// An `update.json` for `SETUP`.
+    fn about_windows(build: u64, signature: Option<&str>) -> Value {
+        json!({
+            "version": format!("0.1.{build}"),
+            "size": SETUP.len(),
+            "sha256": hex(&Sha256::digest(SETUP)),
+            "signature": signature,
         })
     }
 
@@ -532,5 +657,89 @@ mod tests {
             setup.paths(),
             ["/TimLewisDev/Tatty/releases/download/phone-app/update.json"]
         );
+    }
+
+    #[test]
+    fn the_key_for_windows_can_be_read() {
+        assert!(WINDOWS_KEY.starts_with("RW"));
+        assert!(PublicKey::from_base64(WINDOWS_KEY.trim()).is_ok());
+        let setup = Setup::new();
+        let key = |app| setup.versions(app, 1, None).key;
+        assert_eq!(key(App::Windows), Some(WINDOWS_KEY));
+        assert_eq!(key(App::Tatty), None);
+        assert_eq!(key(App::Trial), None);
+    }
+
+    #[test]
+    fn a_signed_installer_is_ready() {
+        let setup = Setup::new();
+        let versions = setup.windows();
+        let about = about_windows(2, Some(SIGNED));
+        setup.server.prepare(reply(&about));
+        assert_eq!(versions.find().unwrap().unwrap().build, 2);
+        setup.server.prepare(reply(&about));
+        setup.server.prepare(Reply::ok(SETUP));
+
+        let Download::Ready(path) = versions.download(2).unwrap() else {
+            panic!("not ready");
+        };
+        assert_eq!(path, versions.folder.join("Tatty-Setup.exe"));
+        assert_eq!(fs::read(path).unwrap(), SETUP);
+        let release = "/TimLewisDev/Tatty/releases/download/windows-app";
+        let about = format!("{release}/update.json");
+        let file = format!("{release}/Tatty-Setup.exe");
+        assert_eq!(setup.paths(), [about.clone(), about, file]);
+    }
+
+    #[test]
+    fn an_installer_without_the_right_signature_leaves_nothing() {
+        let setup = Setup::new();
+        let versions = setup.windows();
+        // The file is only asked for if there is a signature to compare it with.
+        let reason = |signature: Option<&str>, file: Option<&'static [u8]>| {
+            // Something from before, which must not pass for the new version.
+            fs::create_dir_all(&versions.folder).unwrap();
+            fs::write(versions.folder.join("Tatty-Setup.exe"), "old").unwrap();
+            setup.server.prepare(reply(&about_windows(2, signature)));
+            if let Some(file) = file {
+                setup.server.prepare(Reply::ok(file));
+            }
+            let problem = versions.download(2).unwrap_err();
+            assert_eq!(files(&versions), 0);
+            assert_eq!(setup.requests().len(), 1 + usize::from(file.is_some()));
+            match problem {
+                Problem::Archive(reason) => reason,
+                other => panic!("{other:?}"),
+            }
+        };
+
+        assert_eq!(reason(None, None), UNSIGNED);
+        assert_eq!(reason(Some("not a signature"), None), UNSIGNED);
+        assert_eq!(reason(Some(BY_ANOTHER_KEY), Some(SETUP)), UNSIGNED);
+        assert_eq!(reason(Some(FOR_ANOTHER_FILE), Some(SETUP)), UNSIGNED);
+        // An old installer under a new number, also with a changed comment.
+        assert_eq!(reason(Some(FOR_AN_OLD_VERSION), Some(SETUP)), UNSIGNED);
+        let changed = FOR_AN_OLD_VERSION.replace("version:0.1.1", "version:0.1.2");
+        assert_eq!(reason(Some(&changed), Some(SETUP)), UNSIGNED);
+
+        // A broken download is still told apart.
+        assert_eq!(reason(Some(SIGNED), Some(&SETUP[1..])), INCOMPLETE);
+        assert_eq!(
+            reason(Some(SIGNED), Some(b"a made-up INSTALLER")),
+            INCOMPLETE
+        );
+    }
+
+    #[test]
+    fn a_still_newer_installer_is_returned_instead() {
+        let setup = Setup::new();
+        let versions = setup.windows();
+        setup.server.prepare(reply(&about_windows(3, Some(SIGNED))));
+        let Download::Newer(new) = versions.download(2).unwrap() else {
+            panic!("not newer");
+        };
+        assert_eq!(new.build, 3);
+        assert_eq!(files(&versions), 0);
+        assert_eq!(setup.requests().len(), 1);
     }
 }
