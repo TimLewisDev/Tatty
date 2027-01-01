@@ -3,9 +3,9 @@
 Tatty is a set of skills for planning and building features in Claude Projects,
 and an app for Windows and Android that shows the plans.
 
-## In every project
+## In every Claude project
 
-Claude reads this file in every project that includes this repository, also when
+Claude reads this file in every Claude project that includes this repository, also when
 the work is on another codebase. This part holds there too.
 
 - Use the Tatty skills from this repository, also if a plugin has them too.
@@ -62,7 +62,7 @@ the checks of a feature's units in the same way.
 ### Rules
 
 - **This repository is public, and the plans are not.** No plan text and no
-  private project's name goes into code, tests, commits or pull requests.
+  private product's name goes into code, tests, commits or pull requests.
 - Keep planning codes, such as unit and task numbers, out of code and comments.
 - Scripts use only bash, git, `gh` and standard tools, and have to work with
   `mawk`. The tests also need `jq`, and use made-up names.

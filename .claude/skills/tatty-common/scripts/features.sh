@@ -7,14 +7,14 @@ usage() {
 	cat >&2 <<'EOF'
 usage: features.sh check "<feature folder>"
        features.sh waiting "<plans checkout>" <identifier>
-       features.sh overview "<plans checkout>" ["<project>"]
+       features.sh overview "<plans checkout>" ["<product>"]
 
 Each command fetches main of the plans repository first, and reads the plans from
 there. Only "check" reads its own feature from the folder on disk, so that a plan
 can be checked before it is saved. Nothing in the checkout is changed.
 
 A feature is unfinished if its Status starts with "Draft" or "Signed off". A
-folder is printed as <project>/<folder>, a status without what follows the first
+folder is printed as <product>/<folder>, a status without what follows the first
 " · ", and an empty value as "-". Columns are separated by tabs, and files, units
 and kinds within one column by ", ".
 
@@ -41,8 +41,8 @@ waiting: the unfinished features that wait for this one, one line for each, with
 a word in front: identifier, folder, owner, the kinds of row in its plan that name
 this feature ("needs", "after") or "-", and the units that wait for it, or "-".
 
-overview: every feature of the project, or of all projects.
-  feature    project, folder, status, owner
+overview: every feature of the product, or of all products.
+  feature    product, folder, status, owner
 For an unfinished one, these lines follow it:
   link       the kind, the other feature's folder, and the row's third cell. The kind
              "before" is the other side of an "after" row in the other plan. A
@@ -59,14 +59,14 @@ backticks in the first column of Affected Files, unless their status is unchange
 with "{a, b}" written out. An "after" or "beside" row in either plan covers the
 files that it names. The repository is the one on the plan's Repository line, else
 on its breakdown's Repo line, else the one of the plan with the highest number in
-the same project that names one. If none does, only the plans of that project are
+the same product that names one. If none does, only the plans of that product are
 compared.
 
 "overview" also needs gh, because it runs units.sh, for the repository that the
 checkout is from. TATTY_PLANS_REPO=<owner>/<name> names it if the checkout doesn't say.
 
 Exit: check: 0 nothing found, 1 findings. waiting and overview: 0, also if there is
-nothing to print. All: 2 usage error, no such folder or project, or something could
+nothing to print. All: 2 usage error, no such folder or product, or something could
 not be read.
 EOF
 	exit 2
@@ -90,9 +90,9 @@ top=$(git -C "$2" rev-parse --show-toplevel 2>/dev/null) || die "not in a Git ch
 if [ "$cmd" = check ]; then
 	own=$(git -C "$2" rev-parse --show-prefix); own=${own%/}
 	case "$own" in
-		*/*/* | .git/*) die "not a <project>/<feature> folder: $own" ;;
+		*/*/* | .git/*) die "not a <product>/<feature> folder: $own" ;;
 		*/*) ;;
-		*) die "not a <project>/<feature> folder: ${own:-the top of the checkout}" ;;
+		*) die "not a <product>/<feature> folder: ${own:-the top of the checkout}" ;;
 	esac
 	[ -f "$top/$own/${own#*/} - Tech Plan.md" ] || die "no \"${own#*/} - Tech Plan.md\" in $own"
 fi
@@ -220,7 +220,7 @@ sec == "Work Units" && /^ *\|/ {
 # Every feature, as rows. This one is read from disk, so its copy on main is left out
 n=0
 : >"$T/facts"
-add() { # <project>/<folder> <plan> [<breakdown>]
+add() { # <product>/<folder> <plan> [<breakdown>]
 	n=$((n + 1))
 	printf 'feature\t%s\t%s\t%s\n' $n "${1%%/*}" "${1#*/}" >>"$T/facts"
 	read_plan $n "$2" >>"$T/facts"
@@ -240,7 +240,7 @@ while IFS= read -r -d '' path; do
 	[[ $f == */* && $f != */*/* ]] && [ "$path" = "$f/${f#*/} - Tech Plan.md" ] || continue
 	[ "$f" = "$own" ] || features+=("$f")
 done <"$T/files"
-[ "$cmd" != overview ] || [ -z "$arg" ] || [ -n "$known" ] || die "no project $arg on main"
+[ "$cmd" != overview ] || [ -z "$arg" ] || [ -n "$known" ] || die "no product $arg on main"
 for f in "${features[@]+"${features[@]}"}"; do
 	name=${f#*/} doc=
 	g cat-file blob "origin/main:$f/$name - Tech Plan.md" >"$T/plan" || die "can't read \"$f/$name - Tech Plan.md\" from main"
@@ -402,7 +402,7 @@ END {
 		if (id[f] != "" && (!(id[f] in by) || (open[f] && !open[by[id[f]]]))) by[id[f]] = f
 	}
 	for (f = 1; f <= nf; f++) if (!(f in gone) && (f in repo) && (!(project[f] in newest) || number(f) > number(newest[project[f]]))) newest[project[f]] = f
-	# Where a feature changes code: a repository, or else only its own project
+	# Where a feature changes code: a repository, or else only its own product
 	for (f = 1; f <= nf; f++) where[f] = (f in repo) ? repo[f] : (project[f] in newest) ? repo[newest[project[f]]] : "\001" project[f]
 
 	if (cmd == "check") {

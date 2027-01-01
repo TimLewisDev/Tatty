@@ -52,7 +52,7 @@ Set Sign-off to `In progress`, save, and send:
 - the request: "If you're happy with the whole plan, reply **sign off**, which also takes
   my recommendations. Or, for example, 'sign off, but 2 is B'. Or tell me what to change."
 
-If `approval.sh setting "<plans checkout>/<project>"` prints `on`, add that someone else
+If `approval.sh setting "<plans checkout>/<product>"` prints `on`, add that someone else
 has to approve the plan on GitHub afterwards, and ask for that person's GitHub login.
 Without one, the owner gets a link to pass on.
 
@@ -73,7 +73,7 @@ Do this in the same turn. Until the last step the Status stays `Draft`, with
 finish without asking again. `<time>` is when the owner wrote the words that count, in
 UTC, such as `2026-03-04T09:30:00Z`.
 
-**If the project asks for a second approval,** read `<common>/second-approval.md`, and do
+**If the product asks for a second approval,** read `<common>/second-approval.md`, and do
 the steps below in the version that waits, as "Asking for it" there says.
 
 1. Record the owner's answers in the proposals and challenges, and work them into the
@@ -84,7 +84,7 @@ the steps below in the version that waits, as "Asking for it" there says.
 3. Set the Status line to `Signed off <YYYY-MM-DD> · **Revision:** 1 (see Change Log)`.
    Add `- **Signed off by:** <login>, <time>` under the Owner line, delete the Stages
    table, fix the header's links, and add the first Change Log row.
-4. Only now, because any save takes the list along, bring `<project>/Ideas.md` up to date
+4. Only now, because any save takes the list along, bring `<product>/Ideas.md` up to date
    (from `templates/ideas.md` if there is none). Add each idea from `fi-notes.md` that is
    worth doing later. If this feature came from an idea, copy that line to the plan's
    **Idea** line and take it off the list.

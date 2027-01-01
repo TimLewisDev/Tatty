@@ -6,7 +6,7 @@ set -eu
 usage() {
 	cat >&2 <<'EOF'
 usage: units.sh <identifier>
-       units.sh "<project>/<feature>"
+       units.sh "<product>/<feature>"
 
 The identifier is the feature's own, such as ABC-4. <feature> is the name of its
 folder, with or without the identifier. If several features have the name, the
@@ -54,7 +54,7 @@ breakdown" means that the plan's waiting line names a unit that doesn't exist.
 
 A pull request names its unit on a line "Tatty-Unit: <identifier> <unit>
 r<revision>". For a feature whose folder has no identifier in its name,
-"Tatty-Unit: <project>/<folder> <unit> r<revision>" counts as well.
+"Tatty-Unit: <product>/<folder> <unit> r<revision>" counts as well.
 
 Everything is read from GitHub with gh, never from a local copy. plans-repo.sh
 says which plans repository is meant: the one checked out here whose name ends in
@@ -111,7 +111,7 @@ field() {
 		index($0, ENVIRON["F"]) == 1 && !found && !below {
 			$0 = substr($0, length(ENVIRON["F"]) + 1); gsub(/^[ \t]+|[ \t]+$/, ""); print; found = 1 }' "$2"
 }
-# read_plan <project>/<folder>: put its plan in $T/plan
+# read_plan <product>/<folder>: put its plan in $T/plan
 read_plan() {
 	raw "$1/${1#*/} - Tech Plan.md" >"$T/plan" 2>"$T/err" ||
 		die "can't read \"$1/${1#*/} - Tech Plan.md\" from main of $plans: $(cat "$T/err")"

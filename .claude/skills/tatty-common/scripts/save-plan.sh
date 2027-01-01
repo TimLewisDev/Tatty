@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# save-plan.sh: commit one feature's folder, or a project's ideas list, settings or
+# save-plan.sh: commit one feature's folder, or a product's ideas list, settings or
 # one design document, and push it to main of the plans repository it is checked out from.
 set -euo pipefail
 export LC_ALL=C
@@ -7,18 +7,18 @@ export LC_ALL=C
 usage() {
 	cat >&2 <<'EOF'
 usage: save-plan.sh "<feature folder>" "<message>"
-       save-plan.sh "<project>/Ideas.md" "<message>"
-       save-plan.sh "<project>/Settings.md" "<message>"
-       save-plan.sh "<project>/Design/<name>.md" "<message>"
+       save-plan.sh "<product>/Ideas.md" "<message>"
+       save-plan.sh "<product>/Settings.md" "<message>"
+       save-plan.sh "<product>/Design/<name>.md" "<message>"
        save-plan.sh --rename "<feature folder>" "<new folder name>" "<message>"
-       save-plan.sh --next-id "<project folder>" [<abbreviation>]
+       save-plan.sh --next-id "<product folder>" [<abbreviation>]
 
-The folder is <project>/<feature>/ in a checkout of the plans repository that
+The folder is <product>/<feature>/ in a checkout of the plans repository that
 is on main. It holds "<feature> - Tech Plan.md", whose Status line must start
 with Draft, Signed off, Shipped or Dropped.
 
 A feature has an identifier such as ABC-4: two to five capital letters that
-belong to its project, and a number. It is on the plan's line "- **ID:** ABC-4"
+belong to its product, and a number. It is on the plan's line "- **ID:** ABC-4"
 and starts the folder's name: "ABC-4 Big map". A new folder must have one that
 is free. A folder that is on main without one can still be saved.
 
@@ -26,7 +26,7 @@ A plan also names its owner, by GitHub login, on the line "- **Owner:** <login>"
 under the ID line. Anything after the login is left alone. A new folder must have
 the line. A folder that is on main without one can still be saved and renamed.
 
-If the project's Settings.md on main turns the second approval on, a plan can only
+If the product's Settings.md on main turns the second approval on, a plan can only
 become Signed off with a line "- **Approved by:** ..." in its header, which
 approval.sh writes. A plan that is signed off on main already is saved without it.
 
@@ -34,17 +34,17 @@ A plan that becomes Signed off is checked first with plan-check.sh, and refused 
 the list of what it found. An approved version isn't: its thread runs the check before
 it asks for the approval, because a correction afterwards would need a new one.
 
-Commits only that folder, and the project's Ideas.md if it changed, and pushes
+Commits only that folder, and the product's Ideas.md if it changed, and pushes
 the commit to main. Settings.md and a design document are only saved by themselves.
-A design document is a Markdown file directly in the project's Design folder, and
+A design document is a Markdown file directly in the product's Design folder, and
 can be new. Other changed files stay as they are. If another thread saved first, the
 commit is moved on top of theirs and pushed again, up to three times. Ideas that both
 added or removed are settled line by line. Never forces a push.
 
---rename   moves the folder to a new name in the same project, with the files
+--rename   moves the folder to a new name in the same product, with the files
            and links that carry the old name, and saves it. To change the
            identifier, change the plan's ID line first.
---next-id  prints the project's next free identifier. A project that has none
+--next-id  prints the product's next free identifier. A product that has none
            yet needs the abbreviation.
 
 A save is refused if plans-repo.sh finds no plans repository here or more than one,
@@ -81,7 +81,7 @@ case "${1:-}" in
 		[ ! -f "$1" ] || mode=file ;;
 esac
 
-# Where the path is in the checkout. A project folder may not exist yet, and a file
+# Where the path is in the checkout. A product folder may not exist yet, and a file
 # is saved by itself, so those are found from the folder they are in.
 dir=$1 last=
 if [ $mode = file ] || { [ $mode = next ] && [ ! -d "$1" ]; }; then
@@ -92,10 +92,10 @@ top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || die "not in a Git 
 rel=$(git -C "$dir" rev-parse --show-prefix)
 rel=$rel$last
 rel=${rel%/}
-files="only <project>/Ideas.md, <project>/Settings.md and <project>/Design/<name>.md can be saved by themselves"
+files="only <product>/Ideas.md, <product>/Settings.md and <product>/Design/<name>.md can be saved by themselves"
 case "$mode $rel" in
 	*" .git" | *" .git/"*) die "not a folder for plans: $rel" ;;
-	next\ */* | "next ") die "not a <project> folder: ${rel:-the top of the checkout}" ;;
+	next\ */* | "next ") die "not a <product> folder: ${rel:-the top of the checkout}" ;;
 	next\ *) ;;
 	file\ *)
 		case "$rel" in
@@ -107,10 +107,10 @@ case "$mode $rel" in
 			*/Ideas.md | */Settings.md) ;;
 			*) die "$files, not $rel" ;;
 		esac ;;
-	save\ */Design/*) die "a project's Design folder has no folders in it: $rel. Of files, $files" ;;
-	*/*/*) die "not a <project>/<feature> folder: $rel" ;;
+	save\ */Design/*) die "a product's Design folder has no folders in it: $rel. Of files, $files" ;;
+	*/*/*) die "not a <product>/<feature> folder: $rel" ;;
 	*" "*/*) ;;
-	*) die "not a <project>/<feature> folder: ${rel:-the top of the checkout}" ;;
+	*) die "not a <product>/<feature> folder: ${rel:-the top of the checkout}" ;;
 esac
 project=${rel%%/*}
 ideas="$project/Ideas.md"
@@ -130,7 +130,7 @@ has_path() { g cat-file -e "$1:$2" 2>/dev/null; }
 
 ID='[A-Z]{2,5}-[1-9][0-9]*'
 # read_ids: list the identifiers on main in $T/ids, one line for each plan:
-# project<TAB>feature folder<TAB>identifier
+# product<TAB>feature folder<TAB>identifier
 read_ids() {
 	local rc=0
 	git -C "$top" grep -z --no-color --no-line-number --no-column -e '^- \*\*ID:\*\*' origin/main \
@@ -145,7 +145,7 @@ read_ids() {
 			print p[1] "\t" p[2] "\t" id
 		}' | grep -E "	$ID\$" >"$T/ids" || true
 }
-# next_id [<abbreviation>]: the project's next identifier. A project without
+# next_id [<abbreviation>]: the product's next identifier. A product without
 # identifiers gets <abbreviation>-1. Prints nothing if there is no answer.
 next_id() {
 	P=$project A=${1:-} awk -F '\t' '
@@ -157,14 +157,14 @@ next_id() {
 			else if (ENVIRON["A"] != "" && !used) print ENVIRON["A"] "-1"
 		}' "$T/ids"
 }
-# abbreviation_clash <abbreviation> [<folder>...]: say why this project can't
-# use the abbreviation, leaving out the named folders of the project
+# abbreviation_clash <abbreviation> [<folder>...]: say why this product can't
+# use the abbreviation, leaving out the named folders of the product
 abbreviation_clash() {
 	P=$project A=$1 X=${2:-} Y=${3:-} awk -F '\t' '
 		{ a = $3; sub(/-.*/, "", a) }
-		$1 != ENVIRON["P"] && a == ENVIRON["A"] { print "the project " $1 " already uses the abbreviation " a; exit }
+		$1 != ENVIRON["P"] && a == ENVIRON["A"] { print "the product " $1 " already uses the abbreviation " a; exit }
 		$1 == ENVIRON["P"] && a != ENVIRON["A"] && $1 "/" $2 != ENVIRON["X"] && $1 "/" $2 != ENVIRON["Y"] {
-			print "the project " $1 " uses the abbreviation " a ", not " ENVIRON["A"]; exit }' "$T/ids"
+			print "the product " $1 " uses the abbreviation " a ", not " ENVIRON["A"]; exit }' "$T/ids"
 }
 
 if [ $mode = next ]; then
@@ -284,7 +284,7 @@ signed_before() {
 	return 1
 }
 # check_approval: refuse a plan that would become signed off without the second
-# approval that the project asks for
+# approval that the product asks for
 check_approval() {
 	local setting settings="$project/Settings.md"
 	case "$status" in "Signed off"*) ;; *) return 0 ;; esac
@@ -294,7 +294,7 @@ check_approval() {
 	g show "origin/main:$settings" >"$T/settings" || die "can't read $settings on main"
 	setting=$(field "Second approval" "$T/settings")
 	case "$setting" in
-		"on · changed by "*) refuse "this project needs a second approval before a plan counts as signed off" ;;
+		"on · changed by "*) refuse "this product needs a second approval before a plan counts as signed off" ;;
 		"off · changed by "*) ;;
 		*) die "can't read the setting in $settings on main: ${setting:-it has no line for the second approval}" ;;
 	esac
@@ -325,7 +325,7 @@ check_main() {
 		refuse_id "another feature was saved as $rel first"
 	fi
 	if [[ $name =~ ^($ID)\  ]]; then name_id=${BASH_REMATCH[1]}; fi
-	# The project's Design folder is on main without being a feature
+	# The product's Design folder is on main without being a feature
 	if [ -z "$name_id" ] && ! has_path origin/main "$rel/$name - Tech Plan.md"; then
 		refuse_id "a new folder's name must start with the feature's identifier and a space, but is: $name"
 	fi

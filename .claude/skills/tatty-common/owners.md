@@ -1,8 +1,8 @@
 # Who decides about a plan
 
-The second approval, which a project can ask for, has its own page,
+The second approval, which a product can ask for, has its own page,
 [`second-approval.md`](second-approval.md). Read that only when
-`approval.sh setting "<project folder>"` prints `on`, or when the plan has a line
+`approval.sh setting "<product folder>"` prints `on`, or when the plan has a line
 **Waiting for approval** in its header.
 
 ## Who is speaking
@@ -101,7 +101,7 @@ that plan the feature, in the form of `templates/tech-plan.md`.
 - **Names and IDs come from this session's context,** such as the "project thread" link
   for pull requests. Never guess one. Without the thread's ID, leave out the second link,
   and without the project's, the line. If only the project's name is missing, use the
-  plan's project folder. Leave `[` and `]` out of a name.
+  plan's product folder. Leave `[` and `]` out of a name.
 - **Only a planning thread that works for the plan's owner writes it,** or whoever writes
   a new Owner line. It needs no question, revision or Change Log row, also in a signed-off
   plan.

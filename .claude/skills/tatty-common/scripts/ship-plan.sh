@@ -11,7 +11,7 @@ usage: ship-plan.sh list "<feature folder>"
        ship-plan.sh cut "<feature folder>" --what "<one sentence>"
                     [--docs "<link>"]... [--name "<new folder name>"]
 
-The folder is <project>/<feature>/ in a checkout of the plans repository. It
+The folder is <product>/<feature>/ in a checkout of the plans repository. It
 holds "<feature> - Tech Plan.md".
 
 list   writes "<feature> - Decisions.md" beside the plan: a row for every
@@ -257,9 +257,9 @@ top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || die "not in a Git 
 rel=$(git -C "$dir" rev-parse --show-prefix)$last
 rel=${rel%/}
 case "$rel" in
-	.git | .git/* | */*/* | /*) die "not a <project>/<feature> folder: $rel" ;;
+	.git | .git/* | */*/* | /*) die "not a <product>/<feature> folder: $rel" ;;
 	*/*) ;;
-	*) die "not a <project>/<feature> folder: ${rel:-the top of the checkout}" ;;
+	*) die "not a <product>/<feature> folder: ${rel:-the top of the checkout}" ;;
 esac
 case "$newname" in */* | . | .. | .git) die "not a folder name: $newname" ;; esac
 project=${rel%%/*} name=${rel#*/}
@@ -272,7 +272,7 @@ g() { git --literal-pathspecs -C "$top" "$@"; }
 
 g fetch -q origin '+refs/heads/main:refs/remotes/origin/main' || die "can't read main from origin"
 commit=$(g rev-parse origin/main)
-# main_plan <project>/<folder>: put its plan, as it is on main, in $T/plan
+# main_plan <product>/<folder>: put its plan, as it is on main, in $T/plan
 main_plan() { g show "$commit:$1/${1#*/} - Tech Plan.md" >"$T/plan" 2>/dev/null; }
 
 for f in "$new" "$rel"; do

@@ -1,9 +1,9 @@
 # The second approval
 
-Only for a project where `approval.sh setting "<project folder>"` prints `on`, or a
+Only for a product where `approval.sh setting "<product folder>"` prints `on`, or a
 plan with a line **Waiting for approval** in its header.
 
-A project can ask that someone other than the owner approves a plan before it
+A product can ask that someone other than the owner approves a plan before it
 counts. That person presses **Approve** on a pull request in the plans repository,
 because they can't see the owner's threads. Until then the finished version waits
 on a branch, and `main` keeps the draft, or the plan in force.
@@ -221,5 +221,5 @@ When they do:
 2. Write the new time on the version's Signed off by line, commit and push.
 3. Put it into effect, as above.
 
-This works only if the project turned the setting off. In a project without a
+This works only if the product turned the setting off. In a product without a
 `Settings.md` it never was on, and a version that waits there needs its approval.

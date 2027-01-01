@@ -12,7 +12,7 @@ own identifier: say so, and start it as `SKILL.md` says.
 
 Bring the plans checkout up to date first. Read the plan's header and Change Log, the
 entries the question touches, and the breakdown's **Work Units** table. If there is a
-breakdown, see where each unit stands: `units.sh "<project>/<Prefix>"`.
+breakdown, see where each unit stands: `units.sh "<product>/<Prefix>"`.
 
 If the plan already answers the question, nothing changes. Go to step 6 and say so,
 because the building thread waits until it hears either way.
@@ -29,7 +29,7 @@ because the building thread waits until it hears either way.
 A change that contradicts something agreed is settled first: show both, and ask which one
 gives way.
 
-**If `approval.sh setting "<plans checkout>/<project>"` prints `on`,** sort the change as
+**If `approval.sh setting "<plans checkout>/<product>"` prints `on`,** sort the change as
 "What needs it" in `<common>/second-approval.md` says, and tell the engineer in a sentence
 which kind it is and why. If it needs none, end its Change Log row with
 `No second approval: <reason>`. If it needs one, follow section 7. If another change to
@@ -54,7 +54,7 @@ every new path or behaviour in the code on the current base branch.
   by** line, and add `last amended <YYYY-MM-DD>` to the Status line.
 - Add a Change Log row that names the affected units: `| <N> | <date> | <what changed,
   and why>. Affects WU3, WU5 | <IDs> | <who asked, e.g. "question from WU3"> |`.
-- Something left for later is one line in `<project>/Ideas.md`, in the same save.
+- Something left for later is one line in `<product>/Ideas.md`, in the same save.
 
 If the answer opens another choice of the owner's, ask that too before you save. Run
 `features.sh check "<plan folder>"`: a clash that is new is asked and written down first,

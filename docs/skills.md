@@ -33,7 +33,7 @@ the rules, templates and scripts that the skills share. It is never run by itsel
 |---|---|
 | What gets built | Answers to one numbered list of questions at the start, each with a recommendation |
 | That the plan is right | Clear words about the whole plan, such as "sign off". "Looks fine" doesn't count. The same message lists the choices that are yours, and "sign off, but 2 is B" answers both |
-| That a plan may count, if the project asks for a second approval | Someone other than the owner presses **Approve** on GitHub |
+| That a plan may count, if the product asks for a second approval | Someone other than the owner presses **Approve** on GitHub |
 | That building may start | One go-ahead for all units, after you have seen them in plain words |
 | That a unit is good | Merging its pull request, or allowing automatic merging for those with nothing to check. A check you leave unticked is recorded as not done |
 | That no decision was lost | Merging the last pull request, which approves the list of where each decision lives now |
@@ -63,7 +63,7 @@ Otherwise the clash stays undecided for now. If the other feature belongs to som
 else, Claude gives you a sentence to pass on to them, and their answer settles it. Nobody
 can make another owner's feature wait.
 
-The second approval is off until someone turns it on for a project, so if you work
+The second approval is off until someone turns it on for a product, so if you work
 alone, nothing is added. [The second approval](#the-second-approval) says how it
 works.
 
@@ -124,7 +124,7 @@ recommendation was accepted as it was. The waiting took far longer than the work
 
 ### The second approval
 
-A project can ask that someone other than the owner approves a plan before it
+A product can ask that someone other than the owner approves a plan before it
 counts. [Set up a Claude project](project-setup.md#a-second-approval-for-plans) says
 how to turn it on, and what the approver does.
 
@@ -270,7 +270,7 @@ in the same way. So the tests have to pass before a merge.
 ## Changing the skills
 
 **Say each rule once, and keep it short.** A thread reads its rules before every piece of
-work, so length costs time and attention each time. A rule that only some projects or
+work, so length costs time and attention each time. A rule that only some products or
 moments need has a page of its own, which is read only then. What a script can check
 belongs in a script. The tests limit how many words each skill may load; shorten
 something before you raise a limit.
@@ -282,4 +282,4 @@ thread, which is stricter than `gawk`.
 with `mawk` on every pull request.
 
 This repository is public and the plans are not. No plan text and no private
-project's name goes into the code, tests, examples or pull requests here.
+product's name goes into the code, tests, examples or pull requests here.

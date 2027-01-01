@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# approval.sh: the second approval of a plan. Keeps a project's setting for it,
+# approval.sh: the second approval of a plan. Keeps a product's setting for it,
 # checks on GitHub whether an approval counts, and puts an approved version into
 # effect.
 set -euo pipefail
@@ -7,17 +7,17 @@ export LC_ALL=C
 
 usage() {
 	cat >&2 <<'EOT'
-usage: approval.sh setting "<project folder>"
-       approval.sh turn on|off "<project folder>"
+usage: approval.sh setting "<product folder>"
+       approval.sh turn on|off "<product folder>"
        approval.sh check "<feature folder>"
        approval.sh apply "<feature folder>" "<message>"
 
-The folder is <project>/ or <project>/<feature>/ in a checkout of the plans
+The folder is <product>/ or <product>/<feature>/ in a checkout of the plans
 repository.
 
-setting  prints on or off, as the setting is on main. A project that has none is
+setting  prints on or off, as the setting is on main. A product that has none is
          off. A setting that can't be read is an error, never off.
-turn     writes the setting to <project>/Settings.md, with who changed it and
+turn     writes the setting to <product>/Settings.md, with who changed it and
          when, and saves it with save-plan.sh. The checkout has to be on main. If
          the setting on main says so already, it prints that and saves nothing.
 check    prints where the version of the plan stands that waits for its approval.
@@ -55,7 +55,7 @@ the state. It takes the files that the version changes and leaves the others alo
 In the plan's header it removes the waiting line, makes a draft signed off, and says
 under "Signed off by" who approved:
 "- **Approved by:** <login>, <time>, revision <N>, [#<n>](<link>) at `<commit>`".
-Then it carries out .tt/<feature> - Plan/ideas.md on the project's Ideas.md, saves
+Then it carries out .tt/<feature> - Plan/ideas.md on the product's Ideas.md, saves
 with <message>, and closes the pull request. That file has one change on each line,
 "add: - <idea>" or "remove: - <idea>", and is deleted. If the save fails, everything
 is put back. If only the closing failed, the same command finishes it.
@@ -89,7 +89,7 @@ arg=${!#}
 [ $cmd != apply ] || arg=$2
 [ -n "$arg" ] || usage
 
-# Where the folder is in the checkout. A project may be on GitHub only, so its
+# Where the folder is in the checkout. A product may be on GitHub only, so its
 # folder is found from the one it is in.
 dir=$arg last=
 if [ ! -d "$arg" ]; then dir=$(dirname "$arg") last=$(basename "$arg"); fi
@@ -99,10 +99,10 @@ rel=$(git -C "$dir" rev-parse --show-prefix)$last
 rel=${rel%/}
 case "$cmd $rel" in
 	*" .git" | *" .git/"*) die "not a folder for plans: $rel" ;;
-	check\ */*/* | check\ */ | apply\ */*/* | apply\ */) die "not a <project>/<feature> folder: $rel" ;;
+	check\ */*/* | check\ */ | apply\ */*/* | apply\ */) die "not a <product>/<feature> folder: $rel" ;;
 	check\ */* | apply\ */*) ;;
-	check\ * | apply\ *) die "not a <project>/<feature> folder: ${rel:-the top of the checkout}" ;;
-	*/* | *" ") die "not a <project> folder: ${rel:-the top of the checkout}" ;;
+	check\ * | apply\ *) die "not a <product>/<feature> folder: ${rel:-the top of the checkout}" ;;
+	*/* | *" ") die "not a <product> folder: ${rel:-the top of the checkout}" ;;
 esac
 # Folder names are taken literally, so a * or [ in one matches only itself.
 g() { git --literal-pathspecs -C "$top" "$@"; }
@@ -303,7 +303,7 @@ if [ $cmd = check ]; then check; fi
 project=${rel%%/*}
 settings="$project/Settings.md"
 # read_setting: set setting to on or off, and changed to when that was last
-# changed, which is empty for a project that never had the setting
+# changed, which is empty for a product that never had the setting
 read_setting() {
 	local line
 	setting=off changed=

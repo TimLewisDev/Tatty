@@ -54,4 +54,4 @@ Rules:
   as the engineer's checks.
 - **Leave out "Worth knowing" and "Documentation"** if there is nothing to say.
 - **Use plain words, not planning codes.** If the repository is public, reword
-  the checks instead of copying them, and name no private project or feature.
+  the checks instead of copying them, and name no private product or feature.

@@ -18,7 +18,7 @@ Bring the plans checkout up to date first (`SKILL.md`, **The plans checkout**).
 If the feature has a breakdown, see where each unit stands:
 
 ```
-bash "<common>/scripts/units.sh" "<project>/<Prefix>"
+bash "<common>/scripts/units.sh" "<product>/<Prefix>"
 ```
 
 Without one nothing was built, so skip what is about units and pull requests below. Then
@@ -59,7 +59,7 @@ Then end the turn. A clear yes drops it. If a yes comes without a reason, record
    `- **Status:** Dropped <YYYY-MM-DD> · **Reason:** <reason>`.
    If the header has a line **Waiting for approval**, note the number of its pull
    request, and remove the line.
-2. Unless they said no, add the idea to `<project>/Ideas.md` as one line, if it
+2. Unless they said no, add the idea to `<product>/Ideas.md` as one line, if it
    isn't there already.
 3. Save both together: `save-plan.sh "<plan folder>" "<Feature>: dropped"`.
 

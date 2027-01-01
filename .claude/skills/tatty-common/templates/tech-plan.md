@@ -30,7 +30,7 @@ While the plan is a draft, its header has this Status line, these lines under it
 - **The section headings** below are there from the first save too, empty. **In short**
   holds only `_(written at sign-off)_` until then.
 
-If the project asks for a second approval, these lines can be in the header too.
+If the product asks for a second approval, these lines can be in the header too.
 `second-approval.md` says how each gets there.
 
 ```markdown
@@ -59,7 +59,7 @@ The signed-off plan:
 - **Owner:** <login>
 - **Signed off by:** <login>, <YYYY-MM-DDTHH:MM:SSZ>
 - **Idea:** <the line taken off the ideas list; omit if there was none>
-- **Tech Proposals:** <link> · **Ideas left for later:** <link to the project's Ideas.md; omit if this plan added none>
+- **Tech Proposals:** <link> · **Ideas left for later:** <link to the product's Ideas.md; omit if this plan added none>
 - **Challenges:** <link>
 - **Ticket:** <issue key; omit this line if there isn't one>
 - **Repository:** `<owner>/<name>`
