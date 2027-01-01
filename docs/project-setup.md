@@ -5,49 +5,72 @@ unit in its own thread. Every unit arrives as one pull request, and nothing is
 finished until you merge it, unless you allow [automatic merging](#automatic-merging).
 You can do your part from a phone or a computer.
 
-Setting up takes two steps, and only the second again for each further project. Nothing
-has to be installed.
+- **To start with a product,** follow the steps below. Steps 1 and 3 are needed again for
+  each further product, step 2 only once.
+- **To join a product that others already plan with Tatty,** go to [Join a team](#join-a-team).
 
-## 1. Have three repositories on GitHub
+Nothing has to be installed on your computer.
+
+## 1. Have two repositories on GitHub
+
+Each product has its own two:
 
 | Repository | What it is for |
 |---|---|
-| `Tatty` | The skills that Claude follows. Threads only read it |
-| `tatty-plans` | Your plans. Make it private, and give it a `main` branch by adding a README |
-| The one being built, such as `acme/recipe-app` | Where the pull requests are opened |
+| The code, such as `acme/recipe-app` | Where the pull requests are opened, and where the documentation of what is built goes |
+| The plans, such as `acme/recipe-app-plans` | The product's plans. Its name has to end in `-plans`, which is how Claude finds it |
 
-`Tatty` and `tatty-plans` must belong to the same GitHub account, because the
-skills look for the plans beside `Tatty`.
+Make the plans repository private. Create both with a README, because that gives them a
+`main` branch. They can belong to any account or organization.
 
-- **To start a Tatty of your own:** if the `Tatty` you are reading belongs to
-  someone else, fork it and use your fork.
-- **To join a team that already uses Tatty:** don't fork. Use the team's own
-  `Tatty` and `tatty-plans`, because a fork would look for the plans in your
-  account and never show you the team's. Ask for write access to `tatty-plans`,
-  which your threads save plans to. Then follow step 2 with a Claude
-  project of your own.
+**The access that is needed:**
 
-Claude needs access to all three. Connect your GitHub account to Claude, and
-install the [Claude GitHub App](https://github.com/apps/claude) on them.
-[Set up GitHub access](https://code.claude.com/docs/en/claude-projects#set-up-github-access)
-has the steps.
+- **You, and everybody who joins,** need write access to both. Everyone who can read the
+  plans repository sees every plan in it, so products that not everybody may see need a
+  plans repository each.
+- **Claude** needs its GitHub App on both. Connect your GitHub account to Claude, and install
+  the [Claude GitHub App](https://github.com/apps/claude) on them. In an organization, an
+  owner has to do or approve that.
+  [Set up GitHub access](https://code.claude.com/docs/en/claude-projects#set-up-github-access)
+  has the steps.
+- **Tatty's own repository** is public. Nobody needs access to it or a copy of it.
 
-## 2. Set up a Claude project
+If you have designs or a description of what the product is meant to be, they can go into the
+product's [`Design/` folder](plan-files.md#design-documents) in the plans repository, where
+Claude reads them when it plans.
 
-Create a project at [claude.ai/code](https://claude.ai/code), under **Projects**. Then
-paste this into its chat, with your own names in the first line:
+## 2. Add Tatty's skills to your Claude account
+
+The skills that Claude follows are a plugin. Each person adds it once, for all their
+projects:
+
+1. On claude.ai, open [**Customize > Plugins**](https://claude.ai/customize/plugins).
+2. Choose **Add > Add marketplace**, and enter `TimLewisDev/Tatty`.
+3. Select the plugin `tatty` that now appears, and then **Add**.
+4. Turn on **Sync automatically** for the marketplace, so that newer versions of the skills
+   reach you by themselves.
+
+On a Team or Enterprise plan, an Owner decides whether members can add plugins of their own.
+If you can't, ask them to allow it.
+
+## 3. Set up a Claude project
+
+Create a project at [claude.ai/code](https://claude.ai/code), under **Projects**, with
+**New project**. Then paste this into its chat, with your own two repositories in the first
+line:
 
 ```text
-Add the repositories acme/Tatty, acme/tatty-plans and acme/recipe-app to this project. Then set the project instructions to exactly the text below.
+Add the repositories acme/recipe-app and acme/recipe-app-plans to this project. Then set the project instructions to exactly the text below.
 
-Features are planned and built with the skills in the Tatty repository. Start and pass on what its threads ask for, within these rules:
+Features are planned and built with Tatty's skills. The plans are in the plans repository, whose name ends in -plans. Start and pass on what its threads ask for, within these rules:
 
+- The code says how things work today, and then the documentation beside it. A plan only says what should change next, and a shipped or dropped plan is history.
 - Plan or drop a feature: one thread with /tatty-plan <product>/<feature>. Overview: /tatty-overview <product> in a thread.
-- Build only when the breakdown in tatty-plans has a dated Go-ahead line. It covers every unit, so don't ask me again. One thread for each ready unit, side by side and named after it, with /tatty-build <product>/<feature> <unit>. Never a second thread for the same unit.
+- Build only when the breakdown in the plans repository has a dated Go-ahead line. It covers every unit, so don't ask me again. One thread for each ready unit, side by side and named after it, with /tatty-build <product>/<feature> <unit>. Never a second thread for the same unit.
 - "Continue", from me or another of my projects: run /tatty-build <product>/<feature> in a thread, then start the units it lists.
 - If those units belong to a feature that is built in another of my projects, send that project the message the thread gives you instead.
 - Questions go to the planning thread, and so does my answer, with my message attached. Don't answer for me.
-- Threads may push plans to the main branch of tatty-plans, using the Tatty skills' save script. Everywhere else, a thread pushes only to its own branch.
+- Threads may push plans to the main branch of the plans repository, using Tatty's save script. Everywhere else, a thread pushes only to its own branch.
 - Never merge a pull request or turn on automatic merging. I merge, and that is my approval.
 ```
 
@@ -55,18 +78,53 @@ Claude may ask you to confirm. If it can't do either part, do it yourself: the
 repositories are in **Project settings > Environment**, and the instructions, which are
 everything after the first paragraph, in **Project settings > General**.
 
-Every cloud thread started after that loads the skills from `Tatty` by itself and follows
-the instructions. Threads that are already running don't.
+Keep only one repository whose name ends in `-plans` in a project. With several, Claude
+can't tell which one is meant, and saves nothing.
 
-**If you set up a project with an earlier version of this text,** it goes on working. Only
-the part about another of your projects is new. Without it, say "continue" in the other
-project yourself.
+Every cloud thread started after that has the skills and follows the instructions. Threads
+that are already running don't.
+
+To see the plans on your PC or phone, [get Tatty's app](../README.md#get-the-desktop-app) and
+[add the product](desktop-app.md#products) there. Each person does that on each of their
+devices.
+
+**If you set up a project with an earlier version of this text,** it goes on working. The
+earliest one lacks the part about another of your projects. Without it, say "continue" in
+the other project yourself.
+
+## Join a team
+
+Whoever joins works in a Claude project of their own, with the same two repositories:
+
+1. Ask for write access to the product's code repository and its plans repository. Connect
+   your GitHub account to Claude, as in
+   [Set up GitHub access](https://code.claude.com/docs/en/claude-projects#set-up-github-access).
+   The Claude GitHub App is usually on both repositories already.
+2. [Add Tatty's skills](#2-add-tattys-skills-to-your-claude-account) to your Claude account.
+3. [Set up a Claude project](#3-set-up-a-claude-project) with the same two repositories and
+   the same text.
+4. If you want the app, [add the product](desktop-app.md#products) in it.
+
+You then see the same plans as everybody else, and what you plan is saved beside them. Each
+plan has [an owner](skills.md#what-you-decide), who decides about it. If a thread of yours has
+a question about a teammate's plan, it names the owner, and you pass the question on. After
+a merge that frees one of your units, say "continue" in your project's chat.
+
+## Work on Tatty itself
+
+This is only for people who change Tatty. Their project has the repository `Tatty` and its
+plans repository, `tatty-plans`, and the same text. It doesn't need the plugin, because
+threads load the skills from the `Tatty` repository. If both are there,
+[the repository's own count](skills.md#how-the-skills-reach-a-thread).
+
+## Working in projects
 
 ### One project or several
 
 The plans on GitHub are what your projects have in common. A Claude project is only a
-place to work, so have as many as suit you, for the same codebase too. Each sees every
-plan, and Tatty warns about clashes and starts waiting units across all of them.
+place to work, so have as many as suit you, for the same product too. Each project of a
+product sees every plan of it, and Tatty warns about clashes and starts waiting units across
+all of them.
 
 - **Give a feature its own project** if it is large, runs for weeks, or needs notes and
   instructions of its own. Archive the project once the feature has shipped.
@@ -83,8 +141,7 @@ Then paste the message into that project's chat. If the app doesn't offer the pr
 example because it is new and no unfinished plan names it yet, write there yourself, with the
 feature's identifier: `/tatty-plan ABC-4, move it here`. Claude carries on where the feature
 stands, and from then on its units and their questions belong to that project. You stay the
-plan's owner. The other project needs the same `tatty-plans` repository, and the one being
-built.
+plan's owner. The other project needs the same plans repository, and the one being built.
 
 A feature can't move while one of its units has an open pull request, or while a version of
 its plan waits for a second approval. The app then offers only the feature's own project
@@ -124,14 +181,14 @@ that can't merge by itself waits for you as before.
    Claude sends a message there, and asks you the first time whether it may. If it can't,
    or the feature is a teammate's, "continue" has to be said there.
 5. The feature's last pull request has a box for the list of decisions. The list
-   is in `tatty-plans`, and shows where each decision in the plan lives now.
+   is in the plans repository, and shows where each decision in the plan lives now.
    Merging approves the list, also if you leave the box unticked.
 6. After that merge, the feature has shipped. Its plan is cut to a short record
    that links to the full plan in Git history, and you get both links. From then
    on, the code and its documentation say how the feature works.
 
-You see the identifier in the name of the feature's folder in `tatty-plans`, in
-the desktop app, and on the `Tatty-Unit:` line of its pull requests. You can use
+You see the identifier in the name of the feature's folder in the plans repository, in
+Tatty's app, and on the `Tatty-Unit:` line of its pull requests. You can use
 it wherever you would use the feature's name.
 
 To see how everything stands, ask in the project's chat for an overview of all
@@ -144,7 +201,7 @@ what is merged and what is open, and are asked once. What was merged stays, the
 open pull requests are closed, and the plan is cut to a record too.
 
 Ideas for later are kept in one list for each product, `Ideas.md` in its folder in
-`tatty-plans`.
+the plans repository.
 
 If a thread meets something that the plan doesn't settle and that is
 [yours to decide](skills.md#what-claude-settles-itself), it stops and asks you in that
@@ -154,8 +211,7 @@ pull request.
 ## A second approval for plans
 
 In a team, a product can ask that someone other than the plan's owner approves a plan
-before it counts. It is off until you ask for it, for each product in `tatty-plans`
-by itself.
+before it counts. It is off until you ask for it, for each product by itself.
 
 **To turn it on,** write in the project's chat or in one of its threads: "Turn on the
 second approval for Recipe app." Turn it off in the same way. Either counts from the
@@ -165,8 +221,8 @@ a plan that waits for its approval keeps waiting.
 **When you sign off a plan,** Claude asks who should approve it. Give their GitHub
 login, and GitHub notifies them. Without one you get a link to pass on.
 
-**The approver** needs a GitHub account with write access to `tatty-plans`, and no
-Tatty or Claude project of their own. They:
+**The approver** needs a GitHub account with write access to the plans repository,
+and no Tatty or Claude project of their own. They:
 
 1. Open the link, and read the plan that the description links to.
 2. Open **Files changed**, then **Review changes**, and choose **Approve**. A comment
@@ -184,10 +240,15 @@ need it, and what it doesn't protect against.
 
 ## If something doesn't work
 
-- **A thread doesn't know a `/tatty-…` skill:** check that `Tatty` is in the
-  project's repositories, then start a new thread. Threads that were already
-  running don't pick it up.
-- **A thread asks whether it may save a plan:** the instructions from step 2 are
+- **A thread doesn't know a `/tatty-…` skill:** the plugin is missing from your
+  Claude account, or the thread is older than it. Check that `tatty` is in the list under
+  **Customize > Plugins** and turned on, then start a new thread.
+- **"There is no plans repository in this Claude project":** add it under **Project settings >
+  Environment**. Its name has to end in `-plans`. Then start a new thread.
+- **"There is more than one plans repository":** the message names them. Take all but this
+  product's out of the project, and start a new thread. A second product needs a project of
+  its own.
+- **A thread asks whether it may save a plan:** the instructions from step 3 are
   missing, or the thread started before you saved them.
 - **A sign-off can't be saved:** a check found a fault in the plan. The thread corrects it
   and saves again, and asks you only if that needs a decision.
