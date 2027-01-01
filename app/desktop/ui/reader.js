@@ -14,7 +14,7 @@
  *   and `below` is how far it is scrolled past. Without `at`, that is from the
  *   start. `under` is the name of the heading above it;
  * - `over` is what is open on top: "sections" for the list of sections, "hand-over"
- *   for handing the feature over, or else a code, which always starts with a capital
+ *   for handing the feature over, "product" for the form for a product, or else a code, which always starts with a capital
  *   or a sign;
  * - `beneath` is the `steps` of the document under that.
  */
@@ -486,7 +486,7 @@ function leaveOver() {
 /** The dialog that shows what is open on top. */
 function dialogFor(over) {
   if (!over) return null;
-  return { sections, "hand-over": handOver }[over] ?? panel;
+  return { sections, "hand-over": handOver, product: productForm }[over] ?? panel;
 }
 
 /** Shows what the current entry of the history says. */
@@ -497,9 +497,11 @@ function showEntry() {
   startOver = null;
   const entry = history.state;
   const over = dialogFor(entry?.over);
-  for (const dialog of [sections, panel, handOver]) {
+  for (const dialog of [sections, panel, handOver, productForm]) {
     if (dialog !== over) dialog.close();
   }
+  // Only its button opens the form, so that it never comes back with old entries.
+  if (over === productForm && !productForm.open) return leaveOver();
   if (!entry?.feature) {
     closeReader();
   } else if (
@@ -593,6 +595,8 @@ function showOpened(place) {
     if (!claude) return leaveOver();
     drawHandOver(claude);
     if (!handOver.open) handOver.showModal();
+  } else if (entry.over === "product") {
+    // The form doesn't depend on the feature.
   } else if (entry.over) {
     const definition = codes[entry.over];
     // After an update, nothing may explain the code any more.
@@ -671,6 +675,16 @@ function returnToList(reason) {
   if (history.state.steps) history.go(-history.state.steps);
 }
 
+/** Goes back to the list, past everything that is open, and waits until it is there. */
+function backToList(reason) {
+  if (!history.state.steps) return Promise.resolve();
+  const there = new Promise((resolve) => {
+    window.addEventListener("popstate", resolve, { once: true });
+  });
+  returnToList(reason);
+  return there;
+}
+
 /** Reads the open feature again. For when the plans may have changed. */
 function readAgain() {
   if (opened) opened.outdated = true;
@@ -706,3 +720,7 @@ byId("copy-and-open").addEventListener("click", copyAndOpen);
 sections.addEventListener("close", leaveOver);
 panel.addEventListener("close", leaveOver);
 handOver.addEventListener("close", leaveOver);
+productForm.addEventListener("close", () => {
+  // It can be open again by now, after a product was removed.
+  if (!productForm.open) leaveOver();
+});

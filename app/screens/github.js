@@ -103,13 +103,15 @@ function keepOnlyBoat(plans) {
 }
 
 /** The repository with the plans of another product. */
-const OTHER_PLANS = "sam/tatty-plans";
+const OTHER_PLANS = "sam/boat-trip-plans";
 
 /**
  * Starts it. What it answers depends on these, which can be changed at any time:
  * - `approved`: the code has been entered;
- * - `plans`: the repositories with plans that Tatty may read. `sam/tatty-plans` holds
+ * - `plans`: the repositories with plans that Tatty may read. `sam/boat-trip-plans` holds
  *   another product's, and every other one the made-up plans;
+ * - `code`: the other repositories that were chosen for Tatty. Besides them, it can read
+ *   `acme/garden`, which is public;
  * - `moved`: the plans have a newer commit, in which GDN-1 has moved to another project;
  * - `offline`: no request gets an answer;
  * - `build`: the build of the app that is published, or `null` if none is;
@@ -117,18 +119,21 @@ const OTHER_PLANS = "sam/tatty-plans";
  * - `plansHeld`: every answer about plans waits for this;
  * - `held`: the download of the app waits for this.
  *
- * It counts in `looks` and `downloads` how often it was asked for a new version.
+ * `writes` names each request that could change something on GitHub, apart from the
+ * sign-in. It counts in `looks` and `downloads` how often it was asked for a new version.
  */
 async function startGitHub() {
   const github = {
     approved: false,
     plans: [],
+    code: [],
     moved: false,
     offline: false,
     build: null,
     broken: false,
     plansHeld: null,
     held: null,
+    writes: [],
     looks: 0,
     downloads: 0,
   };
@@ -153,13 +158,10 @@ async function startGitHub() {
     }
     if (pathname === "/user") return { id: 1 };
     if (pathname === "/user/installations") {
-      return { installations: github.plans.length ? [{ id: 1 }] : [] };
+      return { installations: github.plans.length + github.code.length ? [{ id: 1 }] : [] };
     }
     if (pathname === "/user/installations/1/repositories") {
-      const repositories = github.plans.map((name) => ({
-        name: name.split("/")[1],
-        full_name: name,
-      }));
+      const repositories = [...github.plans, ...github.code].map((name) => ({ full_name: name }));
       return { repositories };
     }
     const plans = pathname.match(/^\/repos\/([^/]+\/[^/]+)\/(commits\/main$|tarball\/)/);
@@ -170,6 +172,8 @@ async function startGitHub() {
       if (asked === "commits/main") return (other ? "c" : github.moved ? "b" : "a").repeat(40);
       return archive(other ? keepOnlyBoat : github.moved ? moveSeedList : () => {});
     }
+    const named = pathname.match(/^\/repos\/([^/]+\/[^/]+)$/)?.[1];
+    if (named) return [...github.code, "acme/garden"].includes(named) ? {} : null;
     if (garden === "pulls") return searchParams.get("page") === "1" ? PULLS.map(pull) : [];
     const one = garden?.match(/^pulls\/(\d+)$/);
     if (one) return pull(PULLS[one[1] - 1], one[1] - 1);
@@ -185,7 +189,10 @@ async function startGitHub() {
       github.downloads++;
       await github.held;
     }
-    if (request.url.includes("/tatty-plans/")) await github.plansHeld;
+    if (request.method !== "GET" && !request.url.startsWith("/login/")) {
+      github.writes.push(`${request.method} ${request.url}`);
+    }
+    if (/^\/repos\/[^/]+\/[^/]+-plans\//.test(request.url)) await github.plansHeld;
     if (github.offline) return request.socket.destroy();
     const body = answer(request.url);
     if (body === null) response.statusCode = 404;

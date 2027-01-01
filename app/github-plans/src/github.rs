@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use ureq::http::{Response, StatusCode};
 use ureq::{Agent, Body};
 
-use crate::{Addresses, Problem, PLANS_ENDING};
+use crate::{Addresses, Problem};
 
 /// How long GitHub may take for each step of a request, and between two parts
 /// of a download. A slow download that keeps moving goes on.
@@ -149,19 +149,18 @@ impl GitHub {
         Ok(account.id)
     }
 
-    /// Every plans repository that Tatty may read, as "owner/name".
-    pub fn plans_repositories(&self, keys: &Keys) -> Result<Vec<String>, Problem> {
+    /// Fails if Tatty can't read this repository. A public one needs no access.
+    pub fn check_access(&self, keys: &Keys, repository: &str) -> Result<(), Problem> {
+        readable(self.get(keys, &format!("/repos/{repository}"), JSON)?)?;
+        Ok(())
+    }
+
+    /// Every repository that was chosen for Tatty, as "owner/name".
+    pub fn chosen_repositories(&self, keys: &Keys) -> Result<Vec<String>, Problem> {
         let mut found = Vec::new();
         for installation in every_page(|page| self.installations(keys, page))? {
             let repositories = every_page(|page| self.repositories(keys, installation.id, page))?;
-            found.extend(
-                repositories
-                    .into_iter()
-                    .filter(|repository| {
-                        repository.name.to_ascii_lowercase().ends_with(PLANS_ENDING)
-                    })
-                    .map(|repository| repository.full_name),
-            );
+            found.extend(repositories.into_iter().map(|one| one.full_name));
         }
         found.sort();
         found.dedup();
@@ -421,7 +420,6 @@ pub(crate) struct Installation {
 
 #[derive(Deserialize)]
 pub(crate) struct Repository {
-    pub name: String,
     pub full_name: String,
 }
 
@@ -939,10 +937,7 @@ mod tests {
     fn repositories<'a>(names: impl IntoIterator<Item = &'a str>) -> Reply {
         let repositories: Vec<_> = names
             .into_iter()
-            .map(|full| {
-                let name = full.split_once('/').unwrap().1;
-                serde_json::json!({"name": name, "full_name": full})
-            })
+            .map(|full| serde_json::json!({ "full_name": full }))
             .collect();
         Reply::ok(serde_json::json!({"repositories": repositories}).to_string())
     }
@@ -954,21 +949,17 @@ mod tests {
 
         server.prepare(Reply::ok(r#"{"installations": [{"id": 1}, {"id": 2}]}"#));
         let mut full_page = vec!["someone/garden"; 99];
-        full_page.push("someone/recipe-app-plans");
+        full_page.push("someone/tatty-plans");
         server.prepare(repositories(full_page));
-        server.prepare(repositories(["someone/Tatty-Plans", "someone/kitchen"]));
-        server.prepare(repositories([
-            "a-club/garden-plans",
-            "someone/plans-old",
-            "someone/plans",
-            "someone/Tatty-Plans",
-        ]));
+        server.prepare(repositories(["someone/kitchen"]));
+        server.prepare(repositories(["a-club/shed", "someone/tatty-plans"]));
         assert_eq!(
-            github.plans_repositories(&keys()).unwrap(),
+            github.chosen_repositories(&keys()).unwrap(),
             [
-                "a-club/garden-plans",
-                "someone/Tatty-Plans",
-                "someone/recipe-app-plans"
+                "a-club/shed",
+                "someone/garden",
+                "someone/kitchen",
+                "someone/tatty-plans"
             ]
         );
         let paths: Vec<_> = server.requests().into_iter().map(|r| r.path).collect();
@@ -990,7 +981,7 @@ mod tests {
         for _ in 0..100 {
             server.prepare(repositories([]));
         }
-        assert!(github.plans_repositories(&keys()).unwrap().is_empty());
+        assert!(github.chosen_repositories(&keys()).unwrap().is_empty());
         assert_eq!(
             server.requests()[1].path,
             "/user/installations?per_page=100&page=2"
@@ -1113,7 +1104,7 @@ mod tests {
         assert!(github.account(&keys()).is_ok());
         server.prepare(Reply::ok(r#"{"installations": [{"id": 1}]}"#));
         server.prepare(repositories(["someone/tatty-plans"]));
-        assert!(github.plans_repositories(&keys()).is_ok());
+        assert!(github.chosen_repositories(&keys()).is_ok());
         server.prepare(Reply::ok("0".repeat(40)));
         assert!(github.newest_commit(&keys(), "someone/tatty-plans").is_ok());
         server.prepare(Reply::ok("the plans"));

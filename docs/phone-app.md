@@ -15,14 +15,14 @@ larger. It can [update itself](#updating-it), which the app for Windows can't.
 
 **It gets the plans when you come back to it,** and not only when it opens or when you
 press **Refresh**. It gets none when nobody is signed in, while something else is
-under way, or while it waits for the code or for access, because those waits go on by
-themselves. If you had a feature open, you keep your place in it. It also
+under way, or while it waits for the code, because that wait goes on by
+itself. If you had a feature open, you keep your place in it. It also
 [looks for a newer version](#updating-it) of itself then, signed in or not.
 
-**To see the plans of another product,** press **Switch plans**, as
-[on a PC](desktop-app.md#switching-between-plans). An open feature covers the button, so go
-back to the list first. Coming back to the app while you choose leaves the choice open, and
-gets no plans.
+**To see [another product](desktop-app.md#products),** go back to the list first, because an
+open feature covers **Switch product**. Android's own Back also closes the form for a
+product. Coming back to the app looks for repositories again while the form for a new
+product is open, so you don't have to press **Check again**.
 
 **Android sometimes closes an app in the background.** Tatty then starts with the list
 again. If that happens while you sign in, press **Sign in** again and use the new
@@ -89,8 +89,9 @@ that somebody built by hand never looks for a newer one.
 ## What is kept on the phone
 
 - **The sign-in** is encrypted with a key that the Android Keystore holds.
-- **The copy of the plans** is in the app's own storage, which other apps can't read.
-- **What Tatty knows about the pull requests** of your features is beside it: their
+- **Your products and the copy of the plans** are in the app's own storage, which other apps
+  can't read.
+- **What Tatty knows about the pull requests** of your features is beside them: their
   state, checks, unticked boxes and links to Claude's threads, but not their descriptions
   or any code.
 - **The last update that it downloaded** is in the app's cache, until the next one.

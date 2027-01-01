@@ -10,10 +10,12 @@ mod copy;
 mod github;
 mod new_version;
 mod plans;
+mod products;
 mod pulls;
 
 pub use new_version::{App, Download, NewVersion, NewVersions};
-pub use plans::{CodeToEnter, Plans, Shown, SignIn, Updated};
+pub use plans::{CodeToEnter, Linkable, Plans, Shown, SignIn, Updated};
+pub use products::{suggested_name, Product, ProductProblem};
 pub use pulls::RepositoryProblem;
 
 /// Tatty's registration on GitHub. Both values are public.

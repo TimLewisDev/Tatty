@@ -7,6 +7,7 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const path = require("node:path");
 const { build, startTatty, DEVICES } = require("./tatty.js");
 
 /** Goes through an update of the app, from the list. */
@@ -143,117 +144,309 @@ async function walkClaude({ page, github, opened, picture }, device) {
   await leadsTo(button("Open planning thread"), `${claude}/chan_shed?thread=cmsg_seeds`);
 }
 
-/** Changes to another product's plans and back, from the list. */
-async function walkSwitch({ page, github, opened, picture }, device) {
-  const button = (name) => page.getByRole("button", { name, exact: true });
-  const says = (text) => page.locator("#message").getByText(text, { exact: true }).waitFor();
-  const project = (name) => page.locator("#projects").getByRole("heading", { name, exact: true });
-  const shows = (name) => page.locator("#plans-name").getByText(name, { exact: true }).waitFor();
-  const [ours, other] = github.plans;
+const GARDEN = ["GDN-3 Frost warning for every bed in the garden", "GDN-1 Seed list"];
 
-  await shows(ours);
-  await button("Switch plans").click();
-  await says("Choose the plans to show.");
-  assert.equal(await button(ours).count(), 0);
+/** What the steps about products share. */
+function products({ page }) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const form = page.locator("#product-form");
+  return {
+    button,
+    form,
+    field: (name) => form.getByLabel(name, { exact: true }),
+    says: (text) => page.locator("#message").getByText(text, { exact: true }).waitFor(),
+    formSays: (text) => page.locator("#form-message").getByText(text, { exact: true }).waitFor(),
+    /** The header names this product, and the list has its features and no others. */
+    async shows(name, linked) {
+      await page.locator("#product-name").getByText(name, { exact: true }).waitFor();
+      assert.equal(await page.locator("#linked").textContent(), linked);
+      const features = await page.locator("#projects button span:first-child").allTextContents();
+      const garden = linked.startsWith("acme/garden-plans");
+      assert.equal(features.includes("BOA-1 Packing list"), !garden);
+      for (const feature of GARDEN) assert.equal(features.includes(feature), garden);
+      if (!garden) assert.equal(features.length, 1);
+    },
+    /** Nothing is listed while no product is shown. */
+    async showsNone() {
+      assert.equal(await page.locator("#product-name").textContent(), "Tatty");
+      assert.equal(await page.locator("#projects button").count(), 0);
+    },
+  };
+}
+
+const OURS = "acme/garden-plans · acme/garden";
+const OTHER = "sam/boat-trip-plans · sam/boat-trip";
+
+/** Adds the first product, after signing in. */
+async function walkFirstProduct(tatty) {
+  const { page, github, opened, picture } = tatty;
+  const { button, form, field, formSays, shows, showsNone } = products(tatty);
+  const nothing =
+    "Tatty can't see a plans repository that you haven't added yet. Its name has to end in " +
+    "-\u2060plans. Give Tatty access to it on GitHub.";
+  await formSays(nothing);
+  await showsNone();
+  await picture("no-access");
+  const pages = opened.length;
+  await button("Give access on GitHub").click();
+  await until(() => opened.length > pages);
+  assert.ok(opened.at(-1).endsWith("/installations/new"), opened.at(-1));
+
+  // Only one, and still nothing is linked by itself.
+  github.plans = ["acme/garden-plans"];
+  github.code = ["acme/shed"];
+  await button("Check again").click();
+  await field("Plans repository").waitFor();
+  assert.ok(await button("Add").isDisabled());
+  await showsNone();
+  await picture("add-product");
+
+  // Closed, it can be opened again. As a phone's own Back does.
+  await page.goBack();
+  await form.waitFor({ state: "hidden" });
+  await page.getByText("Add your first product to see its plans.").waitFor();
+  await button("Add product").click();
+
+  // What the form fills in can be changed.
+  await field("Plans repository").selectOption("acme/garden-plans");
+  assert.equal(await field("Name").inputValue(), "Garden");
+  assert.equal(await field("Code repository").inputValue(), "");
+  assert.ok(await button("Add").isDisabled());
+  await field("Code repository").selectOption({ label: "Another one…" });
+  await field("Another code repository").fill("acme/garden");
+  await field("Name").fill("Our garden");
+  await picture("add-product-filled");
+  await showsNone();
+  await button("Add").click();
+  await form.waitFor({ state: "hidden" });
+  await shows("Our garden", OURS);
+}
+
+/** Adds a second product, fails to, changes one and removes it, from the list. */
+async function walkProducts(tatty) {
+  const { page, github, picture } = tatty;
+  const { button, form, field, says, formSays, shows } = products(tatty);
+
+  // There is no other one.
+  await button("Switch product").click();
+  await says("Choose a product.");
+  await button("Edit Our garden").waitFor();
+  assert.equal(await page.locator("#others button").count(), 0);
+  await picture("only-product");
+  await button("Cancel").click();
+  await shows("Our garden", OURS);
+
+  // One more that Tatty may read is no product yet.
+  github.plans.push("sam/boat-trip-plans");
+  github.code.push("sam/boat-trip");
+  await button("Refresh").click();
+  await button("Switch product").click();
+  assert.equal(await page.locator("#others button").count(), 0);
+  await button("Add product").click();
+  await field("Plans repository").selectOption("sam/boat-trip-plans");
+  const offered = await field("Plans repository").locator("option").allTextContents();
+  assert.deepEqual(offered, ["Choose one", "sam/boat-trip-plans"]);
+  assert.equal(await field("Name").inputValue(), "Boat trip");
+  assert.equal(await field("Code repository").inputValue(), "sam/boat-trip");
+
+  // Each failure leaves the form as it is, and adds nothing.
+  const fails = async (text) => {
+    const filled = () => form.locator("select, input").evaluateAll((all) => all.map((one) => one.value));
+    const before = await filled();
+    await button("Add").click();
+    await formSays(text);
+    assert.deepEqual(await filled(), before);
+    await shows("Our garden", OURS);
+  };
+  await field("Name").fill("our GARDEN");
+  await fails("You already have a product named Our garden.");
+  await field("Name").fill("Boat trip");
+  await field("Code repository").selectOption({ label: "Another one…" });
+  await field("Another code repository").fill("sam/secret");
+  await fails("Tatty can't read sam/secret. Check the name, or give Tatty access to it on GitHub.");
+  await picture("add-product-failed");
+  await field("Another code repository").fill("boat-trip");
+  await fails("Write the code repository as owner/name, such as acme/recipe-app.");
+  await field("Another code repository").fill("sam/boat-trip");
+  github.offline = true;
+  await fails("Tatty can't reach GitHub.");
+  github.offline = false;
+
+  await button("Add").click();
+  await form.waitFor({ state: "hidden" });
+  await shows("Boat trip", OTHER);
+  await picture("second-product");
+
+  // Another name, and another code repository than the plans name.
+  const edit = async (before, code, name) => {
+    await button("Switch product").click();
+    await button(`Edit ${before}`).click();
+    assert.ok(await field("Plans repository").isDisabled());
+    assert.equal(await field("Name").inputValue(), before);
+    await field("Code repository").selectOption(code);
+    await field("Name").fill(name);
+  };
+  await button("Switch product").click();
+  await button("Our garden").click();
+  await shows("Our garden", OURS);
+  await edit("Our garden", "acme/shed", "Garden");
+  await picture("edit-product");
+  await button("Save").click();
+  await form.waitFor({ state: "hidden" });
+  await shows("Garden", "acme/garden-plans · acme/shed");
+  await page.getByText("A plan names acme/garden, which isn't this product's code repository.").waitFor();
+  await page.getByText("1 of 7 units merged · 1 ready to start · 1 waits for you", { exact: true }).waitFor();
+  await picture("other-code");
+
+  // Removed, after one question.
+  await edit("Garden", "acme/shed", "Garden");
+  await button("Remove from Tatty").click();
+  await form.getByText("Remove Garden from this").waitFor();
+  await form.getByText("Nothing changes on GitHub.").scrollIntoViewIfNeeded();
+  await picture("remove-product");
+  await button("Keep").click();
+  await button("Remove from Tatty").click();
+  await button("Remove").click();
+  await says("Choose a product.");
+  await products(tatty).showsNone();
+  await picture("product-removed");
+  await button("Boat trip").click();
+  await shows("Boat trip", OTHER);
+
+  // The last one leads to the form.
+  await button("Switch product").click();
+  await button("Edit Boat trip").click();
+  await button("Remove from Tatty").click();
+  await button("Remove").click();
+  await page.locator("#form-title").getByText("Add product").waitFor();
+  await products(tatty).showsNone();
+  for (const [plans, name] of [["sam/boat-trip-plans", "Boat trip"], ["acme/garden-plans", "Garden"]]) {
+    if (name === "Garden") {
+      await button("Switch product").click();
+      await button("Add product").click();
+    }
+    await field("Plans repository").selectOption(plans);
+    if (name === "Garden") {
+      await field("Code repository").selectOption({ label: "Another one…" });
+      await field("Another code repository").fill("acme/garden");
+    }
+    await button("Add").click();
+    await form.waitFor({ state: "hidden" });
+    await shows(name, name === "Garden" ? OURS : OTHER);
+  }
+  assert.deepEqual(github.writes, []);
+}
+
+/** Changes to another product and back, from the list. */
+async function walkSwitch(tatty, device) {
+  const { page, github, opened, picture } = tatty;
+  const { button, says, shows } = products(tatty);
+  const change = async (name) => {
+    await button("Switch product").click();
+    await button(name).click();
+  };
+
+  await button("Switch product").click();
+  await says("Choose a product.");
+  assert.deepEqual(await page.locator("#others button").allTextContents(), ["Boat trip"]);
   await picture("switch");
   await button("Cancel").click();
-  await button(other).waitFor({ state: "detached" });
-  await project("Garden").waitFor();
-
-  await button("Switch plans").click();
-  await button(other).click();
-  await shows(other);
-  await project("Boat").waitFor();
-  assert.equal(await project("Garden").count(), 0);
+  await button("Boat trip").waitFor({ state: "detached" });
+  await shows("Garden", OURS);
+  await change("Boat trip");
+  await shows("Boat trip", OTHER);
   await picture("switched");
-  await button("Switch plans").click();
-  await button(ours).click();
-  await shows(ours);
-  await project("Garden").waitFor();
+  await change("Garden");
+  await shows("Garden", OURS);
 
-  // Without a connection, when looking for others and when changing.
   github.offline = true;
-  await button("Switch plans").click();
-  await says("Tatty can't reach GitHub.");
-  await project("Garden").waitFor();
-  github.offline = false;
-  await button("Switch plans").click();
-  await button(other).waitFor();
-  github.offline = true;
-  await button(other).click();
-  await says(`Tatty couldn't change to ${other}. Tatty can't reach GitHub.`);
-  await shows(ours);
-  await project("Garden").waitFor();
+  await change("Boat trip");
+  await says("Tatty couldn't change to Boat trip. Tatty can't reach GitHub.");
+  await shows("Garden", OURS);
   await picture("switch-failed");
   github.offline = false;
 
   // With a feature open. On a phone it covers the buttons, so it is opened while the
   // change is under way.
   const feature = page.locator("#projects button").first();
-  const reading = () => page.evaluate(() => document.body.classList.contains("reading"));
-  await button("Switch plans").click();
-  if (device === "phone") {
-    let release;
-    github.plansHeld = new Promise((resolve) => (release = resolve));
-    await button(other).click();
+  const isOpen = () => page.locator("#page > *").first().waitFor();
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  if (device === "pc") {
     await feature.click();
-    await page.locator("#page > *").first().waitFor();
-    release();
-    github.plansHeld = null;
-  } else {
-    await button(other).waitFor();
-    await feature.click();
-    await page.locator("#page > *").first().waitFor();
+    await isOpen();
+    await button("Switch product").click();
     await picture("switch-beside-feature");
-    await button(other).click();
+    github.plansHeld = held;
+    await button("Boat trip").click();
+    await page.waitForFunction(() => !document.body.classList.contains("reading"));
+  } else {
+    github.plansHeld = held;
+    await change("Boat trip");
   }
-  await shows(other);
-  await project("Boat").waitFor();
-  assert.equal(await reading(), false);
+  await says("Getting the plans of Boat trip…");
+  await shows("Garden", OURS);
+  await feature.click();
+  await isOpen();
+  release();
+  github.plansHeld = null;
+  await page.waitForFunction(() => !document.body.classList.contains("reading"));
+  await shows("Boat trip", OTHER);
   assert.equal(await page.locator("#page > *").count(), 0);
-  await button("Switch plans").click();
-  await button(ours).click();
-  await shows(ours);
+  await change("Garden");
+  await shows("Garden", OURS);
 
-  // There is no other one.
-  github.plans = [ours];
-  await button("Switch plans").click();
-  await says("Tatty can't see any other plans. Give it access on GitHub.");
-  await picture("no-others");
+  // The plans can't be read any more. That is said each time, and no other product takes
+  // their place.
+  const refreshed = async () => {
+    // The same words would stay in place, so they are taken away first.
+    await page.evaluate(() => (document.getElementById("message").textContent = ""));
+    await button("Refresh").click();
+    await says("Tatty can't read acme/garden-plans any more, so these plans may be old.");
+    await button("Give access on GitHub").waitFor();
+    await shows("Garden", OURS);
+  };
+  const { plans } = github;
+  for (const left of [["sam/boat-trip-plans"], []]) {
+    github.plans = left;
+    await refreshed();
+    await refreshed();
+  }
+  await picture("lost");
   const pages = opened.length;
   await button("Give access on GitHub").click();
   await until(() => opened.length > pages);
-  assert.ok(opened.at(-1).endsWith("/installations/new"), opened.at(-1));
-
-  // The shown one can't be read any more. Then it is said each time, and nothing else
-  // takes its place.
-  const lost = `Tatty can't read ${ours} any more, so these plans may be old.`;
-  const again = async (name, text) => {
-    // The same words stay in place, so the answer is waited for.
-    await page.evaluate(() => (document.getElementById("message").textContent = ""));
-    await button(name).click();
-    await says(text);
-    await shows(ours);
-    await project("Garden").waitFor();
-    await button("Give access on GitHub").waitFor();
-  };
-  github.plans = [];
-  const give = `${lost} Give it access again on GitHub.`;
-  await again("Refresh", give);
-  await again("Check again", give);
-  await again("Check again", give);
-  await picture("lost");
-  github.plans = [other];
-  const choose = `${lost} Choose other plans, or give it access again.`;
-  await again("Check again", choose);
-  await again("Refresh", choose);
-  await button(other).waitFor();
-  await picture("lost-with-others");
-  github.plans = [ours, other];
+  github.plans = plans;
+  await change("Boat trip");
+  await shows("Boat trip", OTHER);
+  await change("Garden");
+  await shows("Garden", OURS);
   await button("Refresh").click();
-  await button(other).waitFor({ state: "detached" });
-  await shows(ours);
+  await button("Give access on GitHub").waitFor({ state: "hidden" });
   assert.equal(await page.locator("#message").textContent(), "");
+}
+
+/** Starts on a device that has plans from before there were products. */
+async function walkFromBefore(tatty) {
+  const { page, github, picture } = tatty;
+  const { button, form, field, shows } = products(tatty);
+  await shows("Garden", "acme/garden-plans");
+  github.approved = true;
+  github.plans = ["acme/garden-plans", "sam/boat-trip-plans"];
+  await button("Sign in").click();
+  await page.getByText("No code repository is linked yet.").waitFor();
+  await shows("Garden", "acme/garden-plans");
+  await picture("from-before");
+  await button("Edit").click();
+  await field("Code repository").selectOption({ label: "Another one…" });
+  await field("Another code repository").fill("acme/garden");
+  await button("Save").click();
+  await form.waitFor({ state: "hidden" });
+  await shows("Garden", OURS);
+  await page.getByText("No code repository is linked yet.").waitFor({ state: "hidden" });
+  await button("Sign out").click();
+  await page.getByText("You're signed out").waitFor();
+  await products(tatty).showsNone();
 }
 
 /** What Tatty does when the person comes back to it on a phone. */
@@ -391,15 +584,7 @@ async function walk(tatty, device) {
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "WDJB-MJHT");
 
   github.approved = true;
-  await says("Tatty can't see your plans yet.");
-  await picture("no-access");
-
-  github.plans = ["acme/tatty-plans", "sam/tatty-plans"];
-  await button("Check again").click();
-  await says("Choose the repository that holds your plans.");
-  await picture("choose");
-
-  await button("acme/tatty-plans").click();
+  await walkFirstProduct(tatty);
   await says("1 of 7 units merged · 1 ready to start · 1 waits for you");
   await says("Tatty can't read acme/kitchen yet.");
   await picture("list");
@@ -410,6 +595,7 @@ async function walk(tatty, device) {
     await page.setViewportSize(upright);
   }
 
+  await walkProducts(tatty);
   await walkSwitch(tatty, device);
 
   await feature("GDN-1 Seed list").click();
@@ -517,10 +703,10 @@ async function main() {
   }
   fs.mkdirSync(pictures, { recursive: true });
   build();
-  const walks = Object.keys(DEVICES).map(async (device) => {
-    const tatty = await startTatty(device, pictures);
+  const start = async (device, folder, steps, before) => {
+    const tatty = await startTatty(device, folder, before);
     try {
-      await walk(tatty, device);
+      await steps(tatty, device);
     } catch (problem) {
       await tatty.picture("stopped-here");
       tatty.problems.push(`${device}: ${problem.message}`);
@@ -528,7 +714,13 @@ async function main() {
       await tatty.stop();
     }
     return tatty.problems;
-  });
+  };
+  const before = path.join(pictures, "from-before");
+  fs.mkdirSync(before, { recursive: true });
+  const walks = Object.keys(DEVICES).flatMap((device) => [
+    start(device, pictures, walk),
+    start(device, before, walkFromBefore, "acme/garden-plans"),
+  ]);
   const problems = (await Promise.all(walks)).flat();
   for (const problem of problems) console.error(problem);
   console.log(problems.length ? "Something is wrong." : `Every step worked: ${pictures}`);

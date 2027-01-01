@@ -23,15 +23,19 @@ class MainActivity : TauriActivity() {
     window.setBackgroundDrawableResource(R.color.page)
   }
 
-  // Keeps the pages clear of the system bars and the camera. CSS could do it too,
-  // but not on older phones.
+  // Keeps the pages clear of the system bars, the camera and the keyboard. CSS could do
+  // it too, but not on older phones.
   private fun keepClearOfBars(root: View) {
     ViewCompat.setOnApplyWindowInsetsListener(root) { view, windowInsets ->
       val types = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
       val insets = windowInsets.getInsets(types)
-      view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+      val keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      view.setPadding(insets.left, insets.top, insets.right, maxOf(insets.bottom, keyboard))
       // The pages must not add the same space again.
-      WindowInsetsCompat.Builder(windowInsets).setInsets(types, Insets.NONE).build()
+      WindowInsetsCompat.Builder(windowInsets)
+        .setInsets(types, Insets.NONE)
+        .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+        .build()
     }
   }
 }
