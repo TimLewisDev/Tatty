@@ -42,9 +42,9 @@ Add the repositories acme/Tatty, acme/tatty-plans and acme/recipe-app to this pr
 
 Features are planned and built with the skills in the Tatty repository. Start and pass on what its threads ask for, within these rules:
 
-- Plan or drop a feature: one thread with /tatty-plan <project>/<feature>. Overview: /tatty-overview <project> in a thread.
-- Build only when the breakdown in tatty-plans has a dated Go-ahead line. It covers every unit, so don't ask me again. One thread for each ready unit, side by side and named after it, with /tatty-build <project>/<feature> <unit>. Never a second thread for the same unit.
-- "Continue", from me or another of my projects: run /tatty-build <project>/<feature> in a thread, then start the units it lists.
+- Plan or drop a feature: one thread with /tatty-plan <product>/<feature>. Overview: /tatty-overview <product> in a thread.
+- Build only when the breakdown in tatty-plans has a dated Go-ahead line. It covers every unit, so don't ask me again. One thread for each ready unit, side by side and named after it, with /tatty-build <product>/<feature> <unit>. Never a second thread for the same unit.
+- "Continue", from me or another of my projects: run /tatty-build <product>/<feature> in a thread, then start the units it lists.
 - If those units belong to a feature that is built in another of my projects, send that project the message the thread gives you instead.
 - Questions go to the planning thread, and so does my answer, with my message attached. Don't answer for me.
 - Threads may push plans to the main branch of tatty-plans, using the Tatty skills' save script. Everywhere else, a thread pushes only to its own branch.
@@ -109,7 +109,7 @@ that can't merge by itself waits for you as before.
 
 1. In the project's chat, describe a feature and ask for it to be planned. A
    thread asks you one numbered list of questions. The list also settles the feature's
-   identifier, such as `ABC-4`: its project's abbreviation and a number that is never
+   identifier, such as `ABC-4`: its product's abbreviation and a number that is never
    used again. Next you get the whole plan, already challenged twice, with the choices
    that are left for you. Reply "sign off", or for example "sign off, but 2 is B".
 2. The plan is split into units. You see the list and give one go-ahead for all
@@ -143,7 +143,7 @@ To give a feature up, say in the project's chat that you want to drop it. You se
 what is merged and what is open, and are asked once. What was merged stays, the
 open pull requests are closed, and the plan is cut to a record too.
 
-Ideas for later are kept in one list for each project, `Ideas.md` in its folder in
+Ideas for later are kept in one list for each product, `Ideas.md` in its folder in
 `tatty-plans`.
 
 If a thread meets something that the plan doesn't settle and that is
@@ -153,8 +153,8 @@ pull request.
 
 ## A second approval for plans
 
-In a team, a project can ask that someone other than the plan's owner approves a plan
-before it counts. It is off until you ask for it, for each project in `tatty-plans`
+In a team, a product can ask that someone other than the plan's owner approves a plan
+before it counts. It is off until you ask for it, for each product in `tatty-plans`
 by itself.
 
 **To turn it on,** write in the project's chat or in one of its threads: "Turn on the

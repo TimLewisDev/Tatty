@@ -1,19 +1,19 @@
 ---
 name: tatty-overview
 description: >
-  Show how the features of a project stand, or of all projects: the status of
+  Show how the features of a product stand, or of all products: the status of
   each, what it waits for, which ones clash, and how far its units are. Use when
   someone asks for an overview, an index or the state of all features, in plain
-  words or with "/tatty-overview [project]". Changes and saves nothing. Not for
+  words or with "/tatty-overview [product]". Changes and saves nothing. Not for
   one feature's units, which is tatty-build.
-argument-hint: "[project]"
+argument-hint: "[product]"
 ---
 
 # tatty-overview
 
 ```
-/tatty-overview              every project
-/tatty-overview <project>    one project, by the name of its folder
+/tatty-overview              every product in the plans repository
+/tatty-overview <product>    one product, by the name of its folder
 ```
 
 Answers in one message. **Save nothing, change nothing and start nothing**, also
@@ -27,14 +27,14 @@ and stop too.
 
 1. In `<plans>`, run `git switch main` and `git pull --ff-only`. If that fails, carry
    on: the script fetches `main` and reads the plans from there.
-2. Run the script, with the project if one was named. Quote the names, because they
+2. Run the script, with the product if one was named. Quote the names, because they
    contain spaces:
 
    ```
-   bash "<scripts>/features.sh" overview "<plans>" "<project>"
+   bash "<scripts>/features.sh" overview "<plans>" "<product>"
    ```
 
-   If it exits 2, say what it could not read, and stop. If there is no such project,
+   If it exits 2, say what it could not read, and stop. If there is no such product,
    name the ones there are. Never fill a gap from memory.
 
 `features.sh -h` describes each line that it prints, and `units.sh -h` the state of
@@ -57,7 +57,7 @@ What the lines don't show by themselves:
   the two has no list of files yet.
 - **A link is over** once the other feature has shipped. If the other feature was
   dropped, `after`, `before` and `beside` are over too, but `needs` isn't. For a
-  linked feature that isn't in the output, because it belongs to another project,
+  linked feature that isn't in the output, because it belongs to another product,
   read the Status line of its plan on `origin/main`.
 - **Where a unit of another feature stands** is on that feature's own `unit` line. If
   it isn't in the output, run `units.sh` for that feature. Don't take it from the end
@@ -69,7 +69,7 @@ What the lines don't show by themselves:
 Send one message that can be read on a phone: short lines and no table. Call each
 feature by its identifier and name, and a unit by its name in the breakdown. Leave
 out unit numbers, other planning codes and the words that the scripts print. Name the
-project of a feature only if there is more than one.
+product of a feature only if there is more than one.
 
 1. **What needs the owner.** If there is nothing, say so in one line.
    - Each clash without an answer, once for each pair: both features, the files in a

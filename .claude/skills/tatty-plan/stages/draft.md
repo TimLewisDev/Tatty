@@ -7,8 +7,8 @@
 - How the parts it touches work today: the code, then its documentation. Pin
   `BASE_SHA=$(git rev-parse origin/<base>)` after one fetch, and read everything at that
   commit. State what you found. It is never agreement.
-- The project's `Ideas.md`. A line there may be where this feature comes from.
-- The documents in `<project>/Design/` that the feature touches. Say which you read.
+- The product's `Ideas.md`. A line there may be where this feature comes from.
+- The documents in `<product>/Design/` that the feature touches. Say which you read.
 - Which other features are unfinished, by name: this one may need one of them.
 
 A line of documentation that the code has made untrue becomes work for this feature.
@@ -17,11 +17,11 @@ A line of documentation that the code has made untrue becomes work for this feat
 
 One list. Four to six good questions beat a full sweep.
 
-**The setup, as one question:** the project, the feature's name, the code repository and
+**The setup, as one question:** the product, the feature's name, the code repository and
 the base branch, as you recommend them. Show the identifier too
-(`save-plan.sh --next-id "<plans checkout>/<project>"`), and who owns the plan
-(`<common>/owners.md`), as statements that they can correct. A project's first feature
-also needs an abbreviation: two to five capital letters that no other project uses.
+(`save-plan.sh --next-id "<plans checkout>/<product>"`), and who owns the plan
+(`<common>/owners.md`), as statements that they can correct. A product's first feature
+also needs an abbreviation: two to five capital letters that no other product uses.
 
 **What it must do:**
 - who or what starts it, and what they see when it has worked;

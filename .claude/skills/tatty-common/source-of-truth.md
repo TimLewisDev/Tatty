@@ -28,8 +28,8 @@ from a shipped or dropped one, nor from its full text in Git history.
 
 ## When the code and the documentation disagree
 
-Correct a line that is obviously outdated. When it isn't clear which of the two is
-meant, and it matters, ask.
+Correct an obviously outdated line. When it isn't clear which of the two is meant, and it
+matters, ask.
 
 - **While planning:** make the correction part of the feature's units. If the plan
   doesn't go ahead, tell the engineer what is outdated.
@@ -48,12 +48,11 @@ meant, and it matters, ask.
 
 ## Design documents
 
-Documents in `<project>/Design/` of the plans repository say what the product is meant
+Documents in `<product>/Design/` of the plans repository say what the product is meant
 to be. They are written before the code, and are never evidence of how it works. If one
 disagrees with a wish of the owner's, ask.
 
 ## The ideas list
 
-Each project has one, `<project>/Ideas.md` in the plans repository. It holds wishes,
-never facts about the code. An idea may start a plan, but check in the code whatever it
-says about today.
+Each product has one, `<product>/Ideas.md`. It holds wishes, never facts about the code.
+An idea may start a plan, but check in the code whatever it says about today.

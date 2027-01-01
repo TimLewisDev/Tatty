@@ -18,7 +18,7 @@ plan revision it was built from, on a line of its own:
 
 `Tatty-Unit: <identifier> <unit> r<revision>`
 
-Only a feature whose folder name has no identifier is named as `<project>/<folder>`
+Only a feature whose folder name has no identifier is named as `<product>/<folder>`
 instead. `units.sh` prints each unit's state, and `units.sh -h` explains them. A unit can
 wait for units of its own feature, for a whole other feature (`ABC-2`) or for one unit of
 it (`ABC-2/WU3`).

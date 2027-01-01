@@ -24,7 +24,7 @@ Each rule stands in one place. The skills say which of these to read, and when.
 | [`orchestration.md`](orchestration.md) | How to ask the engineer, drafts on disk, helpers, and Git |
 | [`source-of-truth.md`](source-of-truth.md) | What counts as true, and what an old plan can be used for |
 | [`owners.md`](owners.md) | What only a plan's owner decides, what Claude settles itself, and how someone takes a plan over |
-| [`second-approval.md`](second-approval.md) | Only for projects that ask for a second approval |
+| [`second-approval.md`](second-approval.md) | Only for products that ask for a second approval |
 | [`planning-rules.md`](planning-rules.md) | Writing a plan: IDs, choices, proposals and challenges |
 | [`other-features.md`](other-features.md) | Only when a plan needs or clashes with another feature |
 | [`breakdown-rules.md`](breakdown-rules.md) | What makes a good task and a good unit |
@@ -37,7 +37,7 @@ Each rule stands in one place. The skills say which of these to read, and when.
 | `templates/tech-plan.md` | The plan, from draft to signed off |
 | `templates/proposals.md` | The options weighed for each decision |
 | `templates/challenges.md` | What each challenge attacked, and what came of it |
-| `templates/ideas.md` | A project's list of ideas for later |
+| `templates/ideas.md` | A product's list of ideas for later |
 | `templates/record.md` | What stays of a plan once its feature has shipped or been dropped |
 | `templates/skeleton.md` | The breakdown before its cards are written |
 | `templates/task-breakdown.md` | The breakdown's header, tables and coverage |

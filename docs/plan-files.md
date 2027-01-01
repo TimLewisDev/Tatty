@@ -12,6 +12,9 @@ The files are plain Markdown, so GitHub, Obsidian or any editor can show them.
 
 ## One repository for each product
 
+**A product is what gets built in the end,** with its own code and its own plans. **A
+project is always a Claude project,** in which you work on a feature or a goal of a product.
+
 Each product has its own plans repository, so that only the people who work on the
 product can read its plans. Its name ends in `-plans`, such as `recipe-app-plans`, and
 any account or organization can own it. The plans for Tatty itself are in one called
@@ -27,7 +30,7 @@ shouldn't have a name with that ending.
 
 ```text
 recipe-app-plans/
-  Recipe app/                              a project
+  Recipe app/                              the product
     Ideas.md                               its ideas for later
     Settings.md                            whether its plans need a second approval
     Design/                                what the product is meant to be
@@ -49,7 +52,10 @@ recipe-app-plans/
 | Task Breakdown | The units, what each waits for, their checks, and the go-ahead |
 | Decisions | Where each decision of the plan lives now. Written just before shipping |
 | `.tt/` | Unfinished parts, so that another thread can carry on |
-| `Design/` | The project's [design documents](#design-documents). It belongs to no feature |
+| `Design/` | The product's [design documents](#design-documents). It belongs to no feature |
+
+A plans repository usually has one product folder. It can have several, and then the
+scripts read all of them.
 
 What counts is on `main`, so there is one current version for every thread to read.
 Drafts are saved there too. Only a finished version that waits for a second approval
@@ -59,13 +65,13 @@ is somewhere else: on a branch, in a pull request. The formats are in
 ## Identifiers
 
 Every feature has an identifier such as `RCP-4`: two to five capital letters that
-belong to its project, and a number. It is on the plan's **ID** line and at the
+belong to its product, and a number. It is on the plan's **ID** line and at the
 start of the folder's name.
 
 - **It names a feature in public.** Pull requests carry it in place of the
   feature's name, which may be private.
 - **It outlives the name.** A feature can be renamed and keeps its identifier.
-- **It is never used twice.** A new feature gets its project's highest number plus
+- **It is never used twice.** A new feature gets its product's highest number plus
   one, and shipped and dropped features keep theirs.
   [`save-plan.sh`](../.claude/skills/tatty-common/scripts/save-plan.sh) refuses an
   identifier that is taken, and names the next free one.
@@ -156,7 +162,7 @@ by comparing the lists of files in the plans.
 
 ## The second approval
 
-`Settings.md` is there only if the project's second approval was ever turned on. It
+`Settings.md` is there only if the product's second approval was ever turned on. It
 says whether it is on, and who changed that last:
 
 ```markdown
@@ -164,7 +170,7 @@ says whether it is on, and who changed that last:
 ```
 
 [`approval.sh`](../.claude/skills/tatty-common/scripts/approval.sh) writes it. A
-project without the file has the second approval off. If the line can't be read, the
+product without the file has the second approval off. If the line can't be read, the
 scripts stop with an error and don't take it as off.
 
 While a version waits, the plan on `main` has a line that links its pull request:
@@ -221,7 +227,7 @@ A dropped feature needs no such list.
 
 ## The ideas list
 
-Each project has one `Ideas.md`, with one idea on each line. Ideas are wishes,
+Each product has one `Ideas.md`, with one idea on each line. Ideas are wishes,
 never facts about the code. An idea leaves the list when a plan made from it is
 signed off, or with a second approval, when the approved plan takes effect. So
 giving up a draft loses nothing. If a signed-off feature is
@@ -232,7 +238,7 @@ moment and both are kept.
 
 ## Design documents
 
-The Markdown files in a project's `Design/` folder say what the product is meant to be,
+The Markdown files in a product's `Design/` folder say what the product is meant to be,
 such as a vision or how a screen should look. You write them yourself, or ask a thread to.
 Claude writes one only when you ask for it. The folder has no folders in it.
 
@@ -248,11 +254,11 @@ itself with `-h`.
 
 | Script | Writes |
 |---|---|
-| `save-plan.sh` | Commits one feature's folder and the ideas list, or a project's settings, or one document in its `Design/` folder, and pushes them to `main`. It also renames features and gives out identifiers. It refuses a first sign-off that lacks the second approval its project asks for, or in which `plan-check.sh` finds a problem |
+| `save-plan.sh` | Commits one feature's folder and the ideas list, or a product's settings, or one document in its `Design/` folder, and pushes them to `main`. It also renames features and gives out identifiers. It refuses a first sign-off that lacks the second approval its product asks for, or in which `plan-check.sh` finds a problem |
 | `ship-plan.sh` | The Decisions file, and the record. It saves through `save-plan.sh` |
 | `proposals.sh`, `challenges.sh`, `questions.sh` | The proposals, the challenges and the question lists, including your answers |
 | `assemble.sh` | Puts a long document together from its parts in `.tt/` |
-| `approval.sh` | A project's `Settings.md`, and a version of a plan that was approved on GitHub, with a line in its header on who approved it. It checks the approval first, and saves through `save-plan.sh` |
+| `approval.sh` | A product's `Settings.md`, and a version of a plan that was approved on GitHub, with a line in its header on who approved it. It checks the approval first, and saves through `save-plan.sh` |
 | `plan-check.sh` | Nothing. It checks a finished plan for what a script can see, such as a step without a check |
 | `plans-repo.sh` | Nothing. It finds the plans repository of the Claude project, for the skills and the other scripts |
 | `units.sh` | Nothing. It reads the breakdown and the pull requests from GitHub, and prints where each unit stands |

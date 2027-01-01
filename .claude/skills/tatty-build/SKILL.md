@@ -6,10 +6,10 @@ description: >
   engineer to merge. With only a feature, report where every unit stands and
   which can start now; that is what "continue" uses. After the last merge, ship
   the feature: cut its plan to a short record. Use for
-  "/tatty-build <identifier or project/feature> [unit]", to resume or update a
+  "/tatty-build <identifier or product/feature> [unit]", to resume or update a
   unit's pull request, and after a unit is merged. Not for planning, changing or
   dropping a feature.
-argument-hint: "<identifier or project/feature> [unit]"
+argument-hint: "<identifier or product/feature> [unit]"
 ---
 
 # tatty-build
@@ -22,9 +22,9 @@ nothing for them to do can [merge by itself](#automatic-merging).
 `<skill>/../tatty-common`. Before building, read `<common>/orchestration.md`,
 `<common>/source-of-truth.md` and `<common>/owners.md`.
 
-A feature is named by its identifier, such as `ABC-4`, or as `<project>/<feature>`. If the
+A feature is named by its identifier, such as `ABC-4`, or as `<product>/<feature>`. If the
 request names it loosely, find its folder in the plans repository. `<feature>` is the whole
-name of that folder. Only a feature without an identifier goes by `<project>/<feature>`
+name of that folder. Only a feature without an identifier goes by `<product>/<feature>`
 wherever `<identifier>` stands below.
 
 `units.sh` below means `bash "<common>/scripts/units.sh" "<identifier>"`. It reads GitHub, so

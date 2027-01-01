@@ -57,6 +57,8 @@ done >"$T/dead"
 [ ! -s "$T/dead" ] && ok "every file they name is there" || bad "every file they name is there" "$(cat "$T/dead")"
 for s in "$C/scripts/"*.sh; do s=${s##*/}; grep -qF "$s" "$C/SKILL.md" || echo "$s"; done >"$T/unlisted"
 [ ! -s "$T/unlisted" ] && ok "every script is in the list" || bad "every script is in the list" "$(cat "$T/unlisted")"
+# A product is what gets built, and a project is always a Claude project
+! grep -rn '<project>' "$K" "$root/docs" "$root/README.md" "$root/CLAUDE.md" >"$T/project" && ok "no folder is called <project>" || bad "no folder is called <project>" "$(cat "$T/project")"
 
 echo "# the plugin"
 MP="$root/.claude-plugin/marketplace.json"
@@ -560,7 +562,7 @@ G="$T/plans"; mkdir -p "$G"
 git init -q --bare -b main "$G/origin.git"
 # clone <name>: a checkout of the stand-in plans repository
 clone() { git clone -q "$G/origin.git" "$G/$1" 2>/dev/null && git -C "$G/$1" config user.email t@t && git -C "$G/$1" config user.name t && git -C "$G/$1" config core.autocrlf false; }
-# plan <checkout> <project/feature> <status> [<line>] [<identifier>]: write a
+# plan <checkout> <product/feature> <status> [<line>] [<identifier>]: write a
 # plan. Its identifier is the one the folder's name starts with, if it has one.
 # Its owner is robin, or what PLAN_OWNER says. An empty PLAN_OWNER leaves the line
 # out.
@@ -638,7 +640,7 @@ cp "$T/good.md" "$MP"
 
 echo "# save-plan.sh, continued"
 mkdir -p "$G/a/Acme/None"; expect "a folder with no plan" 1 bash "$SP" "$G/a/Acme/None" x
-expect "a project folder" 2 bash "$SP" "$G/a/Acme" x
+expect "a product folder" 2 bash "$SP" "$G/a/Acme" x
 expect "a folder outside a checkout" 2 env GIT_CEILING_DIRECTORIES="$(dirname "$T")" bash "$SP" "$T/draft" x
 expect "no message" 2 bash "$SP" "$G/a/Acme/Big Map"
 git -C "$G/a" checkout -q -b other; expect "another branch" 2 bash "$SP" "$G/a/Acme/Big Map" x; git -C "$G/a" checkout -q main
@@ -721,8 +723,8 @@ sed -i '/ID:/d' "$G/e/Acme/ACM-2 Sky/ACM-2 Sky - Tech Plan.md"; refused "a name 
 plan e "Acme/ACM-2 Sky" "Draft" "" ACM-02; refused "an ID line that isn't an identifier" e "Acme/ACM-2 Sky" "must look like ABC-4"
 plan e "Acme/ACM-1 Sky" "Draft"; refused "an identifier that is taken" e "Acme/ACM-1 Sky" "ACM-1 already belongs to Acme/ACM-1 Notes"
 has "and names the next free one here too" "$T/out" "identifier is ACM-2"
-plan e "Acme/MAP-2 Sky" "Draft"; refused "a second abbreviation in a project" e "Acme/MAP-2 Sky" "uses the abbreviation ACM, not MAP"
-plan e "Zoo/ACM-7 Lions" "Draft"; refused "another project's abbreviation" e "Zoo/ACM-7 Lions" "the project Acme already uses the abbreviation ACM"
+plan e "Acme/MAP-2 Sky" "Draft"; refused "a second abbreviation in a product" e "Acme/MAP-2 Sky" "uses the abbreviation ACM, not MAP"
+plan e "Zoo/ACM-7 Lions" "Draft"; refused "another product's abbreviation" e "Zoo/ACM-7 Lions" "the product Acme already uses the abbreviation ACM"
 has "and asks for another" "$T/out" "Choose another abbreviation"
 plan e "Acme/Big Map" "Draft" "Still no identifier."; expect "a folder on main without one" 0 bash "$SP" "$G/e/Acme/Big Map" x
 plan e "Acme/Big Map" "Draft" "" ACM-12; expect "or with one only on its ID line" 0 bash "$SP" "$G/e/Acme/Big Map" x
@@ -733,12 +735,12 @@ clone f
 next "the next identifier, by number and not by text" 0 "ACM-13" "$G/f/Acme"
 next "with the right abbreviation" 0 "ACM-13" "$G/f/Acme/" ACM
 next "with another one" 1 "uses the abbreviation ACM, not MAP" "$G/f/Acme" MAP
-next "a project that doesn't exist yet" 0 "ZOO-1" "$G/f/Zoo" ZOO
+next "a product that doesn't exist yet" 0 "ZOO-1" "$G/f/Zoo" ZOO
 next "without an abbreviation" 2 "give its abbreviation" "$G/f/Zoo"
-next "with one that another project uses" 1 "the project Acme already uses" "$G/f/Zoo" ACM
+next "with one that another product uses" 1 "the product Acme already uses" "$G/f/Zoo" ACM
 next "with one that is too long" 2 "two to five capital letters" "$G/f/Zoo" ZOOLOG
 expect "for a feature folder" 2 bash "$SP" --next-id "$G/f/Acme/Chat"
-plan a "Zoo/ZOO-1 Lions" "Draft"; expect "a project's first feature" 0 bash "$SP" "$G/a/Zoo/ZOO-1 Lions" x
+plan a "Zoo/ZOO-1 Lions" "Draft"; expect "a product's first feature" 0 bash "$SP" "$G/a/Zoo/ZOO-1 Lions" x
 next "it fetches first" 0 "ZOO-2" "$G/f/Zoo"
 
 # at_once <checkout> <path> <checkout> <path>: save both at the same moment.
@@ -796,7 +798,7 @@ expect "a new name that exists" 1 bash "$SP" --rename "$R" "Chat" x; has "says s
 expect "a new name without the identifier" 1 bash "$SP" --rename "$R" "Large Map" x
 expect "a new name with another one" 1 bash "$SP" --rename "$R" "ACM-20 Large & Map" x
 [ -d "$R" ] && ok "a refused rename moves nothing" || bad "a refused rename moves nothing"
-expect "a name in another project" 2 bash "$SP" --rename "$R" "../Zoo/ACM-12 Map" x
+expect "a name in another product" 2 bash "$SP" --rename "$R" "../Zoo/ACM-12 Map" x
 expect "a rename that keeps the identifier" 0 bash "$SP" --rename "$R" "ACM-12 Large & Map" "Renamed"
 N="Acme/ACM-12 Large & Map"; on_main "$N/ACM-12 Large & Map - Tech Plan.md" | tail -n 6 >"$T/out"
 cat >"$T/want" <<'EOF'
@@ -833,9 +835,9 @@ expect "a list that both started" 0 bash "$SP" "$G/m/Acme/Ideas.md" x; on_list "
 [ "$(on_main Acme/Ideas.md | grep -c '^# ')" = 1 ] && ok "under one heading" || bad "under one heading"
 expect "the list alone, unchanged" 0 bash "$SP" "$G/m/Acme/Ideas.md" x; has "has nothing to save" "$T/out" "nothing to save"
 echo dirty >>"$G/m/Acme/Chat/Chat - Tech Plan.md"; echo '- Four' >>"$G/m/Acme/Ideas.md"
-expect "the list alone, from inside the project" 0 in_dir "$G/m/Acme" bash "$SP" Ideas.md x; on_list "is saved" One Two Three Four
+expect "the list alone, from inside the product" 0 in_dir "$G/m/Acme" bash "$SP" Ideas.md x; on_list "is saved" One Two Three Four
 on_main "Acme/Chat/Chat - Tech Plan.md" >"$T/out"; hasnt "without anything else" "$T/out" "dirty"
-echo x >"$T/plans/k/Ideas.md"; expect "a list outside a project" 2 bash "$SP" "$G/k/Ideas.md" x
+echo x >"$T/plans/k/Ideas.md"; expect "a list outside a product" 2 bash "$SP" "$G/k/Ideas.md" x
 # fresh: bring both checkouts to main
 fresh() { local c; for c in l m; do git -C "$G/$c" checkout -q -- . && git -C "$G/$c" pull -q origin main 2>/dev/null; done; }
 fresh; echo '- From l' >>"$G/l/Acme/Ideas.md"; echo '- From m' >>"$G/m/Acme/Ideas.md"
@@ -977,7 +979,7 @@ pr() {
 		merged_at: (if $s == "merged" then "2026-01-02T03:04:05Z" else null end), html_url: "https://example.test/\($n)",
 		base: {repo: {id: 1}}, head: {repo: (if $f == "" then {id: 1} else {id: 2} end)}}'
 }
-# uplan <project/folder> <status> [<identifier>]: a plan in the stand-in
+# uplan <product/folder> <status> [<identifier>]: a plan in the stand-in
 uplan() {
 	local d="$U/plans/${1// /%20}"
 	mkdir -p "$d"; printf '# Plan\r\n\r\n- **Status:** %s\r\n%s\r\n' "$2" "${3:+- **ID:** $3}" >"$d/$(basename "$d")%20-%20Tech%20Plan.md"
@@ -1021,7 +1023,7 @@ expect "a feature that isn't there" 2 units "Acme/Nothing"; has "says so" "$T/ou
 
 # Finding a feature. found <name> <argument> <unit 1's pull request>
 found() { expect "$1" 0 units "$2"; has "  the right one" "$T/out" "WU1	done	https://example.test/$3"; }
-# ufeature <project/folder> <status> [<identifier>]: a plan with the breakdown
+# ufeature <product/folder> <status> [<identifier>]: a plan with the breakdown
 ufeature() { local d="$U/plans/${1// /%20}"; uplan "$@"; cp "$bd" "$d/$(basename "$d")%20-%20Task%20Breakdown.md"; }
 so="Signed off 2026-01-01 · **Revision:** 1"
 ufeature "Acme/ACM-2 Lake" "$so" ACM-2; ufeature "Acme/ACM-21 Sea" "$so" ACM-21; uplan "Acme/Big Map" "$so" ACM-3
@@ -1033,7 +1035,7 @@ found "by its identifier" ACM-2 32
 has "a label with the folder's name doesn't count when that has an identifier" "$T/out" "WU2	ready	-"
 found "by its folder" "Acme/ACM-2 Lake" 32
 found "by its name without the identifier" "Acme/Lake" 32
-found "the same name in another project" "Zoo/Lake" 38
+found "the same name in another product" "Zoo/Lake" 38
 found "by an identifier that is only on the plan's ID line" ACM-3 33
 has "both labels count for it" "$T/out" "WU2	in-review	https://example.test/34"
 found "by its name, with an identifier only on the ID line" "Acme/Big Map" 33
@@ -1058,7 +1060,7 @@ WU1	done	https://example.test/32
 $(for n in 2 3 4 5 6; do printf 'WU%s\twaiting\t-\n' $n; done)"
 
 # A plan that waits for its approval
-# waitline <project/folder> <text>: give the plan in the stand-in a waiting line
+# waitline <product/folder> <text>: give the plan in the stand-in a waiting line
 waitline() { local d="$U/plans/${1// /%20}"; printf -- '- **Waiting for approval:** %s\r\n' "$2" >>"$d/$(basename "$d")%20-%20Tech%20Plan.md"; }
 mv "$U/page-1.json" "$T/page-1.json"
 M="Tatty-Unit: ACM-6"
@@ -1092,14 +1094,14 @@ mv "$T/page-1.json" "$U/page-1.json"
 : >"$U/fail-1"; expect "a dropped one that can't be read" 2 units ACM-2; hasnt "prints no status either" "$T/out" "# dropped"; rm "$U/fail-1"
 sed -i '/Needs revision/d' "$bd"
 expect "a breakdown without the revisions" 2 units "Acme/Big Map"; has "says what is missing" "$T/out" "no Needs revision for WU1"
-expect "no project" 2 units "Big Map"
+expect "no product" 2 units "Big Map"
 : >"$U/log"; checkout "$U/tatty" https://github.com/acme/tatty.git; checkout "$U/tatty-plans" https://github.com/acme/tatty-plans; cp "$S/"{units,plans-repo}.sh "$U/tatty/"
 PATH="$U/bin:$PATH" GH_DIR="$U" expect "the plans repository by default" 2 in_dir "$U/tatty" env -u TATTY_PLANS_REPO bash "$U/tatty/units.sh" "Acme/Big Map"
 has "is the one beside the checkout" "$U/log" "repos/acme/tatty-plans/contents/Acme/Big%20Map/Big%20Map%20-%20Task%20Breakdown.md?ref=main"
 
 # Units that wait for another feature
 mv "$U/page-1.json" "$T/page-1.json"
-# breakdown <project/folder> <repository> <Depends on>...: a breakdown with a
+# breakdown <product/folder> <repository> <Depends on>...: a breakdown with a
 # unit for each cell, in the stand-in
 breakdown() {
 	local d="$U/plans/${1// /%20}" r=$2 n=0 c; shift 2
@@ -1223,7 +1225,7 @@ git init -q --bare -b main "$C/origin.git"; git clone -q "$C/origin.git" "$C/a" 
 git -C "$C/a" symbolic-ref HEAD refs/heads/main; git -C "$C/a" config user.email t@t; git -C "$C/a" config user.name t; git -C "$C/a" config core.autocrlf false
 # features <arguments>: features.sh with the stand-in, which serves the same plans
 features() { PATH="$U/bin:$PATH" GH_DIR="$U" GH_PLANS="$C/origin.git" TATTY_PLANS_REPO=acme/plans bash "$FE" "$@"; }
-# fplan <project/folder> <status> <repository or -> <files or -> [<row>...]: a plan with
+# fplan <product/folder> <status> <repository or -> <files or -> [<row>...]: a plan with
 # these files, separated by spaces, and rows under Other Features
 fplan() {
 	local d="$C/a/$1" s=$2 r=$3 l=$4 f; shift 4; mkdir -p "$d"
@@ -1236,7 +1238,7 @@ fplan() {
 		[ "$l" = - ] || for f in $l; do printf '| `%s` | changed | app |\r\n' "$f"; done
 	} >"$d/$(basename "$d") - Tech Plan.md"
 }
-# funits <project/folder> <Depends on>[ = <file>]...: a breakdown with a unit for each,
+# funits <product/folder> <Depends on>[ = <file>]...: a breakdown with a unit for each,
 # whose card changes the file
 funits() {
 	local d="$C/a/$1" n=0 c; shift
@@ -1252,7 +1254,7 @@ funits() {
 }
 # publish: put every plan on main
 publish() { git -C "$C/a" add -A && git -C "$C/a" commit -q --allow-empty -m plans && git -C "$C/a" push -q origin main 2>/dev/null; }
-# finds <name> <project/folder> [<line>...]: check prints exactly these lines
+# finds <name> <product/folder> [<line>...]: check prints exactly these lines
 finds() {
 	local n=$1 d=$2 want; shift 2; want=$(printf '%s\n' "$@")
 	expect "$n" $(($# > 0)) features check "$C/a/$d"
@@ -1268,7 +1270,7 @@ expect "the usage" 2 bash "$FE" -h
 expect "no command" 2 features; expect "an unknown command" 2 features compare "$C/a"
 expect "an identifier in small letters" 2 features waiting "$C/a" cat-1
 
-# Clashes. CAT-1 is the feature that is checked, DOG another project
+# Clashes. CAT-1 is the feature that is checked, DOG another product
 boat="Cats/CAT-1 Boat" pond="Cats/CAT-2 Pond" kennel="Dogs/DOG-1 Kennel" so="Signed off 2026-01-01 · **Revision:** 1"
 fplan "$boat" "Draft (not signed off)" acme/demo "src/a.js src/b.js"
 fplan "$pond" "Draft · **Stage:** Scope" acme/demo "src/c.js"; publish
@@ -1309,15 +1311,15 @@ cp "$T/skeleton.good" "$D/skeleton.md"; cp "$T/plan.good" "$PL"
 fplan "$pond" "Shipped 2026-01-02" - -; fplan "$boat" "Draft" acme/demo "src/a.js src/b.js"
 fplan "$kennel" "$so" Acme/Demo "src/b.js"; publish
 c1="clash	DOG-1	$kennel	Signed off 2026-01-01	robin"
-finds "a clash across projects, whatever the capitals" "$boat" "$c1	src/b.js"
+finds "a clash across products, whatever the capitals" "$boat" "$c1	src/b.js"
 fplan "$kennel" "$so" acme/other "src/b.js"; publish; finds "none for another repository" "$boat"
-fplan "$kennel" "$so" - "src/b.js"; publish; finds "none with another project that names no repository" "$boat"
+fplan "$kennel" "$so" - "src/b.js"; publish; finds "none with another product that names no repository" "$boat"
 funits "$kennel" —; publish; finds "the repository in the breakdown counts" "$boat" "$c1	src/b.js"
 rm "$C/a/$kennel/"*Breakdown.md
 fplan "Dogs/DOG-2 Leash" "Shipped 2026-01-02" acme/other -; fplan "Dogs/DOG-10 Bone" "Shipped 2026-01-02" acme/demo -; publish
-finds "or else that of the project's plan with the highest number" "$boat" "$c1	src/b.js"
+finds "or else that of the product's plan with the highest number" "$boat" "$c1	src/b.js"
 rm -r "$C/a/Dogs"; fplan "$pond" "Draft" - "src/a.js"; fplan "$boat" "Draft" - "src/a.js"; publish
-finds "without any, the plans of one project are compared" "$boat" "$c2	src/a.js"
+finds "without any, the plans of one product are compared" "$boat" "$c2	src/a.js"
 
 # Rows. A row covers its files from either side
 fplan "$boat" "Draft" acme/demo "src/a.js src/b.js"
@@ -1413,12 +1415,12 @@ link	needs	$boat	A mast
 link	needs	CAT-7	A tail
 files	this plan has no list of files yet
 EOF
-lists "the overview of a project goes on past a feature that can't be read" "$(cat "$T/cats")" overview "$C/a" Cats
-lists "the overview of all projects" "$(cat "$T/cats" "$T/dogs")" overview "$C/a"
+lists "the overview of a product goes on past a feature that can't be read" "$(cat "$T/cats")" overview "$C/a" Cats
+lists "the overview of all products" "$(cat "$T/cats" "$T/dogs")" overview "$C/a"
 [ -z "$(git -C "$C/a" status --porcelain)" ] && [ "$(git -C "$C/a" rev-parse HEAD)" = "$before" ] && ok "nothing is changed or saved" || bad "nothing is changed or saved" "$(git -C "$C/a" status --porcelain)"
-expect "a project that doesn't exist" 2 features overview "$C/a" Birds; has "says so" "$T/out" "no project Birds"
+expect "a product that doesn't exist" 2 features overview "$C/a" Birds; has "says so" "$T/out" "no product Birds"
 mkdir "$C/a/Birds"; echo "- An idea" >"$C/a/Birds/Ideas.md"; publish; git -C "$C/a" pull -q --rebase origin main 2>/dev/null; publish
-lists "a project that has only ideas" "" overview "$C/a" Birds
+lists "a product that has only ideas" "" overview "$C/a" Birds
 mkdir "$C/a/Cats/Design"; echo "# Vision" >"$C/a/Cats/Design/Vision.md"; publish
 [ -n "$(git -C "$C/origin.git" ls-tree -r --name-only main -- Cats/Design/Vision.md)" ] && ok "a design document on main" || bad "a design document on main"
 lists "leaves the overview as it is" "$(cat "$T/cats" "$T/dogs")" overview "$C/a"
@@ -1586,7 +1588,7 @@ for w in "WU2 is ready" "there is no list" "at least one --docs"; do has "  all 
 rm "$X/new.md"; git -C "$G/s" checkout -q -- Acme; cant "a new name without an identifier" "must start with an identifier" "$X" "${OK[@]}" --name "Fire"
 cant "a new name that exists" "already exists" "$X" "${OK[@]}" --name "Chat"
 expect "no sentence" 2 ship cut "$X" --docs x; expect "an option without its value" 2 ship cut "$X" --what
-expect "a project folder" 2 ship cut "$C" "${OK[@]}"
+expect "a product folder" 2 ship cut "$C" "${OK[@]}"
 bash "$SH" list "$X" >/dev/null; sed -i 's/^\(| R1 .*\)| |$/\1| docs |/' "$XD"; resave; pulls "$one" "$two" "$three"
 
 # A cut that can't be sent is undone, and the same command works afterwards
@@ -1681,9 +1683,9 @@ clone x; clone y; mkdir -p "$G/x/Garden" "$G/y/Garden"; set="Garden/Settings.md"
 setting() { expect "$1" "$2" approval setting "$G/x/Garden"; has "  $3" "$T/out" "$3"; }
 # push_setting <line>: put a settings file on main
 push_setting() { git -C "$G/y" pull -q origin main 2>/dev/null; printf '# Garden: Settings\n\n%b\n' "$1" >"$G/y/$set"; bash "$SP" "$G/y/$set" x >"$T/out" 2>&1 || bad "save the setting" "$(cat "$T/out")"; }
-setting "a project without a setting" 0 off
+setting "a product without a setting" 0 off
 [ "$(cat "$T/out")" = off ] && ok "  and nothing else" || bad "  and nothing else" "$(cat "$T/out")"
-expect "a project that isn't in the checkout" 0 approval setting "$G/x/Orchard"
+expect "a product that isn't in the checkout" 0 approval setting "$G/x/Orchard"
 main=$(git -C "$G/origin.git" rev-parse main)
 expect "turning it off when it never was on" 0 approval turn off "$G/x/Garden"; has "says so" "$T/out" "off already"
 [ "$(git -C "$G/origin.git" rev-parse main)" = "$main" ] && [ ! -e "$G/x/$set" ] && ok "which writes nothing" || bad "which writes nothing"
@@ -1716,8 +1718,8 @@ expect "turning it on" 0 approval turn on "$G/x/Garden"; setting "is on main" 0 
 on_main "$set" >"$T/out"; has "with who asked for it" "$T/out" "on · changed by robin, "
 again on
 expect "and off once more" 0 approval turn off "$G/x/Garden"; setting "which is on main too" 0 off
-expect "turning it on in a project without a folder" 0 approval turn on "$G/x/Barn"; expect "is on there" 0 approval setting "$G/x/Barn"; has "  on" "$T/out" on
-setting "and leaves the other project alone" 0 off
+expect "turning it on in a product without a folder" 0 approval turn on "$G/x/Barn"; expect "is on there" 0 approval setting "$G/x/Barn"; has "  on" "$T/out" on
+setting "and leaves the other product alone" 0 off
 sed -i 's/ off / on /' "$G/x/$set"; git -C "$G/x" commit -qam unsent
 expect "turning it off, with a change to it that was never sent" 0 approval turn off "$G/x/Garden"
 [ -z "$(git -C "$G/x" diff origin/main HEAD -- "$set")" ] && ok "leaves none behind" || bad "leaves none behind"; setting "and it stays off" 0 off
@@ -1742,7 +1744,7 @@ git -C "$G/y" pull -q origin main 2>/dev/null; echo '- Theirs' >>"$G/y/$set"; ec
 expect "two changes at once are not settled line by line" 1 bash "$SP" "$G/x/$set" x; has "and the file is named" "$T/out" "$set"
 git -C "$G/x" reset -q --hard origin/main
 expect "a feature can't be called Settings.md" 2 bash "$SP" --rename "$G/x/Garden/GRD-1 Pond" "Settings.md" x
-echo x >"$G/x/Settings.md"; expect "settings outside a project" 2 bash "$SP" "$G/x/Settings.md" x; rm "$G/x/Settings.md"
+echo x >"$G/x/Settings.md"; expect "settings outside a product" 2 bash "$SP" "$G/x/Settings.md" x; rm "$G/x/Settings.md"
 
 # Design documents
 D="$G/x/Garden/Design"; mkdir -p "$D/Old"; echo "# Vision" >"$D/Vision.md"; echo other >"$D/Other.md"; echo '- Loose' >>"$G/x/Garden/Ideas.md"
@@ -1759,9 +1761,9 @@ expect "two changes to one at once" 1 bash "$SP" "$D/Vision.md" x; has "name the
 git -C "$G/x" reset -q --hard origin/main
 main=$(git -C "$G/origin.git" rev-parse main); mkdir -p "$D/Old" "$G/x/Design" "$G/x/Garden/GRD-1 Pond/Design"
 for f in Garden/Design/Old/Vision.md Garden/Design/Vision.txt Garden/Design/.Vision.md Design/Vision.md "Garden/GRD-1 Pond/Design/Vision.md" "Garden/GRD-1 Pond/Vision.md" Garden/Vision.md; do
-	echo x >"$G/x/$f"; expect "no design document: $f" 2 bash "$SP" "$G/x/$f" x; has "  says what is allowed" "$T/out" "<project>/Design/<name>.md"; rm "$G/x/$f"
+	echo x >"$G/x/$f"; expect "no design document: $f" 2 bash "$SP" "$G/x/$f" x; has "  says what is allowed" "$T/out" "<product>/Design/<name>.md"; rm "$G/x/$f"
 done
-expect "a folder in the Design folder" 2 bash "$SP" "$D/Old" x; has "  says what is allowed" "$T/out" "<project>/Design/<name>.md"
+expect "a folder in the Design folder" 2 bash "$SP" "$D/Old" x; has "  says what is allowed" "$T/out" "<product>/Design/<name>.md"
 plan x Garden/Design "Signed off 2026-01-02"
 expect "a plan saved as a design document" 2 bash "$SP" "$D/Design - Tech Plan.md" x
 plan x Garden/Design "Draft"; refused "a feature called Design, where there are design documents" x Garden/Design "must start with the feature's identifier"
@@ -1889,7 +1891,7 @@ mv "$U/plans-5.json" "$U/x.json"; unread "a pull request that isn't there" "can'
 right=$head; head=0123456789012345678901234567890123456789; pull open; unread "a commit that isn't there" "changed while it was read"; head=$right; pull open
 rose live "- **Waiting for approval:** soon"; push_main; unread "a waiting line without a pull request" "can't read the plan's line about its approval"
 rose live; push_main; expect "a plan that only quotes the line" 1 approval check "$W"; has "waits for nothing" "$T/out" "nothing waits for an approval"
-expect "a project folder" 2 approval check "$G/live/Garden"; expect "a folder that isn't on main" 2 approval check "$G/live/Garden/GRD-9 Weed"
+expect "a product folder" 2 approval check "$G/live/Garden"; expect "a folder that isn't on main" 2 approval check "$G/live/Garden/GRD-9 Weed"
 PLAN_OWNER='' rose live "$wait"; push_main; PLAN_OWNER='' rose next "$wait"; git -C "$G/next" fetch -q; git -C "$G/next" merge -q -s ours -m merge origin/main; version; pull open; reviews "$(review sam APPROVED)"
 stands "a plan without an owner" 1 "$(no "robin opened the pull request, but the owner on main is missing	the owner in the pull request is missing, but on main it is missing")"
 
@@ -1967,7 +1969,7 @@ SIGNED="- **Signed off by:** robin, 2026-01-03T00:00:00Z
 - **Approved by:** lee, 2025-01-01T00:00:00Z, revision 1, [#4](https://example.test/plans/4) at \`1234567\`" rose next "$wait" 2
 sed -i 's/$/\r/' "$V/GRD-2 Rose - Tech Plan.md"; version; pull open; reviews "$(review sam APPROVED)"
 printf '#!/bin/sh\nexit 1\n' >"$G/live/.git/hooks/pre-push"; chmod +x "$G/live/.git/hooks/pre-push"
-held "a failed save in a project without a list" 2 "is as it was"; [ ! -e "$G/live/Garden/Ideas.md" ] && ok "  leaves no list behind" || bad "  leaves no list behind"
+held "a failed save in a product without a list" 2 "is as it was"; [ ! -e "$G/live/Garden/Ideas.md" ] && ok "  leaves no list behind" || bad "  leaves no list behind"
 rm "$G/live/.git/hooks/pre-push"
 expect "the next change to a plan that was approved before, with CRLF" 0 apply; listed "starts the list" "- First"
 [ "$(on_main "$tp" | grep -c $'\r$')" = "$(on_main "$tp" | wc -l)" ] && ok "keeps the line ends" || bad "keeps the line ends"
@@ -2005,7 +2007,7 @@ push_setting "- **Second approval:** on · $by"; git -C "$G/x" pull -q origin ma
 so="Signed off 2026-01-03 · **Revision:** 1"; quoted="## Steps
 
 - **Approved by:** sam, only an example"
-plan x "Garden/GRD-1 Pond" "$so" "$quoted"; refused "a first sign-off with the setting on" x "Garden/GRD-1 Pond" "this project needs a second approval before a plan counts as signed off"
+plan x "Garden/GRD-1 Pond" "$so" "$quoted"; refused "a first sign-off with the setting on" x "Garden/GRD-1 Pond" "this product needs a second approval before a plan counts as signed off"
 expect "also under a new name" 1 bash "$SP" --rename "$G/x/Garden/GRD-1 Pond" "GRD-1 Lake" x; has "  and says why" "$T/out" "needs a second approval"
 plan x "Garden/GRD-3 Fern" "$so" "$quoted"; refused "a new plan that is signed off already" x "Garden/GRD-3 Fern" "needs a second approval"
 plan x "Garden/GRD-1 Pond" "Draft" "$quoted"; expect "a draft" 0 bash "$SP" "$G/x/Garden/GRD-1 Pond" x
@@ -2017,10 +2019,10 @@ push_setting "Text."; refused_by=$(now_main); expect "a setting that can't be re
 push_setting "- **Second approval:** off · $by"; plan x "Garden/GRD-3 Fern" "$so" "$quoted
 
 $(whole)"; expect "a first sign-off with the setting off" 0 bash "$SP" "$G/x/Garden/GRD-3 Fern" x
-plan x "Shed/SHD-1 Door" "$so" "$(whole)"; expect "and in a project without a setting" 0 bash "$SP" "$G/x/Shed/SHD-1 Door" x
+plan x "Shed/SHD-1 Door" "$so" "$(whole)"; expect "and in a product without a setting" 0 bash "$SP" "$G/x/Shed/SHD-1 Door" x
 plan live "Shed/SHD-2 Lock" "$so" "- **Waiting for approval:** [#5](https://example.test/plans/5) · revision 1"
 git -C "$G/live" pull -q origin main 2>/dev/null; push_main; pull open; reviews
-expect "a version that waits in such a project" 1 approval apply "$G/live/Shed/SHD-2 Lock" x; has "still needs an approval" "$T/out" "Shed never turned the second approval off"
+expect "a version that waits in such a product" 1 approval apply "$G/live/Shed/SHD-2 Lock" x; has "still needs an approval" "$T/out" "Shed never turned the second approval off"
 
 echo "# the plans repository that each script uses"
 # recipe-app-plans is the stand-in repository, behind an address that goes through ssh

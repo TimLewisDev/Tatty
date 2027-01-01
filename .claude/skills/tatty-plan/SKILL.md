@@ -8,8 +8,8 @@ description: >
   signed-off plan changed, including when a building thread has asked a
   question that the plan does not settle. Also use it to drop a feature: when
   the engineer says to drop, cancel or give up one that is planned or partly
-  built, and to turn the second approval of plans on or off for a project.
-argument-hint: <a description, an identifier, or project/feature>
+  built, and to turn the second approval of plans on or off for a product.
+argument-hint: <a description, an identifier, or product/feature>
 ---
 
 # tatty-plan
@@ -17,10 +17,10 @@ argument-hint: <a description, an identifier, or project/feature>
 ```
 /tatty-plan <a description of the feature>     start a plan
 /tatty-plan <identifier>                       carry on with a saved one, or change it
-/tatty-plan <project>/<feature>                the same, by name
+/tatty-plan <product>/<feature>                the same, by name
 /tatty-plan <identifier>, move it here         from another Claude Project
 /tatty-plan <identifier>, drop it              give a feature up
-/tatty-plan turn on the second approval for <project>
+/tatty-plan turn on the second approval for <product>
                                                or off: whether someone else approves its plans
 ```
 
@@ -116,7 +116,7 @@ bash "<common>/scripts/save-plan.sh" "<plan folder>" "<Feature>: <what was settl
 - The first save as signed off runs `plan-check.sh`, and is refused if that finds a
   problem. Correct the plan and save again.
 - The ideas list is saved along with the folder. To save only the list, name
-  `<project>/Ideas.md`.
+  `<product>/Ideas.md`.
 - To rename a feature, use `save-plan.sh --rename`, never `mv`. For a new identifier,
   change the ID line first.
 - **Refused because the identifier is taken** (exit `1`): the message names the next free
@@ -127,11 +127,11 @@ bash "<common>/scripts/save-plan.sh" "<plan folder>" "<Feature>: <what was settl
 
 ## The second approval
 
-A project can ask that someone other than the owner approves each plan on GitHub. Anyone
-on the team may turn that on or off. If it isn't clear for which project, ask. Then run:
+A product can ask that someone other than the owner approves each plan on GitHub. Anyone
+on the team may turn that on or off. If it isn't clear for which product, ask. Then run:
 
 ```
-bash "<common>/scripts/approval.sh" turn on|off "<plans checkout>/<project>"
+bash "<common>/scripts/approval.sh" turn on|off "<plans checkout>/<product>"
 ```
 
 Tell them what the script says, and what now counts. It applies from the next sign-off or

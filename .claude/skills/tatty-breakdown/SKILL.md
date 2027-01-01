@@ -6,14 +6,14 @@ description: >
   once whether to start building. Use when a plan has been signed off and is
   ready to be broken down, or when a breakdown is waiting for its go-ahead. Not
   for writing or changing a plan, and not for building a unit.
-argument-hint: <identifier or project/feature>
+argument-hint: <identifier or product/feature>
 ---
 
 # tatty-breakdown
 
 ```
 /tatty-breakdown <identifier>              such as ABC-4
-/tatty-breakdown <project>/<feature>       the same, by name
+/tatty-breakdown <product>/<feature>       the same, by name
 ```
 
 Writes `<feature> - Task Breakdown.md` beside the feature's plan in the plans
@@ -134,7 +134,7 @@ for each unit that changed, which replaces its block and all its cards.
    `undecided` one, see `<common>/other-features.md`. An answer that changes the plan
    raises its revision, so bring the breakdown up to date from step 3.
 5. Run `save-plan.sh "<folder>" "<feature>: split into units"`, then
-   `units.sh "<project>/<feature>"`. It must list every unit, and none as `ready`. If it
+   `units.sh "<product>/<feature>"`. It must list every unit, and none as `ready`. If it
    exits `2`, correct the line it can't read, build and save again.
 6. Run `features.sh waiting "<plans checkout>" <identifier>` for the features that wait
    for this one. The next step needs them.
@@ -181,7 +181,7 @@ Only the yes of the plan's owner counts (`<common>/owners.md`).
    ```
 
 3. Build with `--force`, and save with the message `<feature>: go-ahead for the build`.
-4. Run `units.sh "<project>/<feature>"`. After a first go-ahead, exactly the units whose
+4. Run `units.sh "<product>/<feature>"`. After a first go-ahead, exactly the units whose
    waits are over must be `ready`. If not, find out why before going on.
 5. Tell the project's main chat to start one thread for each `ready` unit, and attach the
    owner's own go-ahead message. Name the feature, each unit's ID and its outcome, and say

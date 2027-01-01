@@ -5,10 +5,9 @@ may be away for hours, and has no terminal. So ask rarely and all at once, do ev
 next step yourself, and keep on GitHub whatever has to last.
 
 `<common>` is the `tatty-common` folder, and scripts are run as
-`bash "<common>/scripts/<name>.sh"`. Each explains itself with `-h`. Quote every path,
-because names contain spaces. Exit `0` is clean, `1` means findings or a refusal, and
-`2` a usage error or something that couldn't be read. After a `2`, say what couldn't
-be read, and never guess it.
+`bash "<common>/scripts/<name>.sh"`. Each explains itself with `-h`. Quote every path.
+Exit `0` is clean, `1` means findings or a refusal, and `2` a usage error or something
+that couldn't be read. After a `2`, say what couldn't be read, and never guess it.
 
 ## Asking the engineer
 
@@ -50,16 +49,16 @@ missing.
 
 ## Git
 
-A product's plans are in the Claude project's repository whose name ends in `-plans`.
-`plans-repo.sh` prints it and its checkout. If it stops, tell the engineer what it says,
-and save nothing.
+A **product** is what gets built. A **project** is a Claude project, and its repository
+whose name ends in `-plans` holds the product's plans. `plans-repo.sh` prints it and its
+checkout. If it stops, tell the engineer what it says, and save nothing.
 
 A thread **may**, without asking: push to its own branch, open pull requests from it
 and edit them; save plans to `main` of the plans repository, only through
 `save-plan.sh`, `ship-plan.sh` and `approval.sh`; and, once the owner has dropped a
 feature, close its open pull requests.
 
-Write a design document, `<project>/Design/<name>.md`, only when the engineer asks for
+Write a design document, `<product>/Design/<name>.md`, only when the engineer asks for
 one, and save it with `save-plan.sh`.
 
 A thread **never**:
@@ -72,6 +71,6 @@ A thread **never**:
 - commits to Tims-AI-Toolbox or Tims-AI-Companion, which serve the older app.
 
 **Plans are private, and the repository being built may be public.** The Tatty
-repository is. Never copy plan text or the name of a private project or feature into a
+repository is. Never copy plan text or the name of a private product or feature into a
 public one: not in code, comments, tests, commits or pull requests. Only the
 `Tatty-Unit:` line names a feature, by its identifier.

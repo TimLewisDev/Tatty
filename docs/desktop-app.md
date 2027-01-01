@@ -1,6 +1,6 @@
 # The desktop app
 
-A small Windows app that lists your features by project, each with the status of
+A small Windows app that lists your features by product, each with the status of
 its plan and how far its build is. Opening one shows each of its units, and lets you
 read its documents. You sign in to GitHub, and it gets the plans from your plans
 repository and the pull requests of the units by itself. Each [product](#products) is a view
@@ -223,7 +223,7 @@ The last plans stay in the list, with their time and a message:
 | Tatty can't read the plans repository any more | **Give access on GitHub** opens the page for it. Press **Refresh** afterwards. Until then, the message comes back at each update, and **Switch product** works as before |
 
 If no feature in the repository has a plan file,
-`<project>/<feature>/<feature> - Tech Plan.md`, the app says that there are no plans
+`<product>/<feature>/<feature> - Tech Plan.md`, the app says that there are no plans
 yet.
 
 ## Getting the pull requests
@@ -285,11 +285,11 @@ such as signing in and getting the plans.
 
 ## The list
 
-- A feature is a folder inside a project's folder. Names that start with a dot are
+- A feature is a folder inside a product's folder. Names that start with a dot are
   skipped, and so is a folder `Design` without a plan, which is for design documents. A
-  project without features isn't shown.
-- Projects are listed by name.
-- In a project, drafts come first, because they still need you. Then come features
+  product without features isn't shown.
+- Those folders are listed by name. A plans repository usually has only one.
+- In each folder, drafts come first, because they still need you. Then come features
   with an unknown status, and signed-off, shipped and dropped ones.
 - Features with the same status are ordered by the number in their identifier.
   Those without an identifier follow, by name.
@@ -489,7 +489,7 @@ The message fits how far the feature is:
 | Its own project | Signed off otherwise, also if the progress isn't known | `Continue: /tatty-build ABC-4` |
 | Another project | Any of these | `Move this feature here from my project "Recipe app", and carry on with it: /tatty-plan ABC-4, move it here` |
 
-A feature without an identifier is named as `<project>/<feature>`.
+A feature without an identifier is named as `<product>/<feature>`.
 
 **You can choose another project** to
 [move the feature there](project-setup.md#one-project-or-several). Tatty offers the projects
